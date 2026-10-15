@@ -1,6 +1,6 @@
 # Contributing to Orbit
 
-Thank you for your interest in contributing to Orbit! This project is built with production considerations in mind, and we welcome contributions that improve its robustness, observability, and capability.
+Thank you for your interest in contributing to Orbit! This project is built with production considerations in mind, and I welcome contributions that improve its robustness, observability, and capability.
 
 ## Code of Conduct
 
