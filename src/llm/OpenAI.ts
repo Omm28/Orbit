@@ -5,7 +5,7 @@
 import OpenAI from "openai";
 import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
-import { LLMClient, LLMReply } from "./LLMClient";
+import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 
 /** Plain text, or text plus images as content parts (user messages only). */
 export function toOpenAIMessage(msg: ChatMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
@@ -34,7 +34,7 @@ export class OpenAIClient implements LLMClient {
     logger.info(`LLM: OpenAI / ${this.model}`);
   }
 
-  async chat(messages: ChatMessage[]): Promise<LLMReply> {
+  async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMReply> {
     logger.dim(`Sending ${messages.length} message(s) to ${this.model} …`);
 
     const response = await this.client.chat.completions.create({
@@ -42,7 +42,7 @@ export class OpenAIClient implements LLMClient {
       messages: messages.map(toOpenAIMessage),
       temperature: 0,
       response_format: { type: "json_object" },
-    });
+    }, { signal: options.signal });
 
     const content = response.choices[0]?.message?.content ?? "";
     logger.dim(`LLM responded (${content.length} chars).`);

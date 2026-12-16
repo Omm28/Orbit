@@ -27,16 +27,35 @@ export class LlmTimeoutError extends Error {
 }
 
 /**
- * Rejects if the request takes longer than ms. The SDK request itself keeps
- * running in the background; this only stops the agent from waiting on it.
+ * Runs request with an AbortSignal and rejects with LlmTimeoutError after
+ * ms. The signal is aborted at the timeout too, so a client that passes it
+ * on stops the underlying HTTP request instead of leaving it running (and
+ * billing) in the background.
  */
-export function withTimeout<T>(request: Promise<T>, ms: number, provider: string): Promise<T> {
-  if (!(ms > 0)) return request;
+export function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>, ms: number, provider: string): Promise<T> {
+  const controller = new AbortController();
+  if (!(ms > 0)) return request(controller.signal);
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new LlmTimeoutError(provider, ms)), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new LlmTimeoutError(provider, ms));
+    }, ms);
   });
-  return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The wait a provider asked for, if its error says ("Please retry in
+ * 31.5s", "retryDelay": "31s"). Lets a retry respect a rate limit's
+ * window instead of guessing.
+ */
+export function retryAfterMs(err: unknown): number | undefined {
+  const text = String((err as any)?.message ?? err);
+  const match = text.match(/retry in ([\d.]+)\s*s/i) ?? text.match(/"retryDelay"\s*:\s*"([\d.]+)s"/i);
+  if (!match) return undefined;
+  const seconds = parseFloat(match[1]);
+  return Number.isFinite(seconds) ? Math.ceil(seconds * 1000) : undefined;
 }
 
 export function createClient(provider: string): LLMClient {
@@ -109,7 +128,7 @@ export class FallbackClient implements LLMClient {
 
     if (this.primaryUsable()) {
       try {
-        return await withTimeout(this.primary.client!.chat(messages), this.timeoutMs, this.primary.name);
+        return await withTimeout((signal) => this.primary.client!.chat(messages, { signal }), this.timeoutMs, this.primary.name);
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
@@ -127,13 +146,13 @@ export class FallbackClient implements LLMClient {
 
     if (this.backup.client) {
       try {
-        return await withTimeout(this.backup.client.chat(messages), this.timeoutMs, this.backup.name);
+        return await withTimeout((signal) => this.backup.client!.chat(messages, { signal }), this.timeoutMs, this.backup.name);
       } catch (backupError) {
         // The primary was skipped for a cooldown, but the backup is down
         // too: the primary is the only chance left, so try it now.
         if (!primaryError && this.primary.client && !this.primaryDisabled) {
           try {
-            const reply = await withTimeout(this.primary.client.chat(messages), this.timeoutMs, this.primary.name);
+            const reply = await withTimeout((signal) => this.primary.client!.chat(messages, { signal }), this.timeoutMs, this.primary.name);
             this.primaryAvailableAt = 0;
             return reply;
           } catch (err) {

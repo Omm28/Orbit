@@ -12,6 +12,11 @@ export interface LLMReply {
   usage?: TokenUsage;
 }
 
+export interface ChatOptions {
+  /** Aborted when the caller gives up (timeout); clients pass it to the SDK so the request really stops. */
+  signal?: AbortSignal;
+}
+
 export interface LLMClient {
-  chat(messages: ChatMessage[]): Promise<LLMReply>;
+  chat(messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply>;
 }

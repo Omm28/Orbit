@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FallbackClient, classifyLlmError } from "../../src/llm/FallbackClient";
+import { FallbackClient, classifyLlmError, retryAfterMs, withTimeout } from "../../src/llm/FallbackClient";
 
 /** A fake model: replies with its name, or throws the next queued error. */
 function fakeModel(name: string) {
@@ -142,5 +142,28 @@ describe("FallbackClient", () => {
     backup.failNext(new Error("fetch failed"));
     await expect(ask(client)).rejects.toThrow(/fetch failed/);
     expect(primary.calls).toBe(1);
+  });
+});
+
+describe("timeouts and retry hints", () => {
+  it("aborts the request's signal when it times out, so the HTTP call stops", async () => {
+    let seen: AbortSignal | undefined;
+    const hang = (signal: AbortSignal) => { seen = signal; return new Promise<never>(() => {}); };
+    await expect(withTimeout(hang, 20, "gemini")).rejects.toThrow(/gemini request timed out/);
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("passes a live signal through to a request that finishes in time", async () => {
+    let seen: AbortSignal | undefined;
+    expect(await withTimeout(async (signal) => { seen = signal; return "ok"; }, 1000, "x")).toBe("ok");
+    expect(seen?.aborted).toBe(false);
+  });
+
+  it.each([
+    ["429 RESOURCE_EXHAUSTED. Please retry in 31.5s.", 31_500],
+    ['{"error":{"details":[{"retryDelay":"12s"}]}}', 12_000],
+    ["503 UNAVAILABLE", undefined],
+  ])("reads the provider's retry hint from %j", (message, ms) => {
+    expect(retryAfterMs(new Error(message))).toBe(ms);
   });
 });

@@ -8,7 +8,7 @@ import { BrowserContext, Page } from "playwright";
 import fs   from "fs";
 import { Browser    } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
-import { FallbackClient } from "../llm/FallbackClient";
+import { FallbackClient, retryAfterMs } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { Planner, ModelOutputError } from "./Planner";
 import { Executor    } from "./Executor";
@@ -277,7 +277,9 @@ export class Agent {
           if (providerFailures > this.options.providerRetries) {
             throw new Error(`Model unavailable after ${providerFailures} attempts: ${message}`);
           }
-          const delay = this.options.providerRetryDelayMs * 2 ** (providerFailures - 1);
+          // Back off, but wait at least as long as a rate limit asked (capped at 2 min).
+          const backoff = this.options.providerRetryDelayMs * 2 ** (providerFailures - 1);
+          const delay = Math.max(backoff, Math.min(retryAfterMs(err) ?? 0, 120_000));
           logger.warn(`[LLM] Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${providerFailures}/${this.options.providerRetries})…`);
           await new Promise((resolve) => setTimeout(resolve, delay));
           continue;

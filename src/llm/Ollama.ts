@@ -1,5 +1,5 @@
 import { ChatMessage } from "../types";
-import { LLMClient, LLMReply } from "./LLMClient";
+import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
 
 export class OllamaClient implements LLMClient {
@@ -12,12 +12,13 @@ export class OllamaClient implements LLMClient {
     logger.info(`LLM: Ollama / ${this.model} at ${this.baseUrl}`);
   }
 
-  async chat(messages: ChatMessage[]): Promise<LLMReply> {
+  async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMReply> {
     logger.dim(`Sending ${messages.length} message(s) to Ollama …`);
 
     try {
       const response = await fetch(`${this.baseUrl}/api/chat`, {
         method: "POST",
+        signal: options.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: this.model,
