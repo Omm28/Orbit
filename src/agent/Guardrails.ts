@@ -38,7 +38,7 @@
 //
 // ──────────────────────────────────────────────────
 
-import { AgentAction, PageSnapshot } from "../types";
+import { AgentAction, PageElement, PageSnapshot } from "../types";
 import { logger } from "../utils/logger";
 import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
@@ -123,31 +123,42 @@ export class Guardrails {
     if ("orbitId" in action) {
       const element = snapshot.elements.find((el) => el.orbitId === action.orbitId);
       if (element) {
-        // Check text label or attributes for risky transaction keywords
-        const textToCheck = [
-          element.text,
-          element.ariaLabel,
-          element.placeholder,
-          element.id,
-          element.name,
-          element.href,
-        ]
-          .filter((t): t is string => typeof t === "string")
-          .map(normalizeWords);
-
-        for (const item of textToCheck) {
-          for (const keyword of this.policy.riskyKeywords) {
-            if (containsPhrase(item, normalizeWords(keyword))) {
-              return {
-                allowed: false,
-                reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
-              };
-            }
-          }
-        }
+        const verdict = this.checkElement(element);
+        if (!verdict.allowed) return verdict;
       }
     }
 
+    return { allowed: true };
+  }
+
+  /**
+   * ELEMENT CHECK
+   * Blocks interaction with an element whose text, label or attributes
+   * contain a risky keyword. Also used for clicks the agent makes on its
+   * own, such as dismissing overlays.
+   */
+  checkElement(element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href">): SafetyCheckResult {
+    const fields = [
+      element.text,
+      element.ariaLabel,
+      element.placeholder,
+      element.id,
+      element.name,
+      element.href,
+    ]
+      .filter((t): t is string => typeof t === "string")
+      .map(normalizeWords);
+
+    for (const field of fields) {
+      for (const keyword of this.policy.riskyKeywords) {
+        if (containsPhrase(field, normalizeWords(keyword))) {
+          return {
+            allowed: false,
+            reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
+          };
+        }
+      }
+    }
     return { allowed: true };
   }
 

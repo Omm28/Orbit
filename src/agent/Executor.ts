@@ -69,7 +69,7 @@ export class Executor {
 
         // ── Element interaction ──────────────────────
         case "click":
-          await click(this.pageManager, action.orbitId);
+          await click(this.pageManager, action.orbitId, this.guardrails);
           break;
 
         case "type":
