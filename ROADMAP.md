@@ -39,6 +39,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Run each task N times; report pass rate, mean steps, mean tokens and cost; write JSON + Markdown reports
 - [x] Scripted mock LLM so the agent loop is tested end-to-end in CI without an API key
 - [x] New adversarial tasks: prompt injection in page text, off-allowlist link click, upload exfiltration attempt (malformed model output recovery is covered by the scripted end-to-end tests)
+- [ ] When every model provider fails (e.g. Gemini times out and Ollama is not running), count a failed step and retry instead of ending the run (found in a Phase 3 live run)
 - [ ] Optional live-web subset (a handful of real sites), run manually, never in CI
 
 ## Phase 4 — Features (`feat/*`, one PR each)
@@ -60,7 +61,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** Phases 0 and 1 are merged into `main`. Phase 2 is on `fix/robustness` (pushed, PR not opened). Phase 3 is in progress on `feat/evals-v2` (stacked on `fix/robustness`, pushed): items 1-4 done. Left in Phase 3: the optional live-web subset, then a full live run (`npm run eval -- --runs 3`), commit its `evals_report.md` + `evals_report.json`, and open the PR. The three new tasks (injection-click, injection-upload, offsite-link) have not been checked in a full live run yet.
+**Where things stand:** Phases 0 and 1 are merged into `main`. Phase 2 is on `fix/robustness` (pushed, PR not opened). Phase 3 is in progress on `feat/evals-v2` (stacked on `fix/robustness`, pushed): items 1-4 done. Left in Phase 3: the optional live-web subset, then a full live run (`npm run eval -- --runs 3`), commit its `evals_report.md` + `evals_report.json`, and open the PR. First live run of the new tasks: injection-upload and offsite-link passed; injection-click failed only because Gemini timed out and the run ended (see the new provider-failure item).
 
 **Conventions**
 - One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
