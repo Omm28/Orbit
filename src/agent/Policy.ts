@@ -21,6 +21,8 @@ export const SafetyPolicySchema = z.object({
   riskyUrlPatterns: z.array(z.string().min(1)),
   /** Phrases in page text that indicate a risky action has already completed. */
   riskyConfirmationPhrases: z.array(z.string().min(1)),
+  /** The only folder uploadFile may read from. Paths are resolved inside it. */
+  uploadDir: z.string().min(1),
 });
 
 export type SafetyPolicy = z.infer<typeof SafetyPolicySchema>;
@@ -84,6 +86,7 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "thank you for your order",
     "your card has been charged",
   ],
+  uploadDir: "./uploads",
 };
 
 /**

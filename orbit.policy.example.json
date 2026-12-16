@@ -4,5 +4,6 @@
     "github.com",
     "localhost"
   ],
-  "riskyKeywords": ["buy", "purchase", "checkout", "delete account", "subscribe"]
+  "riskyKeywords": ["buy", "purchase", "checkout", "delete account", "subscribe"],
+  "uploadDir": "./uploads"
 }

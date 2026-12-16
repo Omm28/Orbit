@@ -59,8 +59,8 @@ AVAILABLE ACTIONS (for the "action" key):
 7. Select a dropdown option:
    {"action":"select","orbitId":9,"value":"United States"}
 
-8. Upload a file:
-   {"action":"uploadFile","orbitId":11,"filePath":"/path/to/file.pdf"}
+8. Upload a file (filePath is relative to the user's upload folder; other locations are refused):
+   {"action":"uploadFile","orbitId":11,"filePath":"resume.pdf"}
 
 9. Click a download trigger:
    {"action":"downloadFile","orbitId":14}

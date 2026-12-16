@@ -89,7 +89,8 @@ export class Executor {
           break;
 
         case "uploadFile":
-          await uploadFile(this.pageManager, action.orbitId, action.filePath);
+          // Already validated by the pre-action check; resolve to the real path.
+          await uploadFile(this.pageManager, action.orbitId, this.guardrails.checkUpload(action.filePath).path!);
           break;
 
         case "downloadFile":

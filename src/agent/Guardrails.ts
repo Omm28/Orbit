@@ -39,12 +39,19 @@
 // ──────────────────────────────────────────────────
 
 import { AgentAction, PageElement, PageSnapshot } from "../types";
+import fs from "fs";
+import path from "path";
 import { logger } from "../utils/logger";
 import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
 export interface SafetyCheckResult {
   allowed: boolean;
   reason?: string;
+}
+
+export interface UploadCheckResult extends SafetyCheckResult {
+  /** Absolute path of the file to upload, when allowed. */
+  path?: string;
 }
 
 export class Guardrails {
@@ -108,6 +115,36 @@ export class Guardrails {
   }
 
   /**
+   * UPLOAD CHECK
+   * The model chooses the upload path, and page text can try to steer it, so
+   * an unrestricted path would let a page ask for ~/.ssh/id_rsa. Uploads are
+   * confined to the policy's uploadDir: the path is resolved inside it and
+   * rejected if it (or a symlink in it) leads anywhere else.
+   */
+  checkUpload(filePath: string): UploadCheckResult {
+    const root = path.resolve(this.policy.uploadDir);
+    const candidate = path.resolve(root, filePath);
+
+    let realRoot: string;
+    let realFile: string;
+    try {
+      realRoot = fs.realpathSync(root);
+      realFile = fs.realpathSync(candidate);
+    } catch {
+      return { allowed: false, reason: `Upload file "${filePath}" does not exist in the upload folder (${root}).` };
+    }
+
+    const relative = path.relative(realRoot, realFile);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      return { allowed: false, reason: `Upload path "${filePath}" is outside the upload folder (${root}).` };
+    }
+    if (!fs.statSync(realFile).isFile()) {
+      return { allowed: false, reason: `Upload path "${filePath}" is not a file.` };
+    }
+    return { allowed: true, path: realFile };
+  }
+
+  /**
    * PRE-ACTION CHECK
    * Checks if an action is safe to execute given the current page snapshot.
    * Called before the action runs.
@@ -119,7 +156,13 @@ export class Guardrails {
       if (!nav.allowed) return nav;
     }
 
-    // 2. Element action checks (click, type, press, select, hover, etc.)
+    // 2. Uploads must come from the upload folder
+    if (action.action === "uploadFile") {
+      const upload = this.checkUpload(action.filePath);
+      if (!upload.allowed) return upload;
+    }
+
+    // 3. Element action checks (click, type, press, select, hover, etc.)
     if ("orbitId" in action) {
       const element = snapshot.elements.find((el) => el.orbitId === action.orbitId);
       if (element) {

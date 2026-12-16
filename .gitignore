@@ -6,3 +6,4 @@ downloads/
 .env
 *.log
 orbit.policy.json
+uploads/

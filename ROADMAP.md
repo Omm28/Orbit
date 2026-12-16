@@ -19,7 +19,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Block navigation requests to risky URL patterns (checkout, delete-account, …) at the network layer, so the post-action check becomes a last line of defence instead of the only one
 - [x] Use word-boundary keyword matching (`order` should not match `border` / `sortOrder`)
 - [x] Self-healing overlay dismissal: only trigger on real interception errors (not every timeout), prefer reject/close over accept/agree, and run each dismissal click through the guardrails
-- [ ] Restrict `uploadFile` to a sandbox directory (the LLM can currently upload any local file)
+- [x] Restrict `uploadFile` to a sandbox directory (the LLM can currently upload any local file)
 - [ ] Make the human-in-the-loop approval meaningful: approving a blocked action actually runs it once; declining aborts
 - [ ] Prompt-injection hardening: page content is wrapped and labelled as untrusted data in the prompt
 
