@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Bundle test</title></head>
+<body>
+  <nav><a href="#home" onclick="mark('home')">Home</a> <a href="#about" onclick="mark('about')">About</a></nav>
+  <div id="extra"></div>
+  <input id="username" placeholder="Username">
+  <input id="password" type="password" placeholder="Password">
+  <button id="submit" onclick="mark('submitted')">Submit form</button>
+  <button id="more" onclick="addButton()">Show more</button>
+  <button id="target" onclick="mark('target')">Target</button>
+  <div id="status">nothing</div>
+  <script>
+    function mark(what) { document.getElementById("status").innerText = what; }
+    function addButton() {
+      // Inserted before everything else, so every later element's number shifts.
+      const b = document.createElement("button");
+      b.id = "wrong"; b.innerText = "Wrong button";
+      b.onclick = () => mark("wrong");
+      document.body.prepend(b);
+    }
+  </script>
+</body>
+</html>

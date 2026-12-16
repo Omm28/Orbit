@@ -42,14 +42,18 @@ export class Executor {
    * action) the guardrails are skipped for this action only, including the
    * navigation it causes and the post-action check.
    */
-  async run(action: AgentAction, currentSnapshot: PageSnapshot, opts: { approved?: boolean } = {}): Promise<StepResult> {
+  async run(
+    action: AgentAction,
+    currentSnapshot: PageSnapshot,
+    opts: { approved?: boolean; activeSubtask?: string } = {},
+  ): Promise<StepResult> {
     if (opts.approved && this.navigationGuard) {
-      return this.navigationGuard.withBypass(() => this.execute(action, currentSnapshot, true));
+      return this.navigationGuard.withBypass(() => this.execute(action, currentSnapshot, true, opts.activeSubtask));
     }
-    return this.execute(action, currentSnapshot, !!opts.approved);
+    return this.execute(action, currentSnapshot, !!opts.approved, opts.activeSubtask);
   }
 
-  private async execute(action: AgentAction, currentSnapshot: PageSnapshot, approved: boolean): Promise<StepResult> {
+  private async execute(action: AgentAction, currentSnapshot: PageSnapshot, approved: boolean, activeSubtask?: string): Promise<StepResult> {
     const result: StepResult = { action };
 
     // Check Safety Guardrails before execution
@@ -143,8 +147,10 @@ export class Executor {
 
       // Take screenshot + fresh snapshot after every action
       result.screenshotPath = await this.pageManager.takeScreenshot();
+      // Same subtask as the planner's snapshot, so elements keep the same
+      // ranking and, where the page did not change, the same orbitIds.
       if (action.action !== "readPage") {
-        result.snapshot = await this.pageManager.snapshot();
+        result.snapshot = await this.pageManager.snapshot(activeSubtask);
       }
 
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
@@ -166,7 +172,7 @@ export class Executor {
 
       try {
         result.screenshotPath = await this.pageManager.takeScreenshot();
-        result.snapshot = await this.pageManager.snapshot();
+        result.snapshot = await this.pageManager.snapshot(activeSubtask);
       } catch { /* ignore secondary failures */ }
     }
 

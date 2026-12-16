@@ -269,8 +269,19 @@ export class Agent {
 
         // ── Execute Actions Loop (Action Bundling) ──────
         let executionFailed = false;
+        // The model chose every orbitId in the bundle from this snapshot.
+        const decisionSnapshot = snapshot;
 
         for (const action of actions || []) {
+          // Each action re-numbers the page. If an element a later action
+          // targets is no longer the one the model saw under that number,
+          // stop the bundle and let the model look again, rather than act
+          // on whatever now holds the id.
+          if (action !== actions[0] && "orbitId" in action && !sameElement(decisionSnapshot, snapshot, action.orbitId)) {
+            logger.warn(`[Bundle] The page changed; skipping the rest of the bundle from ${JSON.stringify(action)}.`);
+            recorder?.note(`The page changed during the bundle; skipped the remaining actions from ${action.action} ${action.orbitId}.`);
+            break;
+          }
           planner.recordAction(action);
           metrics.recordAction();
           logger.action(`LLM chose action: ${JSON.stringify(action)}`);
@@ -296,7 +307,7 @@ export class Agent {
             break;
           }
 
-          let result = await executor.run(action, snapshot);
+          let result = await executor.run(action, snapshot, { activeSubtask });
           let approvedByUser = false;
 
           // ── Safety violation: ask the user, or abort ──
@@ -320,7 +331,7 @@ export class Agent {
               result = { ...result, error: undefined, violation: undefined };
             } else {
               logger.warn("[HITL] Approved. Running this action once without guardrails.");
-              result = await executor.run(action, snapshot, { approved: true });
+              result = await executor.run(action, snapshot, { approved: true, activeSubtask });
               approvedByUser = true;
             }
           }
@@ -501,4 +512,14 @@ export function visionReason(snapshot: PageSnapshot, consecutiveFailures: number
   if (snapshot.elements.length === 0) return "no interactive elements were found on the page";
   if (consecutiveFailures >= 2) return `the last ${consecutiveFailures} steps failed`;
   return undefined;
+}
+
+/** True when orbitId refers to the same element (by what the model sees of it) in both snapshots. */
+export function sameElement(before: PageSnapshot, after: PageSnapshot, orbitId: number): boolean {
+  if (before.url !== after.url) return false;
+  const a = before.elements.find((e) => e.orbitId === orbitId);
+  const b = after.elements.find((e) => e.orbitId === orbitId);
+  if (!a || !b) return false;
+  const keys = ["tag", "id", "name", "type", "text", "placeholder", "ariaLabel", "role", "href"] as const;
+  return keys.every((k) => a[k] === b[k]);
 }

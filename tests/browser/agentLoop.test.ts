@@ -75,6 +75,41 @@ describe("agent loop, end to end", () => {
     }
   });
 
+  describe("action bundles", () => {
+    const fixture = pathToFileURL(path.join(__dirname, "fixtures/bundle.html")).href;
+    const status = async ({ page }: { page: any }) => page.innerText("#status");
+
+    it("keeps orbitIds stable across a bundle when a subtask ranks the elements", async () => {
+      const { agent } = agentWith([
+        () => ({ subtasks: [{ title: "Type the username into the input", status: "in_progress" }],
+                 actions: [{ action: "navigate", url: fixture }] }),
+        (p) => ({ subtasks: [{ title: "Type the username into the input", status: "in_progress" }], actions: [
+          { action: "type", orbitId: idOf(p, 'id="username"'), text: "alice" },
+          { action: "click", orbitId: idOf(p, 'text="About"') },
+        ] }),
+        () => act({ action: "finish" }),
+      ]);
+      const result = await agent.run("type and open about", { inspectFinalState: status });
+      expect(result.finalState).toBe("about");
+    });
+
+    it("stops a bundle when the page re-numbers, instead of clicking whatever holds the id now", async () => {
+      const { agent, llm } = agentWith([
+        () => act({ action: "navigate", url: fixture }),
+        (p) => ({ subtasks: [], actions: [
+          { action: "click", orbitId: idOf(p, 'id="more"') },
+          { action: "click", orbitId: idOf(p, 'id="target"') },
+        ] }),
+        (p) => act({ action: "click", orbitId: idOf(p, 'id="target"') }),
+        () => act({ action: "finish" }),
+      ]);
+      const result = await agent.run("show more then target", { inspectFinalState: status });
+
+      expect(result.finalState).toBe("target");
+      expect(llm.prompts).toHaveLength(4);
+    });
+  });
+
   it("returns the finish answer", async () => {
     const { agent } = agentWith([
       () => act({ action: "navigate", url: mock("table.html") }),
