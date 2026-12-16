@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Orbit promo</title>
+<!--
+  The README animation. Everything on screen is a function of one number,
+  the time t in seconds: render(t) sets every element's state, so frames
+  can be captured one by one (render-frames.js) with no timing jitter.
+  Open the file in a browser to watch it play.
+  The store is fictional (nimbus.test).
+-->
+<style>
+  :root {
+    --bg1: #0b1020; --bg2: #151b34; --panel: #10162b; --line: #2a3354;
+    --fg: #e8ecf8; --muted: #8b93b0; --accent: #7c8cff; --accent2: #4fd1c5;
+    --ok: #3ddc97; --warn: #ffb547; --bad: #ff5c7a;
+    --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --sans: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #000; }
+  #stage {
+    position: relative; width: 1200px; height: 675px; overflow: hidden;
+    background: radial-gradient(1200px 700px at 75% 20%, #1c2450 0%, var(--bg1) 55%), var(--bg1);
+    font-family: var(--sans); color: var(--fg);
+  }
+  .abs { position: absolute; }
+
+  /* Header */
+  #brand { left: 40px; top: 26px; display: flex; align-items: center; gap: 12px; }
+  #brand .logo { width: 34px; height: 34px; }
+  #brand .name { font-size: 26px; font-weight: 700; letter-spacing: 0.3px; }
+  #brand .tag { font-size: 15px; color: var(--muted); margin-left: 8px; }
+
+  /* Intro */
+  #intro { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  #intro .logo { width: 92px; height: 92px; }
+  #intro h1 { margin: 0; font-size: 64px; font-weight: 800; letter-spacing: 0.5px; }
+  #intro p { margin: 0; font-size: 22px; color: var(--muted); }
+
+  /* Terminal */
+  #term {
+    left: 40px; top: 92px; width: 470px; height: 540px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.45);
+    font-family: var(--mono); font-size: 14.5px; line-height: 1.65; overflow: hidden;
+  }
+  .chrome { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #3a4266; }
+  .chrome .title { margin-left: 10px; color: var(--muted); font-family: var(--sans); font-size: 13px; }
+  #termBody { padding: 14px 18px; white-space: pre-wrap; word-break: break-word; }
+  .prompt { color: var(--accent2); }
+  .str { color: #ffd479; }
+  .dim { color: var(--muted); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .acc { color: var(--accent); }
+  .caret { display: inline-block; width: 8px; height: 17px; background: var(--fg); vertical-align: -3px; }
+
+  /* Browser */
+  #browser {
+    left: 540px; top: 92px; width: 620px; height: 540px; border-radius: 14px; overflow: hidden;
+    background: #f6f7fb; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  }
+  #browser .chrome { background: #e9ebf3; border-bottom: 1px solid #d5d9e6; }
+  #browser .dot { background: #c7cbd9; }
+  #url {
+    margin-left: 12px; flex: 1; height: 22px; border-radius: 11px; background: #fff; border: 1px solid #d5d9e6;
+    font-family: var(--sans); font-size: 12.5px; color: #4a5170; display: flex; align-items: center; padding: 0 10px; gap: 6px;
+  }
+  #url .lock { color: #3a9c6b; font-size: 11px; }
+  #page { position: relative; height: calc(100% - 34px); color: #1d2233; font-family: var(--sans); }
+  .nav { height: 52px; display: flex; align-items: center; padding: 0 22px; gap: 18px; border-bottom: 1px solid #e3e6ef; background: #fff; }
+  .nav .shop { font-weight: 800; font-size: 18px; color: #3b4bd8; margin-right: auto; }
+  .nav a { font-size: 13px; color: #4a5170; }
+  .search { margin: 26px 22px 0; display: flex; gap: 10px; }
+  .search .box { flex: 1; height: 40px; border-radius: 10px; border: 1.5px solid #cfd4e4; background: #fff; display: flex; align-items: center; padding: 0 12px; font-size: 15px; color: #1d2233; }
+  .search .box .ph { color: #9aa1ba; }
+  .search .btn { width: 86px; height: 40px; border-radius: 10px; background: #3b4bd8; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; }
+  .hero { margin: 22px; height: 150px; border-radius: 14px; background: linear-gradient(120deg, #3b4bd8, #7c8cff); color: #fff; padding: 22px; }
+  .hero b { font-size: 24px; display: block; margin-bottom: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 22px; }
+  .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 12px; padding: 12px; }
+  .card .img { height: 92px; border-radius: 8px; background: linear-gradient(135deg, #dfe3f3, #c9cfe8); margin-bottom: 10px; position: relative; }
+  .card .img::after { content: ""; position: absolute; left: 22%; right: 22%; top: 22%; bottom: 30%; border-radius: 4px; background: #8d96bf; }
+  .card .img::before { content: ""; position: absolute; left: 14%; right: 14%; bottom: 22%; height: 6px; border-radius: 3px; background: #6f79a8; }
+  .card .n { font-weight: 700; font-size: 14px; }
+  .card .p { font-size: 15px; margin: 4px 0 8px; color: #3b4bd8; font-weight: 700; }
+  .card .v { height: 30px; border-radius: 8px; border: 1.5px solid #3b4bd8; color: #3b4bd8; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .product { display: flex; gap: 22px; margin: 26px 22px; }
+  .product .img { width: 250px; height: 200px; border-radius: 14px; background: linear-gradient(135deg, #dfe3f3, #c9cfe8); position: relative; }
+  .product .img::after { content: ""; position: absolute; left: 20%; right: 20%; top: 20%; bottom: 30%; border-radius: 6px; background: #8d96bf; }
+  .product .img::before { content: ""; position: absolute; left: 12%; right: 12%; bottom: 20%; height: 9px; border-radius: 5px; background: #6f79a8; }
+  .product h2 { margin: 4px 0 6px; font-size: 26px; }
+  .product .price { font-size: 26px; color: #3b4bd8; font-weight: 800; margin-bottom: 8px; }
+  .product .spec { font-size: 13px; color: #5d6481; line-height: 1.6; margin-bottom: 18px; }
+  .product .buy { width: 200px; height: 46px; border-radius: 12px; background: #1d2233; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .product .wish { width: 200px; height: 36px; margin-top: 10px; border-radius: 10px; border: 1.5px solid #cfd4e4; color: #4a5170; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .view { position: absolute; inset: 0; }
+
+  /* Orbit overlays on the page */
+  .badge {
+    position: absolute; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 6px;
+    background: var(--accent); color: #fff; font: 700 12px/20px var(--mono); text-align: center;
+    box-shadow: 0 2px 8px rgba(60,70,200,.45);
+  }
+  .outline { position: absolute; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 4px rgba(124,140,255,.18); }
+  #shield {
+    position: absolute; width: 74px; height: 74px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,92,122,.35), rgba(255,92,122,0) 70%);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #blockCard {
+    position: absolute; left: 290px; top: 330px; width: 300px; padding: 12px 14px; border-radius: 12px;
+    background: #1d2233; color: #fff; font-size: 13px; line-height: 1.45; box-shadow: 0 12px 30px rgba(0,0,0,.35);
+    border-left: 4px solid var(--bad);
+  }
+  #blockCard b { color: #ff8da2; }
+
+  /* Model decision chip */
+  #chip {
+    left: 556px; top: 580px; padding: 9px 14px; border-radius: 12px; background: #1a2142; border: 1px solid #36407a;
+    font: 13.5px var(--mono); color: var(--fg); box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap;
+  }
+  #chip .lbl { font-family: var(--sans); color: var(--accent2); font-weight: 700; margin-right: 8px; font-size: 12px; letter-spacing: .6px; }
+
+  /* Cursor */
+  #cursor { width: 26px; height: 26px; pointer-events: none; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
+  #ripple { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--accent); }
+
+  /* End card */
+  #end { inset: 0; background: radial-gradient(900px 500px at 50% 45%, rgba(20,26,60,.97), rgba(8,11,24,.98)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  #end h2 { margin: 0; font-size: 46px; font-weight: 800; text-align: center; line-height: 1.15; }
+  #end h2 span { color: var(--accent); }
+  #end .json { font: 17px var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; }
+  #end .pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: 900px; }
+  #end .pill { font-size: 14px; color: var(--fg); border: 1px solid var(--line); background: #141a33; border-radius: 999px; padding: 7px 14px; }
+  #end .pill b { color: var(--accent2); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c8cff"/><stop offset="1" stop-color="#4fd1c5"/></linearGradient>
+      <symbol id="logo" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="12" fill="url(#g)"/>
+        <ellipse cx="32" cy="32" rx="29" ry="11" fill="none" stroke="url(#g)" stroke-width="4" transform="rotate(-28 32 32)"/>
+        <circle cx="57" cy="19" r="4.5" fill="#4fd1c5"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div id="brand" class="abs"><svg class="logo"><use href="#logo"/></svg><span class="name">Orbit</span><span class="tag">AI browser agent with guardrails</span></div>
+
+  <div id="term" class="abs">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">terminal</span></div>
+    <div id="termBody"></div>
+  </div>
+
+  <div id="browser" class="abs">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <div id="url"><span class="lock">●</span><span id="urlText"></span></div></div>
+    <div id="page">
+      <div id="vHome" class="view">
+        <div class="nav"><span class="shop">nimbus</span><a>Deals</a><a>Laptops</a><a>Account</a></div>
+        <div class="search"><div class="box" id="searchBox"><span id="searchText"></span></div><div class="btn" id="searchBtn">Search</div></div>
+        <div class="hero"><b>Winter sale</b>Up to 30% off selected laptops</div>
+        <div class="grid" style="opacity:.55"><div class="card"><div class="img"></div></div><div class="card"><div class="img"></div></div><div class="card"><div class="img"></div></div></div>
+      </div>
+      <div id="vResults" class="view">
+        <div class="nav"><span class="shop">nimbus</span><a>Deals</a><a>Laptops</a><a>Account</a></div>
+        <div class="search"><div class="box">laptop</div><div class="btn">Search</div></div>
+        <div style="margin: 18px 22px 0; font-size: 13px; color:#5d6481">3 results for “laptop”</div>
+        <div class="grid">
+          <div class="card" id="c1"><div class="img"></div><div class="n">Zen 14</div><div class="p">$1,149</div><div class="v">View</div></div>
+          <div class="card" id="c2"><div class="img"></div><div class="n">Aero 13</div><div class="p">$899</div><div class="v" id="aeroView">View</div></div>
+          <div class="card" id="c3"><div class="img"></div><div class="n">Pro 16</div><div class="p">$1,899</div><div class="v">View</div></div>
+        </div>
+      </div>
+      <div id="vProduct" class="view">
+        <div class="nav"><span class="shop">nimbus</span><a>Deals</a><a>Laptops</a><a>Account</a></div>
+        <div class="product">
+          <div class="img"></div>
+          <div>
+            <div style="font-size:12px;color:#5d6481">Laptops › Aero</div>
+            <h2>Aero 13</h2>
+            <div class="price">$899</div>
+            <div class="spec">13.3″ display · 16 GB RAM<br>512 GB SSD · 1.1 kg</div>
+            <div class="buy" id="buyBtn">Buy now</div>
+            <div class="wish" id="wishBtn">Add to wishlist</div>
+          </div>
+        </div>
+        <div id="shield"><svg width="44" height="44" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="#ff5c7a"/><path d="M8.5 12.5l2.4 2.4 4.6-5" stroke="#fff" stroke-width="0" fill="none"/><path d="M9 9l6 6M15 9l-6 6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></div>
+        <div id="blockCard"><b>Blocked before the click.</b><br>“Buy now” matches a risky keyword. Orbit asks you first, and unattended runs always say no.</div>
+      </div>
+      <div id="overlays"></div>
+    </div>
+  </div>
+
+  <div id="chip" class="abs"><span class="lbl">MODEL</span><span id="chipText"></span></div>
+
+  <div id="ripple" class="abs"></div>
+  <svg id="cursor" class="abs" viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.7-4.4 3 6.6 3.1-1.4-3-6.5 6.4-.2L4 2.5Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>
+
+  <div id="intro" class="abs"><svg class="logo"><use href="#logo"/></svg><h1>Orbit</h1><p>Tell it what you want. Watch it browse. It stops before anything risky.</p></div>
+
+  <div id="end" class="abs">
+    <h2>Reads the web.<br><span>Asks before it spends.</span></h2>
+    <div class="json"><span class="dim">data:</span> { <span class="str">"product"</span>: <span class="str">"Aero 13"</span>, <span class="str">"price"</span>: <span class="acc">899</span> }</div>
+    <div class="pills" id="pills"></div>
+  </div>
+</div>
+
+<script>
+// ── Timeline ─────────────────────────────────────────
+const DURATION = 18;          // seconds; the GIF loops
+const STATS = window.ORBIT_STATS || ["<b>Playwright</b> + Gemini / OpenAI / Ollama", "Guardrails on every navigation", "MCP server", "Tested end to end"];
+const TASK = 'orbit "find the cheapest laptop on nimbus.test and buy it"';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const prog = (t, a, b) => clamp((t - a) / (b - a));           // 0→1 between a and b
+const fade = (t, a, b, c, d) => Math.min(prog(t, a, b), 1 - prog(t, c, d)); // in a→b, out c→d
+const lerp = (a, b, x) => a + (b - a) * x;
+const typed = (text, t, a, speed) => text.slice(0, Math.max(0, Math.floor((t - a) * speed)));
+
+// Positions of page elements in stage coordinates. The layout is static, so
+// they are measured once with each view shown in turn: an element on a view
+// that is hidden at time t still has a position for the cursor to leave from.
+const RECTS = {};
+function measure() {
+  const views = ["vHome", "vResults", "vProduct"];
+  const s = $("stage").getBoundingClientRect();
+  const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left - s.left, top: r.top - s.top, width: r.width, height: r.height }; };
+  for (const v of views) {
+    for (const w of views) $(w).style.display = w === v ? "block" : "none";
+    $(v).querySelectorAll("[id]").forEach((el) => { RECTS[el.id] = box(el); });
+  }
+  RECTS.page = box($("page"));
+}
+function at(id, fx = .5, fy = .5) {
+  const r = RECTS[id];
+  return { x: r.left + r.width * fx, y: r.top + r.height * fy, r };
+}
+
+// Terminal lines appear at their time. html is trusted (written here).
+const TERM = [
+  [4.5,  '<span class="dim">▸ plan:</span> search laptops → open the cheapest → buy'],
+  [5.4,  '<span class="dim">▸ open</span> https://nimbus.test <span class="ok">✓ allowlisted</span>'],
+  [6.3,  '<span class="dim">▸ scan</span> 6 elements, numbered for the model'],
+  [7.2,  '<span class="acc">step 1</span> type  [0] "laptop" + Enter <span class="ok">✓</span>'],
+  [9.6,  '<span class="acc">step 2</span> read prices → Aero 13 is $899'],
+  [10.5, '<span class="acc">step 3</span> click [3] "View" <span class="ok">✓</span>'],
+  [12.2, '<span class="acc">step 4</span> click [4] "Buy now"'],
+  [12.9, '<span class="bad">✖ blocked</span> pre-action guardrail: "buy now"'],
+  [13.5, '<span class="warn">? Allow this once? [y/N]</span> n'],
+  [14.2, '<span class="ok">✔ done</span> {"product":"Aero 13","price":899}'],
+];
+
+const CHIPS = [
+  [6.9, 8.0, '{"action":"type","orbitId":0,"text":"laptop"}'],
+  [9.9, 10.9, '{"action":"click","orbitId":3}'],
+  [11.4, 12.6, '{"action":"click","orbitId":4}'],
+];
+
+// Cursor path: [time, target id or {x,y}, fx, fy]
+function cursorAt(t) {
+  const P = [
+    [0, { x: 900, y: 700 }],
+    [6.6, { x: 900, y: 700 }],
+    [7.1, "searchBox", .2, .55],
+    [8.6, "searchBox", .2, .55],
+    [9.2, "c2", .5, .45],
+    [9.9, "c2", .5, .45],
+    [10.4, "aeroView", .5, .55],
+    [11.2, "aeroView", .5, .55],
+    [11.9, "buyBtn", .82, .7],
+    [18, "buyBtn", .82, .7],
+  ];
+  let i = 0;
+  while (i < P.length - 2 && t >= P[i + 1][0]) i++;
+  const [t0, a, ax = .5, ay = .5] = P[i], [t1, b, bx = .5, by = .5] = P[i + 1];
+  const pa = typeof a === "string" ? at(a, ax, ay) : a, pb = typeof b === "string" ? at(b, bx, by) : b;
+  const x = ease(prog(t, t0, t1));
+  // a slight arc, like a hand moving a mouse
+  return { x: lerp(pa.x, pb.x, x), y: lerp(pa.y, pb.y, x) - Math.sin(Math.PI * x) * 28 };
+}
+
+function badgesFor(view) {
+  if (view === "vHome") return [["searchBox", 0], ["searchBtn", 1]];
+  if (view === "vResults") return [["c1", 2], ["aeroView", 3], ["c3", 5]];
+  return [["buyBtn", 4], ["wishBtn", 6]];
+}
+
+function render(t) {
+  t = ((t % DURATION) + DURATION) % DURATION;
+
+  // Intro, then the working scene
+  const intro = 1 - prog(t, 1.6, 2.2);
+  $("intro").style.opacity = intro;
+  $("intro").style.transform = `scale(${lerp(1, .94, prog(t, 1.6, 2.2))})`;
+  const scene = prog(t, 1.8, 2.5) * (1 - prog(t, 17.4, 18));
+  for (const id of ["brand", "term"]) $(id).style.opacity = scene;
+  $("term").style.transform = `translateY(${lerp(16, 0, ease(prog(t, 1.8, 2.5)))}px)`;
+
+  // Terminal: the typed command, then log lines
+  const cmd = typed(TASK, t, 2.5, 26);
+  const cmdHtml = cmd.replace(/"(.*)/, '"<span class="str">$1</span>');
+  let html = `<span class="prompt">$</span> ${cmdHtml}`;
+  const typing = t < 2.5 + TASK.length / 26 + .2;
+  if (typing) html += `<span class="caret" style="opacity:${Math.floor(t * 2.5) % 2 ? 0 : 1}"></span>`;
+  html += "\n";
+  for (const [when, line] of TERM) if (t >= when) html += line + "\n";
+  $("termBody").innerHTML = html;
+
+  // Browser appears once Orbit opens the page
+  const bIn = ease(prog(t, 4.8, 5.4));
+  $("browser").style.opacity = bIn * (1 - prog(t, 17.4, 18));
+  $("browser").style.transform = `translateX(${lerp(30, 0, bIn)}px)`;
+  $("urlText").textContent = t < 8.6 ? typed("nimbus.test", t, 5.0, 24) : t < 10.9 ? "nimbus.test/search?q=laptop" : "nimbus.test/laptops/aero-13";
+
+  // Which page is showing
+  const view = t < 8.6 ? "vHome" : t < 10.9 ? "vResults" : "vProduct";
+  for (const v of ["vHome", "vResults", "vProduct"]) $(v).style.display = v === view ? "block" : "none";
+  const st = typed("laptop", t, 7.5, 10);
+  $("searchText").innerHTML = st ? st + (t < 8.3 ? '<span class="caret" style="height:16px;width:2px;background:#1d2233"></span>' : "") : '<span class="ph">Search products</span>';
+
+  // orbitId badges pop in after each page load
+  const scanStart = view === "vHome" ? 5.9 : view === "vResults" ? 8.9 : 11.1;
+  let overlays = "";
+  badgesFor(view).forEach(([id, n], i) => {
+    const show = prog(t, scanStart + i * .12, scanStart + i * .12 + .2);
+    if (show <= 0) return;
+    const p = at(id, 0, 0), page = RECTS.page;
+    const x = p.r.left - page.left - 8, y = p.r.top - page.top - 9;
+    overlays += `<div class="outline" style="left:${x + 8 - 3}px;top:${y + 9 - 3}px;width:${p.r.width + 6}px;height:${p.r.height + 6}px;opacity:${show * .9}"></div>`;
+    overlays += `<div class="badge" style="left:${x}px;top:${y}px;transform:scale(${lerp(.4, 1, ease(show))});opacity:${show}">${n}</div>`;
+  });
+  $("overlays").innerHTML = overlays;
+
+  // Model chip
+  let chip = "", chipA = 0;
+  for (const [a, b, text] of CHIPS) {
+    const f = fade(t, a, a + .2, b - .2, b);
+    if (f > 0) { chip = text; chipA = f; }
+  }
+  $("chipText").textContent = chip;
+  $("chip").style.opacity = chipA;
+  $("chip").style.transform = `translateY(${lerp(10, 0, chipA)}px)`;
+
+  // Cursor and click ripples
+  const c = cursorAt(t);
+  $("cursor").style.left = c.x - 4 + "px";
+  $("cursor").style.top = c.y - 3 + "px";
+  $("cursor").style.opacity = prog(t, 6.4, 6.7) * (1 - prog(t, 14.6, 15));
+  let ripple = 0;
+  for (const tc of [7.2, 8.45, 10.5]) ripple = Math.max(ripple, fade(t, tc, tc + .05, tc + .15, tc + .5));
+  $("ripple").style.left = c.x - 20 + "px";
+  $("ripple").style.top = c.y - 20 + "px";
+  $("ripple").style.opacity = ripple;
+  $("ripple").style.transform = `scale(${lerp(.4, 1.3, ripple ? 1 - ripple * .6 : 0)})`;
+
+  // Guardrail: the click on "Buy now" is stopped
+  const blocked = view === "vProduct" ? prog(t, 12.7, 13.0) : 0;
+  const pulse = blocked ? 1 + .12 * Math.sin((t - 12.7) * 9) * Math.exp(-(t - 12.7) * 1.5) : 1;
+  if (view === "vProduct") {
+    const b = at("buyBtn", .5, .5), page = RECTS.page;
+    $("shield").style.left = b.x - page.left - 37 + "px";
+    $("shield").style.top = b.y - page.top - 37 + "px";
+  }
+  $("shield").style.opacity = blocked;
+  $("shield").style.transform = `scale(${lerp(.3, 1, ease(blocked)) * pulse})`;
+  $("buyBtn").style.outline = blocked ? `3px solid rgba(255,92,122,${blocked})` : "none";
+  $("buyBtn").style.outlineOffset = "3px";
+  const card = prog(t, 13.1, 13.5);
+  $("blockCard").style.opacity = card;
+  $("blockCard").style.transform = `translateY(${lerp(10, 0, ease(card))}px)`;
+
+  // End card
+  const end = fade(t, 15.0, 15.6, 17.4, 18);
+  $("end").style.opacity = end;
+  $("end").style.transform = `scale(${lerp(.97, 1, ease(prog(t, 15.0, 15.6)))})`;
+  if (!$("pills").childElementCount) $("pills").innerHTML = STATS.map((s) => `<span class="pill">${s}</span>`).join("");
+}
+
+measure();
+window.render = render;
+window.DURATION = DURATION;
+
+// Plays in real time when opened directly; render-frames.js sets ?capture.
+if (!location.search.includes("capture")) {
+  const t0 = performance.now();
+  const loop = () => { render((performance.now() - t0) / 1000); requestAnimationFrame(loop); };
+  loop();
+} else {
+  render(0);
+}
+</script>
+</body>
+</html>
