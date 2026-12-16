@@ -9,6 +9,7 @@ import fs   from "fs";
 import { Browser    } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
 import { FallbackClient } from "../llm/FallbackClient";
+import { LLMClient } from "../llm/LLMClient";
 import { Planner, ModelOutputError } from "./Planner";
 import { Executor    } from "./Executor";
 import { AgentAction, PageSnapshot, SessionState } from "../types";
@@ -28,6 +29,8 @@ export interface AgentOptions {
   maxRetries?:    number;
   recordVideo?:   boolean;
   videoDir?:      string;
+  /** Use this model client instead of building one from LLM_PROVIDER (tests, custom providers). */
+  llm?:           LLMClient;
 }
 
 export interface RunOptions {
@@ -54,7 +57,8 @@ export interface AgentRunResult {
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<AgentOptions>;
+  private options:    Required<Omit<AgentOptions, "llm">>;
+  private llm?:       LLMClient;
 
   constructor(options: AgentOptions = {}) {
     this.options = {
@@ -65,6 +69,7 @@ export class Agent {
       recordVideo:   options.recordVideo   ?? (process.env.RECORD_VIDEO === "true"),
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
     };
+    this.llm     = options.llm;
     this.browser = new Browser();
   }
 
@@ -107,7 +112,7 @@ export class Agent {
       const pageManager = new PageManager(context, this.options.screenshotDir);
 
       const provider = process.env.LLM_PROVIDER ?? "gemini";
-      const llm      = FallbackClient.create(provider, "ollama");
+      const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
       const planner  = new Planner(llm, metrics);
       const executor = new Executor(pageManager, { guardrails, navigationGuard });
       const checkpointManager = new CheckpointManager();

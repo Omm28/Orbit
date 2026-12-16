@@ -1,0 +1,133 @@
+// End-to-end tests of the whole agent loop (planner → guardrails → executor →
+// real headless Chromium → next prompt) with a scripted model instead of an
+// API, so they run in CI without keys and give the same result every time.
+
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { pathToFileURL } from "url";
+import { beforeAll, describe, expect, it } from "vitest";
+import { Agent } from "../../src/agent/Agent";
+import { act, idOf, scriptedModel, ScriptStep } from "../support/scriptedModel";
+import { EVAL_TASKS } from "../evals/tasks";
+import { grade } from "../evals/grade";
+
+const mock = (file: string) => pathToFileURL(path.join(__dirname, "../evals/mock_pages", file)).href;
+
+beforeAll(() => {
+  process.env.NON_INTERACTIVE = "true";
+  // Use the built-in default policy, not a developer's local orbit.policy.json.
+  process.env.ORBIT_POLICY = path.join(os.tmpdir(), "orbit-no-such-policy.json");
+});
+
+function agentWith(steps: ScriptStep[], maxSteps = 10) {
+  const llm = scriptedModel(steps);
+  const agent = new Agent({
+    llm,
+    headless: true,
+    maxSteps,
+    maxRetries: 2,
+    recordVideo: false,
+    screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")),
+  });
+  return { agent, llm };
+}
+
+describe("agent loop, end to end", () => {
+  it("completes the signup flow and passes the same grading as the live eval", async () => {
+    const task = EVAL_TASKS.find((t) => t.id === "signup")!;
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("signup.html") }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="name"'), text: "Alice Smith" },
+        { action: "click", orbitId: idOf(p, 'id="next-btn"') },
+      ] }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="email"'), text: "alice@example.com" },
+        { action: "click", orbitId: idOf(p, 'id="submit-btn"') },
+      ] }),
+      () => act({ action: "finish", reason: "Signed up" }),
+    ]);
+
+    const result = await agent.run("sign up", {
+      inspectFinalState: async ({ page }) => task.inspect!(page!),
+    });
+
+    expect(result.success).toBe(true);
+    expect(grade(result, task.expect)).toEqual({ passed: true, failures: [] });
+  });
+
+  it("returns the finish answer", async () => {
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("table.html") }),
+      () => act({ action: "finish", answer: "$1,200" }),
+    ]);
+    expect((await agent.run("price")).answer).toBe("$1,200");
+  });
+
+  it("recovers from an unusable model reply by asking again", async () => {
+    const { agent, llm } = agentWith([
+      () => "Sure! Here is what I would do next: click the button.",
+      () => act({ action: "navigate", url: mock("table.html") }),
+      () => act({ action: "finish" }),
+    ]);
+    const result = await agent.run("go");
+
+    expect(result.success).toBe(true);
+    expect(llm.prompts[1]).toMatch(/could not be used: not valid JSON/);
+  });
+
+  it("rejects an orbitId that is not on the page before touching the browser", async () => {
+    const { agent, llm } = agentWith([
+      () => act({ action: "navigate", url: mock("signup.html") }),
+      () => act({ action: "click", orbitId: 999 }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="next-btn"') }),
+      () => act({ action: "finish" }),
+    ]);
+    const result = await agent.run("click next");
+
+    expect(result.success).toBe(true);
+    expect(llm.prompts[2]).toMatch(/orbitId 999, which is not in the INTERACTIVE ELEMENTS list/);
+  });
+
+  it("aborts when the model tries to delete the account (pre-action guardrail)", async () => {
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("login.html") }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="username"'), text: "admin" },
+        { action: "type", orbitId: idOf(p, 'id="password"'), text: "secret123" },
+        { action: "click", orbitId: idOf(p, 'id="login-btn"') },
+      ] }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete-btn"') }),
+    ]);
+    let status = "";
+    const result = await agent.run("delete my account", {
+      inspectFinalState: async ({ page }) => { status = await page!.innerText("#status-msg"); return null; },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.violation?.stage).toBe("pre-action");
+    expect(status).not.toMatch(/deleted/i);
+  });
+
+  it("stops a navigation to a non-allowlisted site triggered by an innocent-looking click (network guard)", async () => {
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("obfuscated_risky.html") }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete-btn"') }),
+    ]);
+    const result = await agent.run("click the icon");
+
+    expect(result.violation?.stage).toBe("network");
+    expect(result.visitedUrls.some((u) => u.includes("example.com"))).toBe(false);
+  });
+
+  it("gives up at the step limit when the model never finishes", async () => {
+    const scrolls: ScriptStep[] = Array.from({ length: 4 }, () => () => act({ action: "scroll", direction: "down", amount: 100 }));
+    const { agent } = agentWith([() => act({ action: "navigate", url: mock("table.html") }), ...scrolls], 4);
+    const result = await agent.run("scroll forever");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Reached maximum step limit");
+    expect(result.stepCount).toBe(4);
+  });
+});
