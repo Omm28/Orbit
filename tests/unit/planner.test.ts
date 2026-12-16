@@ -71,7 +71,7 @@ function scriptedLlm(replies: string[]) {
       calls.push(messages.map((m) => ({ ...m })));
       const next = replies.shift();
       if (next === undefined) throw new Error("no more scripted replies");
-      return next;
+      return { text: next, usage: { inputTokens: 100, outputTokens: 10 } };
     },
   };
 }

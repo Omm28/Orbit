@@ -12,7 +12,7 @@ function fakeModel(name: string) {
       calls++;
       const err = errors.shift();
       if (err) throw err;
-      return name;
+      return { text: name };
     },
   };
 }
@@ -29,7 +29,7 @@ function setup(cooldownMs = 60_000) {
   return { primary, backup, client, advance: (ms: number) => { time += ms; } };
 }
 
-const ask = (c: FallbackClient) => c.chat([{ role: "user", content: "hi" }]);
+const ask = async (c: FallbackClient) => (await c.chat([{ role: "user", content: "hi" }])).text;
 
 describe("classifyLlmError", () => {
   it.each([

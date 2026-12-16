@@ -1,5 +1,5 @@
 import { ChatMessage } from "../types";
-import { LLMClient } from "./LLMClient";
+import { LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
 
 export class OllamaClient implements LLMClient {
@@ -12,7 +12,7 @@ export class OllamaClient implements LLMClient {
     logger.info(`LLM: Ollama / ${this.model} at ${this.baseUrl}`);
   }
 
-  async chat(messages: ChatMessage[]): Promise<string> {
+  async chat(messages: ChatMessage[]): Promise<LLMReply> {
     logger.dim(`Sending ${messages.length} message(s) to Ollama …`);
 
     try {
@@ -37,7 +37,12 @@ export class OllamaClient implements LLMClient {
       const data = await response.json();
       const content = data.message?.content ?? "";
       logger.dim(`LLM responded (${content.length} chars).`);
-      return content;
+      return {
+        text: content,
+        usage: typeof data.prompt_eval_count === "number"
+          ? { inputTokens: data.prompt_eval_count, outputTokens: data.eval_count ?? 0 }
+          : undefined,
+      };
     } catch (error) {
       logger.error(`Ollama request failed: ${error}`);
       throw error;

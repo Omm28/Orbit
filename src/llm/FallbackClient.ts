@@ -1,5 +1,5 @@
 import { ChatMessage } from "../types";
-import { LLMClient } from "./LLMClient";
+import { LLMClient, LLMReply } from "./LLMClient";
 import { GeminiClient } from "./Gemini";
 import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
@@ -79,7 +79,7 @@ export class FallbackClient implements LLMClient {
     return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
 
-  async chat(messages: ChatMessage[]): Promise<string> {
+  async chat(messages: ChatMessage[]): Promise<LLMReply> {
     let primaryError: unknown;
 
     if (this.primaryUsable()) {

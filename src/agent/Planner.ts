@@ -255,8 +255,9 @@ export class Planner {
     // Ask the model; if its reply can't be used, show it the problem and
     // let it try again instead of failing the whole run.
     for (let attempt = 0; ; attempt++) {
-      const raw = await this.llm.chat(messages);
-      this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw);
+      const reply = await this.llm.chat(messages);
+      const raw = reply.text;
+      this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw, reply.usage);
       logger.dim(`[Metrics] LLM responded (${raw.length} chars).`);
 
       try {
