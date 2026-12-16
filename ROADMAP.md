@@ -28,7 +28,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Re-prompt the model on malformed JSON or schema-invalid actions instead of aborting the run
 - [x] `FallbackClient`: classify errors (rate limit / auth / network) and use a cooldown instead of permanently disabling the primary model after one failure
 - [x] Use real token counts from provider responses (`usageMetadata`, `usage`) instead of the 4-chars-per-token estimate
-- [ ] Bound the action history in the prompt (last N steps + count of earlier ones)
+- [x] Bound the action history in the prompt (last N steps + count of earlier ones)
 - [ ] `Agent.run` returns the final answer from `finish`, so callers (and evals) can check it
 - [ ] Small fixes: `about:blank` is rejected by the allowlist, O(n²) element dedupe in `PageManager`
 

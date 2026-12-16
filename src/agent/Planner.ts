@@ -123,6 +123,7 @@ export function buildUserMessage(
   history: HistoryEntry[],
   session: SessionState,
   lastSubtasks: Subtask[],
+  maxHistory = Number(process.env.MAX_HISTORY_IN_PROMPT ?? 15),
 ): string {
   const elementsText = snapshot.elements
     .map((el) => {
@@ -165,10 +166,17 @@ export function buildUserMessage(
 
   // Action history
   if (history.length > 0) {
+    // Only the most recent actions are listed in full; older ones are
+    // summarised, so the prompt stops growing with every step.
+    const omitted = Math.max(0, history.length - maxHistory);
     msg += `HISTORY OF ACTIONS TAKEN SO FAR:\n`;
-    history.forEach((entry, i) => {
+    if (omitted > 0) {
+      const failed = history.slice(0, omitted).filter((e) => e.status === "failed").length;
+      msg += `(${omitted} earlier action(s) not shown: ${omitted - failed} succeeded, ${failed} failed. The subtask list above reflects their progress.)\n`;
+    }
+    history.slice(omitted).forEach((entry, i) => {
       const statusText = entry.status === "success" ? "SUCCESS" : `FAILED (${entry.error})`;
-      msg += `Step ${i + 1}: ${JSON.stringify(entry.action)} -> ${statusText}\n`;
+      msg += `Step ${omitted + i + 1}: ${JSON.stringify(entry.action)} -> ${statusText}\n`;
     });
     msg += `\n`;
 

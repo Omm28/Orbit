@@ -53,6 +53,40 @@ describe("prompt-injection hardening", () => {
   });
 });
 
+// ── History window ───────────────────────────────────────────────────────────
+
+describe("action history in the prompt", () => {
+  const history = Array.from({ length: 30 }, (_, i) => ({
+    action: { action: "scroll" as const, direction: "down" as const, amount: i + 1 },
+    status: (i % 10 === 0 ? "failed" : "success") as "failed" | "success",
+    error: i % 10 === 0 ? "boom" : undefined,
+  }));
+  const snap: PageSnapshot = { url: "https://github.com", title: "", elements: [] };
+  const build = (h: typeof history, max: number) => buildUserMessage("t", snap, h, session, [], max);
+
+  it("lists every action when the history is short", () => {
+    const msg = build(history.slice(0, 5), 15);
+    expect(msg).not.toMatch(/not shown/);
+    expect(msg.match(/^Step \d+:/gm)).toHaveLength(5);
+  });
+
+  it("shows only the last N actions, numbered from the real step, with a summary of the rest", () => {
+    const msg = build(history, 10);
+    const steps = msg.match(/^Step (\d+):/gm)!;
+
+    expect(steps).toHaveLength(10);
+    expect(steps[0]).toBe("Step 21:");
+    expect(steps.at(-1)).toBe("Step 30:");
+    // Steps 1, 11 failed among the 20 hidden ones.
+    expect(msg).toContain("20 earlier action(s) not shown: 18 succeeded, 2 failed");
+  });
+
+  it("keeps the prompt from growing without bound", () => {
+    const long = Array.from({ length: 200 }, () => history[1]);
+    expect(build(long, 15).length).toBeLessThan(build(long.slice(0, 16), 15).length + 100);
+  });
+});
+
 // ── Model output parsing and repair ──────────────────────────────────────────
 
 
