@@ -52,6 +52,8 @@ export class Agent {
     error?:       string;
     /** Present when the run ended because a guardrail blocked an action. */
     violation?:   SafetyViolation;
+    /** The "answer" from the finish action, when the task asked for information. */
+    answer?:      string;
     metrics?:     MetricsSummary;
   }> {
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -77,6 +79,7 @@ export class Agent {
     let success  = false;
     let lastError: string | undefined = undefined;
     let violation: SafetyViolation | undefined = undefined;
+    let answer: string | undefined = undefined;
     let videoPage: import("playwright").Page | null = null;
     let selfHealingCount = 0;
 
@@ -169,7 +172,8 @@ export class Agent {
           logger.action(`LLM chose action: ${JSON.stringify(action)}`);
 
           if (action.action === "finish") {
-            logger.success("Task complete ✔");
+            answer = action.answer;
+            logger.success(`Task complete ✔${answer !== undefined ? `  Answer: ${answer}` : ""}`);
             success = true;
             break;
           }
@@ -267,6 +271,7 @@ export class Agent {
       visitedUrls: session.visitedUrls,
       error: lastError,
       violation,
+      answer,
       metrics: metricsSummary,
     };
   }

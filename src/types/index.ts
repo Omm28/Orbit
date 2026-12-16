@@ -154,6 +154,8 @@ export const ReadPageActionSchema = z.object({
 
 export const FinishActionSchema = z.object({
   action: z.literal("finish"),
+  /** The result the user asked for (a value, a summary), if the task has one. */
+  answer: z.string().optional(),
   reason: z.string().optional(),
 });
 
