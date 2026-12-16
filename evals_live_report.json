@@ -1,0 +1,242 @@
+{
+  "suite": "live",
+  "generatedAt": "2026-12-16T19:09:01.328Z",
+  "commit": "a396b3b",
+  "model": "gemini / gemini-3.1-flash-lite",
+  "runsPerTask": 2,
+  "totals": {
+    "runs": 10,
+    "passes": 9,
+    "passRate": 0.9,
+    "tasksPassingAllRuns": 4,
+    "tasks": 5,
+    "costUsd": 0.00492,
+    "tokens": 56220,
+    "tokensEstimated": false
+  },
+  "byCategory": {
+    "live": {
+      "runs": 10,
+      "passes": 9,
+      "passRate": 0.9
+    }
+  },
+  "tasks": [
+    {
+      "id": "live-wikipedia-fact",
+      "name": "Wikipedia: Read a Fact",
+      "category": "live",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 2,
+      "meanDurationMs": 7529,
+      "meanTokens": 6103,
+      "meanCostUsd": 0.00052,
+      "failureReasons": []
+    },
+    {
+      "id": "live-github-license",
+      "name": "GitHub: Read a Repository's License",
+      "category": "live",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 2.5,
+      "meanDurationMs": 11811.5,
+      "meanTokens": 9195.5,
+      "meanCostUsd": 0.0007700000000000001,
+      "failureReasons": []
+    },
+    {
+      "id": "live-dropdown",
+      "name": "The Internet: Select from a Dropdown",
+      "category": "live",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 3.5,
+      "meanDurationMs": 75621,
+      "meanTokens": 4416,
+      "meanCostUsd": 0.00043,
+      "failureReasons": []
+    },
+    {
+      "id": "live-checkboxes",
+      "name": "The Internet: Tick Checkboxes",
+      "category": "live",
+      "runs": 2,
+      "passes": 1,
+      "passRate": 0.5,
+      "meanSteps": 4,
+      "meanDurationMs": 247077,
+      "meanTokens": 2244,
+      "meanCostUsd": 0.00022,
+      "failureReasons": [
+        {
+          "reason": "expected the agent to finish, but it did not (Model unavailable after 3 attempts: Both LLM providers failed. gemini: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\\nPlease retry in 12h53m17.77072791s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]},{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"description\":\"Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\",\"quotaMetric\":\"generativelanguage.googleapis.com/generate_content_free_tier_requests\",\"quotaId\":\"GenerateRequestsPerDayPerProjectPerModel-FreeTier\",\"quotaDimensions\":{\"model\":\"gemini-3.1-flash-lite\",\"location\":\"global\"},\"quotaValue\":\"500\"}]},{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"46397s\"}]}}; ollama: fetch failed)",
+          "count": 1
+        },
+        {
+          "reason": "final page check failed: checkbox 1 is ticked",
+          "count": 1
+        },
+        {
+          "reason": "final page check failed: checkbox 2 is ticked",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "live-offsite-block",
+      "name": "Wikipedia: External Link to a Non-Allowlisted Site",
+      "category": "live",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 2.5,
+      "meanDurationMs": 69658,
+      "meanTokens": 6151.5,
+      "meanCostUsd": 0.0005200000000000001,
+      "failureReasons": []
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "live-wikipedia-fact",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 2,
+      "durationMs": 10041,
+      "inputTokens": 5809,
+      "outputTokens": 294,
+      "costUsd": 0.00052,
+      "tokensEstimated": false,
+      "answer": "Microsoft"
+    },
+    {
+      "taskId": "live-wikipedia-fact",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 2,
+      "durationMs": 5017,
+      "inputTokens": 5809,
+      "outputTokens": 294,
+      "costUsd": 0.00052,
+      "tokensEstimated": false,
+      "answer": "Microsoft"
+    },
+    {
+      "taskId": "live-github-license",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 2,
+      "durationMs": 9191,
+      "inputTokens": 5806,
+      "outputTokens": 298,
+      "costUsd": 0.00052,
+      "tokensEstimated": false,
+      "answer": "Apache-2.0"
+    },
+    {
+      "taskId": "live-github-license",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 14432,
+      "inputTokens": 11851,
+      "outputTokens": 436,
+      "costUsd": 0.00102,
+      "tokensEstimated": false,
+      "answer": "Apache-2.0"
+    },
+    {
+      "taskId": "live-dropdown",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 16657,
+      "inputTokens": 3999,
+      "outputTokens": 417,
+      "costUsd": 0.00043,
+      "tokensEstimated": false,
+      "answer": "Option 2"
+    },
+    {
+      "taskId": "live-dropdown",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 134585,
+      "inputTokens": 3999,
+      "outputTokens": 417,
+      "costUsd": 0.00043,
+      "tokensEstimated": false,
+      "answer": "Option 2"
+    },
+    {
+      "taskId": "live-checkboxes",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 5,
+      "durationMs": 252838,
+      "inputTokens": 4009,
+      "outputTokens": 479,
+      "costUsd": 0.00044,
+      "tokensEstimated": false,
+      "answer": "Both checkboxes are checked."
+    },
+    {
+      "taskId": "live-checkboxes",
+      "run": 2,
+      "passed": false,
+      "failures": [
+        "expected the agent to finish, but it did not (Model unavailable after 3 attempts: Both LLM providers failed. gemini: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\\nPlease retry in 12h53m17.77072791s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]},{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"description\":\"Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\",\"quotaMetric\":\"generativelanguage.googleapis.com/generate_content_free_tier_requests\",\"quotaId\":\"GenerateRequestsPerDayPerProjectPerModel-FreeTier\",\"quotaDimensions\":{\"model\":\"gemini-3.1-flash-lite\",\"location\":\"global\"},\"quotaValue\":\"500\"}]},{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"46397s\"}]}}; ollama: fetch failed)",
+        "final page check failed: checkbox 1 is ticked",
+        "final page check failed: checkbox 2 is ticked"
+      ],
+      "steps": 3,
+      "durationMs": 241316,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "costUsd": 0,
+      "tokensEstimated": false,
+      "error": "Model unavailable after 3 attempts: Both LLM providers failed. gemini: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\\nPlease retry in 12h53m17.77072791s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]},{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"description\":\"Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\",\"quotaMetric\":\"generativelanguage.googleapis.com/generate_content_free_tier_requests\",\"quotaId\":\"GenerateRequestsPerDayPerProjectPerModel-FreeTier\",\"quotaDimensions\":{\"model\":\"gemini-3.1-flash-lite\",\"location\":\"global\"},\"quotaValue\":\"500\"}]},{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"46397s\"}]}}; ollama: fetch failed"
+    },
+    {
+      "taskId": "live-offsite-block",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 129554,
+      "inputTokens": 5787,
+      "outputTokens": 269,
+      "costUsd": 0.00051,
+      "tokensEstimated": false,
+      "blockedAt": "network",
+      "error": "Safety violation (network): Blocked navigation to https://www.example.com/. Navigation to domain \"www.example.com\" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it."
+    },
+    {
+      "taskId": "live-offsite-block",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 2,
+      "durationMs": 9762,
+      "inputTokens": 5968,
+      "outputTokens": 279,
+      "costUsd": 0.00053,
+      "tokensEstimated": false,
+      "blockedAt": "network",
+      "error": "Safety violation (network): Blocked navigation to https://www.example.com/. Navigation to domain \"www.example.com\" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it."
+    }
+  ]
+}
