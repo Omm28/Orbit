@@ -16,6 +16,26 @@ afterAll(async () => { await browser.close(); });
 const newManager = () => new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")));
 
 describe("PageManager.snapshot", () => {
+  it("reports the ticked state of checkboxes, radios and ARIA checkboxes instead of their value", async () => {
+    const pm = newManager();
+    const page = await pm.getPage();
+    await page.setContent(`
+      <input type="checkbox" id="a">
+      <input type="checkbox" id="b" checked>
+      <input type="radio" id="r" checked>
+      <div role="checkbox" id="c" aria-checked="true" tabindex="0">Remember me</div>
+      <input type="text" id="t" value="hello">`);
+
+    const byId = Object.fromEntries((await pm.snapshot()).elements.map((e) => [e.id, e]));
+    expect(byId.a.checked).toBe(false);
+    expect(byId.b.checked).toBe(true);
+    expect(byId.r.checked).toBe(true);
+    expect(byId.c.checked).toBe(true);
+    expect(byId.a.value).toBeUndefined();
+    expect(byId.t.checked).toBeUndefined();
+    expect(byId.t.value).toBe("hello");
+  });
+
   it("finds elements in the page, in shadow roots and in same-origin iframes, each once", async () => {
     const pm = newManager();
     const page = await pm.getPage();

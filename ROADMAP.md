@@ -42,7 +42,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] When every model provider fails (e.g. Gemini times out and Ollama is not running), count a failed step and retry instead of ending the run (found in a Phase 3 live run)
 - [x] Optional live-web subset (a handful of real sites), run manually, never in CI
 - [x] When the primary model is cooling down and the backup fails too, try the primary anyway (found in the first live-web run: a Gemini 503 sent every retry to an Ollama that was not running)
-- [ ] Show checkbox and radio state in the element list (found in the first live-web run: the model clicked an already-ticked box and unticked it)
+- [x] Show checkbox and radio state in the element list (found in the first live-web run: the model clicked an already-ticked box and unticked it)
 
 ## Phase 4 — Features (`feat/*`, one PR each)
 

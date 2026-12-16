@@ -141,6 +141,7 @@ export function buildUserMessage(
       if (el.role)        parts.push(attr("role", el.role));
       if (el.href)        parts.push(attr("href", el.href.substring(0, 80)));
       if (el.type)        parts.push(attr("type", el.type));
+      if (el.checked !== undefined) parts.push(el.checked ? "CHECKED" : "UNCHECKED");
       if (!el.enabled)    parts.push(`DISABLED`);
       return parts.join("  ");
     })

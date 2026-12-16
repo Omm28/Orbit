@@ -146,6 +146,7 @@ export class PageManager {
       role?:       string;
       href?:       string;
       type?:       string;
+      checked?:    boolean;
       visible:     boolean;
       enabled:     boolean;
       x?:          number;
@@ -262,7 +263,14 @@ export class PageManager {
             el.getAttribute("aria-disabled") === "true";
 
           const tagName = el.tagName.toLowerCase();
-          const val = (tagName === "input" || tagName === "textarea" || tagName === "select")
+          const role = el.getAttribute("role");
+          const isToggle = (tagName === "input" && (inp.type === "checkbox" || inp.type === "radio"))
+            || role === "checkbox" || role === "radio" || role === "switch";
+          // A checkbox's value is just "on"; what the model needs is whether it is ticked.
+          const checked = !isToggle ? undefined
+            : tagName === "input" ? inp.checked
+            : el.getAttribute("aria-checked") === "true";
+          const val = !isToggle && (tagName === "input" || tagName === "textarea" || tagName === "select")
             ? (el as HTMLInputElement).value
             : undefined;
 
@@ -295,6 +303,7 @@ export class PageManager {
             role:        el.getAttribute("role") || undefined,
             href:        anc.href ? anc.href.substring(0, 80) : undefined,
             type:        inp.type || undefined,
+            checked,
             visible:     true,
             enabled:     !isDisabled,
             x:           Math.floor(left),

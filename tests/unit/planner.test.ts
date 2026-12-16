@@ -159,3 +159,18 @@ describe("Planner.decide repair loop", () => {
     await expect(decide(new Planner(llm, undefined, 2))).rejects.toThrow("network down");
   });
 });
+
+describe("element list", () => {
+  it("shows whether checkboxes are ticked, so the model does not untick one by clicking it", () => {
+    const msg = message({
+      elements: [
+        { orbitId: 0, tag: "input", type: "checkbox", checked: false, visible: true, enabled: true },
+        { orbitId: 1, tag: "input", type: "checkbox", checked: true, visible: true, enabled: true },
+        { orbitId: 2, tag: "button", text: "Go", visible: true, enabled: true },
+      ],
+    });
+    expect(msg).toMatch(/\[0\] <input>.*UNCHECKED/);
+    expect(msg).toMatch(/\[1\] <input>.*  CHECKED/);
+    expect(msg).not.toMatch(/\[2\] <button>.*CHECKED/);
+  });
+});
