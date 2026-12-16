@@ -55,6 +55,59 @@ export class Guardrails {
   }
 
   /**
+   * NAVIGATION CHECK
+   * Decides whether the browser may load a URL. Used for the navigate action,
+   * by NavigationGuard for every main-frame navigation (link clicks, redirects
+   * started by scripts, popups), and after actions to catch anything that
+   * got through.
+   */
+  checkNavigationUrl(url: string): SafetyCheckResult {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return { allowed: false, reason: `Invalid URL: "${url}"` };
+    }
+
+    switch (parsed.protocol) {
+      case "about:":
+        return { allowed: true };
+      case "file:":
+        if (!this.policy.allowFileUrls) {
+          return { allowed: false, reason: `file:// URLs are disabled by safety policy (allowFileUrls=false).` };
+        }
+        break;
+      case "http:":
+      case "https:": {
+        const host = parsed.hostname.toLowerCase();
+        const allowed = this.policy.allowedDomains.some(
+          (domain) => host === domain || host.endsWith("." + domain)
+        );
+        if (!allowed) {
+          return {
+            allowed: false,
+            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
+          };
+        }
+        break;
+      }
+      default:
+        return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
+    }
+
+    for (const pattern of this.riskyUrlPatterns) {
+      if (pattern.test(url)) {
+        return {
+          allowed: false,
+          reason: `URL "${url}" matches a risky path pattern (${pattern}).`,
+        };
+      }
+    }
+
+    return { allowed: true };
+  }
+
+  /**
    * PRE-ACTION CHECK
    * Checks if an action is safe to execute given the current page snapshot.
    * Called before the action runs.
@@ -62,34 +115,8 @@ export class Guardrails {
   check(action: AgentAction, snapshot: PageSnapshot): SafetyCheckResult {
     // 1. Navigation checks
     if (action.action === "navigate") {
-      try {
-        const urlObj = new URL(action.url);
-        const host = urlObj.hostname.toLowerCase();
-
-        // Allow file protocol (for local evals)
-        if (urlObj.protocol === "file:" && this.policy.allowFileUrls) {
-          return { allowed: true };
-        }
-
-        const isWhitelisted = this.policy.allowedDomains.some(
-          (domain) => host === domain || host.endsWith("." + domain)
-        );
-
-        if (!isWhitelisted) {
-          return {
-            allowed: false,
-            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
-          };
-        }
-      } catch (err) {
-        // Handle invalid url strings or custom about:blank
-        if (action.url !== "about:blank") {
-          return {
-            allowed: false,
-            reason: `Invalid URL: "${action.url}"`,
-          };
-        }
-      }
+      const nav = this.checkNavigationUrl(action.url);
+      if (!nav.allowed) return nav;
     }
 
     // 2. Element action checks (click, type, press, select, hover, etc.)
@@ -141,14 +168,15 @@ export class Guardrails {
       return { allowed: true };
     }
 
-    // 1. URL pattern check
+    // 1. Resulting URL: allowlisted domain and no risky path. The network
+    //    guard should already have stopped these; this catches anything it
+    //    cannot see, such as server-side redirects.
     const url = resultSnapshot.url ?? "";
-    for (const pattern of this.riskyUrlPatterns) {
-      if (pattern.test(url)) {
-        const msg = `Post-action URL "${url}" matches a risky path pattern (${pattern}). Potential unintended transaction.`;
-        logger.warn(`[Guardrails Post-Action] ${msg}`);
-        return { allowed: false, reason: msg };
-      }
+    const nav = this.checkNavigationUrl(url);
+    if (!nav.allowed) {
+      const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
+      logger.warn(`[Guardrails Post-Action] ${msg}`);
+      return { allowed: false, reason: msg };
     }
 
     // 2. Visible page text confirmation phrase check

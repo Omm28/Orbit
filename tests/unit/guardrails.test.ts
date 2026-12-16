@@ -65,12 +65,18 @@ describe("Guardrails.checkPostAction", () => {
   });
 
   it.each([
-    "https://shop.example.com/checkout/step2",
-    "https://app.example.com/account/delete",
+    "https://github.com/checkout/step2",
+    "https://www.google.com/account/delete",
   ])("flags a risky resulting URL: %s", (url) => {
     const r = guardrails.checkPostAction(click, after(url));
     expect(r.allowed).toBe(false);
     expect(r.reason).toMatch(/risky path pattern/);
+  });
+
+  it("flags a resulting page on a domain outside the allowlist (e.g. after a redirect)", () => {
+    const r = guardrails.checkPostAction(click, after("https://shop.example.com/"));
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toMatch(/blocked by safety policy/);
   });
 
   it("flags a confirmation phrase in the page text", () => {

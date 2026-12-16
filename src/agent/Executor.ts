@@ -7,6 +7,7 @@ import { AgentAction, PageSnapshot, StepResult } from "../types";
 import { Guardrails        } from "./Guardrails";
 import { SafetyViolation   } from "./SafetyViolation";
 import { loadPolicy        } from "./Policy";
+import { NavigationGuard   } from "../browser/NavigationGuard";
 import { navigate           } from "../tools/Navigate";
 import { click              } from "../tools/Click";
 import { type               } from "../tools/Type";
@@ -23,11 +24,18 @@ import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
 
 export class Executor {
+  private readonly downloadDir:      string;
+  private readonly guardrails:       Guardrails;
+  private readonly navigationGuard?: NavigationGuard;
+
   constructor(
     private readonly pageManager: PageManager,
-    private readonly downloadDir: string = "./downloads",
-    private readonly guardrails: Guardrails = new Guardrails(loadPolicy()),
-  ) {}
+    options: { downloadDir?: string; guardrails?: Guardrails; navigationGuard?: NavigationGuard } = {},
+  ) {
+    this.downloadDir     = options.downloadDir ?? "./downloads";
+    this.guardrails      = options.guardrails ?? new Guardrails(loadPolicy());
+    this.navigationGuard = options.navigationGuard;
+  }
 
   async run(action: AgentAction, currentSnapshot: PageSnapshot): Promise<StepResult> {
     const result: StepResult = { action };
@@ -145,6 +153,16 @@ export class Executor {
         result.screenshotPath = await this.pageManager.takeScreenshot();
         result.snapshot = await this.pageManager.snapshot();
       } catch { /* ignore secondary failures */ }
+    }
+
+    // NETWORK GUARD: navigations this action triggered that were blocked
+    // before loading. Takes precedence over other errors (a blocked page.goto
+    // also throws net::ERR_BLOCKED_BY_CLIENT).
+    const blocked = this.navigationGuard?.takeBlocked() ?? [];
+    if (blocked.length > 0) {
+      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`);
+      result.violation = violation;
+      result.error = violation.message;
     }
 
     return result;

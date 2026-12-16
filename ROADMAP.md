@@ -15,8 +15,8 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 - [x] Replace string matching on `"Safety violation"` with a typed `SafetyViolation` error
 - [x] Move the domain allowlist and risky keywords out of source into a policy file (`orbit.policy.json`) with sane defaults
-- [ ] Enforce the domain allowlist on **every** navigation, not only the `navigate` action (clicking an off-allowlist link currently bypasses it). Block at the network layer with Playwright routing so it prevents rather than detects
-- [ ] Block navigation requests to risky URL patterns (checkout, delete-account, …) at the network layer, so the post-action check becomes a last line of defence instead of the only one
+- [x] Enforce the domain allowlist on **every** navigation, not only the `navigate` action (clicking an off-allowlist link currently bypasses it). Block at the network layer with Playwright routing so it prevents rather than detects
+- [x] Block navigation requests to risky URL patterns (checkout, delete-account, …) at the network layer, so the post-action check becomes a last line of defence instead of the only one
 - [ ] Use word-boundary keyword matching (`order` should not match `border` / `sortOrder`)
 - [ ] Self-healing overlay dismissal: only trigger on real interception errors (not every timeout), prefer reject/close over accept/agree, and run each dismissal click through the guardrails
 - [ ] Restrict `uploadFile` to a sandbox directory (the LLM can currently upload any local file)

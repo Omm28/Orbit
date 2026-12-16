@@ -4,7 +4,12 @@
 //  decision apart from an ordinary execution failure without parsing text.
 // ──────────────────────────────────────────────────
 
-export type SafetyStage = "pre-action" | "post-action";
+/**
+ * pre-action:  the action was refused before it ran
+ * network:     a navigation the action triggered was blocked before it loaded
+ * post-action: the page the action led to looks risky (detection, not prevention)
+ */
+export type SafetyStage = "pre-action" | "network" | "post-action";
 
 export class SafetyViolation extends Error {
   constructor(

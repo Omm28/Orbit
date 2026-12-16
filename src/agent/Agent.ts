@@ -16,6 +16,9 @@ import { waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
 import { MetricsTracker, MetricsSummary } from "../utils/metrics";
 import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+import { Guardrails } from "./Guardrails";
+import { loadPolicy } from "./Policy";
+import { NavigationGuard } from "../browser/NavigationGuard";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -80,12 +83,16 @@ export class Agent {
     try {
       await this.browser.launch(this.options.headless, videoDir);
       let context       = this.browser.getContext();
+
+      const guardrails      = new Guardrails(loadPolicy());
+      const navigationGuard = new NavigationGuard(guardrails);
+      await navigationGuard.install(context);
       const pageManager = new PageManager(context, this.options.screenshotDir);
 
       const provider = process.env.LLM_PROVIDER ?? "gemini";
       const llm      = new FallbackClient(provider, "ollama");
       const planner  = new Planner(llm, metrics);
-      const executor = new Executor(pageManager);
+      const executor = new Executor(pageManager, { guardrails, navigationGuard });
       const checkpointManager = new CheckpointManager();
 
       for (let step = 1; step <= this.options.maxSteps; step++) {
@@ -113,6 +120,7 @@ export class Agent {
             );
             await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint);
             context = this.browser.getContext();
+            await navigationGuard.install(context);
             snapshot = await pageManager.snapshot(planner.getActiveSubtask());
             consecutiveFailures = 0;
             lastResult = { status: "success" };
