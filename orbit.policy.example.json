@@ -1,0 +1,8 @@
+{
+  "allowedDomains": [
+    "wikipedia.org",
+    "github.com",
+    "localhost"
+  ],
+  "riskyKeywords": ["buy", "purchase", "checkout", "delete account", "subscribe"]
+}

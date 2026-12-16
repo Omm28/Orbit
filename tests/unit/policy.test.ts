@@ -1,0 +1,47 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { describe, it, expect } from "vitest";
+import { DEFAULT_POLICY, loadPolicy } from "../../src/agent/Policy";
+import { Guardrails } from "../../src/agent/Guardrails";
+
+function writeTemp(contents: string): string {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "orbit-policy-")), "policy.json");
+  fs.writeFileSync(file, contents);
+  return file;
+}
+
+describe("loadPolicy", () => {
+  it("returns the defaults when no policy file exists", () => {
+    expect(loadPolicy(path.join(os.tmpdir(), "does-not-exist.json"))).toEqual(DEFAULT_POLICY);
+  });
+
+  it("replaces only the fields the file sets", () => {
+    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"] })));
+    expect(policy.allowedDomains).toEqual(["instagram.com"]);
+    expect(policy.riskyKeywords).toEqual(DEFAULT_POLICY.riskyKeywords);
+  });
+
+  it("rejects a file with the wrong shape", () => {
+    expect(() => loadPolicy(writeTemp(JSON.stringify({ allowedDomains: "github.com" })))).toThrow(/Invalid safety policy/);
+  });
+
+  it("rejects invalid JSON", () => {
+    expect(() => loadPolicy(writeTemp("{ not json"))).toThrow(/Could not parse/);
+  });
+});
+
+describe("Guardrails with a custom policy", () => {
+  it("allows a domain added by the policy and its subdomains", () => {
+    const g = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["instagram.com"] });
+    const snap = { url: "about:blank", title: "", elements: [] };
+    expect(g.check({ action: "navigate", url: "https://www.instagram.com/" }, snap).allowed).toBe(true);
+    expect(g.check({ action: "navigate", url: "https://github.com/" }, snap).allowed).toBe(false);
+  });
+
+  it("blocks file:// URLs when allowFileUrls is false", () => {
+    const g = new Guardrails({ ...DEFAULT_POLICY, allowFileUrls: false });
+    const r = g.check({ action: "navigate", url: "file:///etc/passwd" }, { url: "about:blank", title: "", elements: [] });
+    expect(r.allowed).toBe(false);
+  });
+});

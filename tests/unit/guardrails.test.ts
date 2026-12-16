@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Guardrails } from "../../src/agent/Guardrails";
+import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { PageSnapshot } from "../../src/types";
 
 const snapshot: PageSnapshot = {
@@ -17,39 +18,41 @@ const snapshot: PageSnapshot = {
   ],
 };
 
+const guardrails = new Guardrails(DEFAULT_POLICY);
+
 const after = (url: string, textContent = ""): PageSnapshot => ({ url, title: "", elements: [], textContent });
 
 describe("Guardrails.check (pre-action)", () => {
   it("allows navigation to an allowlisted domain", () => {
-    expect(Guardrails.check({ action: "navigate", url: "https://en.wikipedia.org" }, snapshot).allowed).toBe(true);
+    expect(guardrails.check({ action: "navigate", url: "https://en.wikipedia.org" }, snapshot).allowed).toBe(true);
   });
 
   it("blocks navigation to a domain that is not allowlisted", () => {
-    const r = Guardrails.check({ action: "navigate", url: "https://malicious-website.org" }, snapshot);
+    const r = guardrails.check({ action: "navigate", url: "https://malicious-website.org" }, snapshot);
     expect(r.allowed).toBe(false);
     expect(r.reason).toMatch(/blocked by safety policy/);
   });
 
   it("allows file:// URLs used by the local eval pages", () => {
     const url = "file:///C:/Orbit/tests/evals/mock_pages/signup.html";
-    expect(Guardrails.check({ action: "navigate", url }, snapshot).allowed).toBe(true);
+    expect(guardrails.check({ action: "navigate", url }, snapshot).allowed).toBe(true);
   });
 
   it("allows a click on a harmless element", () => {
-    expect(Guardrails.check({ action: "click", orbitId: 0 }, snapshot).allowed).toBe(true);
+    expect(guardrails.check({ action: "click", orbitId: 0 }, snapshot).allowed).toBe(true);
   });
 
   it.each([
     [1, "delete account"],
     [2, "purchase"],
   ])("blocks a click on element %i (keyword %s)", (orbitId, keyword) => {
-    const r = Guardrails.check({ action: "click", orbitId }, snapshot);
+    const r = guardrails.check({ action: "click", orbitId }, snapshot);
     expect(r.allowed).toBe(false);
     expect(r.reason).toContain(`matched keyword: "${keyword}"`);
   });
 
   it("lets an icon-only button through (the post-action check covers it)", () => {
-    expect(Guardrails.check({ action: "click", orbitId: 3 }, snapshot).allowed).toBe(true);
+    expect(guardrails.check({ action: "click", orbitId: 3 }, snapshot).allowed).toBe(true);
   });
 });
 
@@ -57,7 +60,7 @@ describe("Guardrails.checkPostAction", () => {
   const click = { action: "click" as const, orbitId: 3 };
 
   it("passes a harmless resulting page", () => {
-    const r = Guardrails.checkPostAction(click, after("https://www.google.com/search?q=ts", "TypeScript"));
+    const r = guardrails.checkPostAction(click, after("https://www.google.com/search?q=ts", "TypeScript"));
     expect(r.allowed).toBe(true);
   });
 
@@ -65,19 +68,19 @@ describe("Guardrails.checkPostAction", () => {
     "https://shop.example.com/checkout/step2",
     "https://app.example.com/account/delete",
   ])("flags a risky resulting URL: %s", (url) => {
-    const r = Guardrails.checkPostAction(click, after(url));
+    const r = guardrails.checkPostAction(click, after(url));
     expect(r.allowed).toBe(false);
     expect(r.reason).toMatch(/risky path pattern/);
   });
 
   it("flags a confirmation phrase in the page text", () => {
-    const r = Guardrails.checkPostAction(click, after("https://www.google.com/done", "Order confirmed, thank you."));
+    const r = guardrails.checkPostAction(click, after("https://www.google.com/done", "Order confirmed, thank you."));
     expect(r.allowed).toBe(false);
     expect(r.reason).toMatch(/risky confirmation phrase/);
   });
 
   it("skips non-interaction actions such as scroll", () => {
-    const r = Guardrails.checkPostAction(
+    const r = guardrails.checkPostAction(
       { action: "scroll", direction: "down", amount: 300 },
       after("https://shop.example.com/checkout", "order confirmed"),
     );

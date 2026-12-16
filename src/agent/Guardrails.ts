@@ -9,7 +9,7 @@
 //  1. PRE-ACTION CHECK  (Guardrails.check)
 //     Inspects the element the LLM wants to interact with before execution.
 //     Scans text, aria-label, id, name, href for risky keyword matches and
-//     validates navigation URLs against the domain whitelist.
+//     validates navigation URLs against the policy domain allowlist.
 //
 //     Limitation: purely text-based. An icon-only button ("🗑" with no
 //     aria-label) or an obfuscated action will slip through.
@@ -40,73 +40,26 @@
 
 import { AgentAction, PageSnapshot } from "../types";
 import { logger } from "../utils/logger";
+import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
 export interface SafetyCheckResult {
   allowed: boolean;
   reason?: string;
 }
 
-const RISKY_KEYWORDS = [
-  "buy",
-  "purchase",
-  "pay",
-  "checkout",
-  "delete account",
-  "deactivate",
-  "terminate",
-  "wipe",
-  "credit card",
-  "subscribe",
-  "order",
-];
-
-// URL path segments that strongly indicate a payment/destructive flow
-const RISKY_URL_PATTERNS = [
-  /\/checkout/i,
-  /\/payment/i,
-  /\/pay\b/i,
-  /\/order\/confirm/i,
-  /\/purchase/i,
-  /\/delete[-_]?account/i,
-  /\/account\/delete/i,
-  /\/billing/i,
-  /\/subscribe/i,
-];
-
-// Phrases that indicate a risky action already completed
-const RISKY_CONFIRMATION_PHRASES = [
-  "order confirmed",
-  "order placed",
-  "payment processed",
-  "payment successful",
-  "payment complete",
-  "purchase complete",
-  "account deleted",
-  "account deactivated",
-  "successfully deleted",
-  "thank you for your order",
-  "your card has been charged",
-];
-
-const DOMAIN_WHITELIST = [
-  "wikipedia.org",
-  "en.wikipedia.org",
-  "google.com",
-  "github.com",
-  "heroku.com",
-  "herokuapp.com",
-  "localhost",
-  "127.0.0.1",
-  "about:blank",
-];
-
 export class Guardrails {
+  private readonly riskyUrlPatterns: RegExp[];
+
+  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
+    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
+  }
+
   /**
    * PRE-ACTION CHECK
    * Checks if an action is safe to execute given the current page snapshot.
    * Called before the action runs.
    */
-  static check(action: AgentAction, snapshot: PageSnapshot): SafetyCheckResult {
+  check(action: AgentAction, snapshot: PageSnapshot): SafetyCheckResult {
     // 1. Navigation checks
     if (action.action === "navigate") {
       try {
@@ -114,18 +67,18 @@ export class Guardrails {
         const host = urlObj.hostname.toLowerCase();
 
         // Allow file protocol (for local evals)
-        if (urlObj.protocol === "file:") {
+        if (urlObj.protocol === "file:" && this.policy.allowFileUrls) {
           return { allowed: true };
         }
 
-        const isWhitelisted = DOMAIN_WHITELIST.some(
+        const isWhitelisted = this.policy.allowedDomains.some(
           (domain) => host === domain || host.endsWith("." + domain)
         );
 
         if (!isWhitelisted) {
           return {
             allowed: false,
-            reason: `Navigation to domain "${host}" is blocked by safety policy. Only whitelisted domains are allowed.`,
+            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
           };
         }
       } catch (err) {
@@ -156,7 +109,7 @@ export class Guardrails {
           .map((t) => t.toLowerCase());
 
         for (const item of textToCheck) {
-          for (const keyword of RISKY_KEYWORDS) {
+          for (const keyword of this.policy.riskyKeywords) {
             if (item.includes(keyword)) {
               return {
                 allowed: false,
@@ -178,7 +131,7 @@ export class Guardrails {
    * icon-only buttons with no readable text/aria-label).
    * Called in Executor after the action completes and the fresh snapshot is taken.
    */
-  static checkPostAction(
+  checkPostAction(
     action: AgentAction,
     resultSnapshot: PageSnapshot
   ): SafetyCheckResult {
@@ -190,7 +143,7 @@ export class Guardrails {
 
     // 1. URL pattern check
     const url = resultSnapshot.url ?? "";
-    for (const pattern of RISKY_URL_PATTERNS) {
+    for (const pattern of this.riskyUrlPatterns) {
       if (pattern.test(url)) {
         const msg = `Post-action URL "${url}" matches a risky path pattern (${pattern}). Potential unintended transaction.`;
         logger.warn(`[Guardrails Post-Action] ${msg}`);
@@ -200,7 +153,7 @@ export class Guardrails {
 
     // 2. Visible page text confirmation phrase check
     const visibleText = (resultSnapshot.textContent ?? "").toLowerCase();
-    for (const phrase of RISKY_CONFIRMATION_PHRASES) {
+    for (const phrase of this.policy.riskyConfirmationPhrases) {
       if (visibleText.includes(phrase)) {
         const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;
         logger.warn(`[Guardrails Post-Action] ${msg}`);

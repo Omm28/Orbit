@@ -6,6 +6,7 @@ import { PageManager } from "../browser/PageManager";
 import { AgentAction, PageSnapshot, StepResult } from "../types";
 import { Guardrails        } from "./Guardrails";
 import { SafetyViolation   } from "./SafetyViolation";
+import { loadPolicy        } from "./Policy";
 import { navigate           } from "../tools/Navigate";
 import { click              } from "../tools/Click";
 import { type               } from "../tools/Type";
@@ -25,13 +26,14 @@ export class Executor {
   constructor(
     private readonly pageManager: PageManager,
     private readonly downloadDir: string = "./downloads",
+    private readonly guardrails: Guardrails = new Guardrails(loadPolicy()),
   ) {}
 
   async run(action: AgentAction, currentSnapshot: PageSnapshot): Promise<StepResult> {
     const result: StepResult = { action };
 
     // Check Safety Guardrails before execution
-    const safety = Guardrails.check(action, currentSnapshot);
+    const safety = this.guardrails.check(action, currentSnapshot);
     if (!safety.allowed) {
       const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
       logger.warn(`Guardrails: ${violation.reason}`);
@@ -125,7 +127,7 @@ export class Executor {
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
       if (result.snapshot) {
-        const postSafety = Guardrails.checkPostAction(action, result.snapshot);
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot);
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
           logger.warn(`[Post-Action Guardrail] ${violation.reason}`);
