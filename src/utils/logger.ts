@@ -22,9 +22,17 @@ function timestamp(): string {
   return new Date().toISOString().replace("T", " ").substring(0, 19);
 }
 
+// Logs go to stdout by default; the CLI's --json mode moves them to stderr
+// so stdout carries only the result.
+let write: (line: string) => void = (line) => console.log(line);
+
+export function logToStderr(): void {
+  write = (line) => console.error(line);
+}
+
 function log(level: LogLevel, prefix: string, message: string): void {
   const color = COLORS[level];
-  console.log(`${COLORS.dim}[${timestamp()}]${RESET} ${color}${BOLD}${prefix}${RESET} ${message}`);
+  write(`${COLORS.dim}[${timestamp()}]${RESET} ${color}${BOLD}${prefix}${RESET} ${message}`);
 }
 
 const STATUS_ICON: Record<string, string> = {
@@ -51,7 +59,7 @@ export const logger = {
         : st.status === "in_progress"
           ? COLORS.plan
           : COLORS.dim;
-      console.log(`           ${color}${icon} [${st.status}] ${st.title}${RESET}`);
+      write(`           ${color}${icon} [${st.status}] ${st.title}${RESET}`);
     }
   },
 };

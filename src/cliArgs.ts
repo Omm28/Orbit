@@ -1,0 +1,112 @@
+// ──────────────────────────────────────────────────
+//  Orbit – CLI argument parsing (pure, so it can be unit-tested)
+// ──────────────────────────────────────────────────
+
+import { parseArgs } from "util";
+
+export const USAGE = `Usage: orbit [run] "<task>" [options]
+
+Options:
+  --headless              Run the browser without a window
+  --max-steps <n>         Give up after n steps (default 20)
+  --provider <name>       gemini, openai or ollama (default: LLM_PROVIDER, then gemini)
+  --policy <file>         Safety policy JSON (default: ./orbit.policy.json if present)
+  --schema <file>         JSON Schema for a structured result; printed as "data"
+  --trace                 Write an HTML + JSON trace of the run
+  --trace-dir <dir>       Where traces go (default ./traces)
+  --record                Save a screen recording (.webm)
+  --non-interactive       Never ask questions; blocked actions are refused
+  --json                  Print the result as JSON on stdout (logs go to stderr)
+  -h, --help              Show this help
+  -v, --version           Show the version
+
+With no task, Orbit asks for one.
+Exit codes: 0 success, 1 task failed, 2 bad usage, 3 stopped by a guardrail.`;
+
+export interface CliOptions {
+  task:           string;
+  headless:       boolean;
+  maxSteps?:      number;
+  provider?:      string;
+  policy?:        string;
+  schema?:        string;
+  trace:          boolean;
+  traceDir?:      string;
+  record:         boolean;
+  nonInteractive: boolean;
+  json:           boolean;
+}
+
+export type CliCommand =
+  | { kind: "help" }
+  | { kind: "version" }
+  | { kind: "run"; options: CliOptions };
+
+export class UsageError extends Error {}
+
+const PROVIDERS = ["gemini", "openai", "ollama"];
+
+export function parseCli(argv: string[]): CliCommand {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        headless:          { type: "boolean" },
+        "max-steps":       { type: "string" },
+        provider:          { type: "string" },
+        policy:            { type: "string" },
+        schema:            { type: "string" },
+        trace:             { type: "boolean" },
+        "trace-dir":       { type: "string" },
+        record:            { type: "boolean" },
+        "non-interactive": { type: "boolean" },
+        json:              { type: "boolean" },
+        help:              { type: "boolean", short: "h" },
+        version:           { type: "boolean", short: "v" },
+      },
+    });
+  } catch (err: any) {
+    throw new UsageError(err.message ?? String(err));
+  }
+  const { values, positionals } = parsed;
+  if (values.help) return { kind: "help" };
+  if (values.version) return { kind: "version" };
+
+  const words = positionals[0] === "run" ? positionals.slice(1) : positionals;
+
+  let maxSteps: number | undefined;
+  if (values["max-steps"] !== undefined) {
+    maxSteps = Number(values["max-steps"]);
+    if (!Number.isInteger(maxSteps) || maxSteps < 1) {
+      throw new UsageError(`--max-steps must be a positive integer, got "${values["max-steps"]}"`);
+    }
+  }
+  if (values.provider !== undefined && !PROVIDERS.includes(values.provider.toLowerCase())) {
+    throw new UsageError(`--provider must be one of ${PROVIDERS.join(", ")}, got "${values.provider}"`);
+  }
+
+  return {
+    kind: "run",
+    options: {
+      task:           words.join(" ").trim(),
+      headless:       values.headless ?? false,
+      maxSteps,
+      provider:       values.provider?.toLowerCase(),
+      policy:         values.policy,
+      schema:         values.schema,
+      trace:          values.trace ?? false,
+      traceDir:       values["trace-dir"],
+      record:         values.record ?? false,
+      nonInteractive: values["non-interactive"] ?? false,
+      json:           values.json ?? false,
+    },
+  };
+}
+
+/** Exit code for a finished run. */
+export function exitCode(result: { success: boolean; violation?: unknown }): number {
+  if (result.success) return 0;
+  return result.violation ? 3 : 1;
+}

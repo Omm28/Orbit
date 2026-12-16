@@ -1,13 +1,17 @@
 {
   "name": "orbit",
   "version": "1.0.0",
-  "description": "AI browser agent powered by Gemini and Playwright",
+  "description": "AI browser agent with safety guardrails, built on Playwright",
   "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "orbit": "dist/cli.js"
+  },
   "scripts": {
-    "dev": "ts-node --esm src/index.ts",
-    "start": "ts-node src/index.ts",
+    "dev": "ts-node src/cli.ts",
+    "start": "ts-node src/cli.ts",
     "build": "tsc",
-    "run:built": "node dist/index.js",
+    "run:built": "node dist/cli.js",
     "eval": "ts-node tests/evals/evalsRunner.ts",
     "test": "vitest run",
     "test:watch": "vitest",

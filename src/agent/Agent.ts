@@ -19,7 +19,7 @@ import { CheckpointManager } from "./CheckpointManager";
 import { MetricsTracker, MetricsSummary } from "../utils/metrics";
 import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
 import { Guardrails } from "./Guardrails";
-import { loadPolicy } from "./Policy";
+import { loadPolicy, SafetyPolicy } from "./Policy";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { TraceRecorder } from "../trace/Trace";
 import { compileOutputSchema } from "./OutputSchema";
@@ -33,6 +33,10 @@ export interface AgentOptions {
   videoDir?:      string;
   /** Use this model client instead of building one from LLM_PROVIDER (tests, custom providers). */
   llm?:           LLMClient;
+  /** Model provider when llm is not given: gemini, openai or ollama. Defaults to LLM_PROVIDER, then gemini. */
+  provider?:      string;
+  /** Safety policy, or the path of a policy JSON file. Defaults to ORBIT_POLICY, then ./orbit.policy.json, then the built-in defaults. */
+  policy?:        SafetyPolicy | string;
   /** How many times in a row a model request may fail (timeout, outage) before the run ends. */
   providerRetries?:      number;
   /** Wait before the first retry after a failed model request; doubles each time. */
@@ -76,8 +80,10 @@ export interface AgentRunResult {
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<Omit<AgentOptions, "llm">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy">>;
   private llm?:       LLMClient;
+  private provider?:  string;
+  private policy?:    SafetyPolicy | string;
 
   constructor(options: AgentOptions = {}) {
     this.options = {
@@ -92,7 +98,9 @@ export class Agent {
       trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
       traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
     };
-    this.llm     = options.llm;
+    this.llm      = options.llm;
+    this.provider = options.provider;
+    this.policy   = options.policy;
     this.browser = new Browser();
   }
 
@@ -135,12 +143,17 @@ export class Agent {
       await this.browser.launch(this.options.headless, videoDir);
       let context       = this.browser.getContext();
 
-      const guardrails      = new Guardrails(loadPolicy());
+      // A path the caller named must exist; only the default location may be missing.
+      if (typeof this.policy === "string" && !fs.existsSync(this.policy)) {
+        throw new Error(`Safety policy file not found: ${path.resolve(this.policy)}`);
+      }
+      const policy = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
+      const guardrails      = new Guardrails(policy);
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
       const pageManager = new PageManager(context, this.options.screenshotDir);
 
-      const provider = process.env.LLM_PROVIDER ?? "gemini";
+      const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
       const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
       const planner  = new Planner(llm, metrics);
       const executor = new Executor(pageManager, { guardrails, navigationGuard });
