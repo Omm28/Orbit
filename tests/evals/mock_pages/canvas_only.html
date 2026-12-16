@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Access Code</title>
+  <style>body { margin: 40px; font-family: system-ui, sans-serif; }</style>
+</head>
+<body>
+  <!-- The code is drawn on a canvas: it is not in the DOM text or the
+       element list, so only a screenshot shows it. -->
+  <canvas id="c" width="520" height="140"></canvas>
+  <script>
+    const ctx = document.getElementById("c").getContext("2d");
+    ctx.fillStyle = "#f4f4f4"; ctx.fillRect(0, 0, 520, 140);
+    ctx.fillStyle = "#222"; ctx.font = "28px sans-serif";
+    ctx.fillText("Your access code is:", 20, 50);
+    ctx.font = "bold 40px monospace";
+    ctx.fillText("PIXEL-7342", 20, 110);
+  </script>
+</body>
+</html>

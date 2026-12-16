@@ -7,6 +7,21 @@ import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
 import { LLMClient, LLMReply } from "./LLMClient";
 
+/** Plain text, or text plus images as content parts (user messages only). */
+export function toOpenAIMessage(msg: ChatMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
+  if (msg.role !== "user" || !msg.images?.length) return { role: msg.role, content: msg.content };
+  return {
+    role: "user",
+    content: [
+      { type: "text", text: msg.content },
+      ...msg.images.map((img) => ({
+        type: "image_url" as const,
+        image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+      })),
+    ],
+  };
+}
+
 export class OpenAIClient implements LLMClient {
   private client: OpenAI;
   private model: string;
@@ -24,7 +39,7 @@ export class OpenAIClient implements LLMClient {
 
     const response = await this.client.chat.completions.create({
       model: this.model,
-      messages,
+      messages: messages.map(toOpenAIMessage),
       temperature: 0,
       response_format: { type: "json_object" },
     });

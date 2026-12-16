@@ -207,9 +207,17 @@ export type AgentAction           = z.infer<typeof AgentActionSchema>;
 
 // ── Message history ───────────────────────────────
 
+export interface ChatImage {
+  mimeType: "image/png" | "image/jpeg";
+  /** Base64, without a data: prefix. */
+  data:     string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** Screenshots for vision-capable models (only sent on user messages). */
+  images?: ChatImage[];
 }
 
 // ── Step result (returned by Executor) ───────────

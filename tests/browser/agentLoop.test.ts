@@ -86,6 +86,17 @@ describe("agent loop, end to end", () => {
     expect(llm.prompts[2]).toMatch(/price: .*expected number/);
   });
 
+  it("sends a screenshot when the page has no interactive elements, and not otherwise", async () => {
+    const { agent, llm } = agentWith([
+      () => act({ action: "navigate", url: mock("canvas_only.html") }),
+      () => act({ action: "finish", answer: "PIXEL-7342" }),
+    ]);
+    await agent.run("read the code");
+
+    expect(llm.imageCounts).toEqual([0, 1]);
+    expect(llm.prompts[1]).toContain("A SCREENSHOT of the visible page is attached because no interactive elements");
+  });
+
   it("recovers from an unusable model reply by asking again", async () => {
     const { agent, llm } = agentWith([
       () => "Sure! Here is what I would do next: click the button.",

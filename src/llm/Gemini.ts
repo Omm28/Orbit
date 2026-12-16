@@ -25,7 +25,10 @@ export class GeminiClient implements LLMClient {
       } else {
         contents.push({
           role: msg.role === "assistant" ? "model" : "user",
-          parts: [{ text: msg.content }],
+          parts: [
+            { text: msg.content },
+            ...(msg.images ?? []).map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.data } })),
+          ],
         });
       }
     }

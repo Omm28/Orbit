@@ -12,7 +12,7 @@ import { FallbackClient } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { Planner, ModelOutputError } from "./Planner";
 import { Executor    } from "./Executor";
-import { AgentAction, PageSnapshot, SessionState } from "../types";
+import { AgentAction, ChatImage, PageSnapshot, SessionState } from "../types";
 import { logger       } from "../utils/logger";
 import { askYesNo, waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
@@ -41,6 +41,11 @@ export interface AgentOptions {
   providerRetries?:      number;
   /** Wait before the first retry after a failed model request; doubles each time. */
   providerRetryDelayMs?: number;
+  /**
+   * Send a screenshot to the model when the element list is empty or the
+   * last two steps failed (vision fallback). Needs a vision-capable model.
+   */
+  vision?:        boolean;
   /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
   trace?:         boolean;
   traceDir?:      string;
@@ -95,6 +100,7 @@ export class Agent {
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
       providerRetries:      options.providerRetries      ?? Number(process.env.LLM_PROVIDER_RETRIES ?? 2),
       providerRetryDelayMs: options.providerRetryDelayMs ?? Number(process.env.LLM_PROVIDER_RETRY_DELAY_MS ?? 5000),
+      vision:        options.vision        ?? (process.env.ORBIT_VISION !== "false"),
       trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
       traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
     };
@@ -216,7 +222,18 @@ export class Agent {
         // ── Decide ──────────────────────────────────────
         let actions: AgentAction[];
         try {
-          actions = (await planner.decide(task, snapshot, session, lastResult)).actions ?? [];
+          const reason = this.options.vision ? visionReason(snapshot, consecutiveFailures) : undefined;
+          let vision: { image: ChatImage; reason: string } | undefined;
+          if (reason) {
+            try {
+              vision = { image: await pageManager.screenshotForModel(), reason };
+              logger.info(`[Vision] Sending a screenshot: ${reason}.`);
+              recorder?.note(`Sent a screenshot to the model because ${reason}.`);
+            } catch (err: any) {
+              logger.warn(`[Vision] Could not take a screenshot: ${err.message ?? err}`);
+            }
+          }
+          actions = (await planner.decide(task, snapshot, session, lastResult, vision)).actions ?? [];
         } catch (err) {
           if (err instanceof ModelOutputError) {
             // Even the repair attempts failed. Count it as a failed step so the
@@ -475,4 +492,16 @@ export class Agent {
 
     return metrics.summary(stepCount, selfHealingCount, recordingPath);
   }
+}
+
+/**
+ * Why the model should see a screenshot this step, or undefined when the
+ * element list is enough. Text-only is the default because images cost
+ * far more tokens.
+ */
+export function visionReason(snapshot: PageSnapshot, consecutiveFailures: number): string | undefined {
+  if (!/^(https?|file):/.test(snapshot.url)) return undefined;
+  if (snapshot.elements.length === 0) return "no interactive elements were found on the page";
+  if (consecutiveFailures >= 2) return `the last ${consecutiveFailures} steps failed`;
+  return undefined;
 }

@@ -21,7 +21,12 @@ export class OllamaClient implements LLMClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: this.model,
-          messages: messages,
+          // Ollama takes images as bare base64 strings on the message.
+          messages: messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            ...(m.images?.length ? { images: m.images.map((img) => img.data) } : {}),
+          })),
           format: "json",
           stream: false,
           options: {

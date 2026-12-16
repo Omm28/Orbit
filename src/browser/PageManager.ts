@@ -5,7 +5,7 @@
 import path from "path";
 import fs from "fs";
 import { Page, BrowserContext, Frame } from "playwright";
-import { PageElement, PageSnapshot, TabInfo } from "../types";
+import { ChatImage, PageElement, PageSnapshot, TabInfo } from "../types";
 import { logger } from "../utils/logger";
 
 export class PageManager {
@@ -124,6 +124,13 @@ export class PageManager {
     await page.screenshot({ path: filepath, fullPage: false });
     logger.dim(`Screenshot saved → ${filepath}`);
     return filepath;
+  }
+
+  /** The visible viewport as a compact JPEG, for sending to a vision model. */
+  async screenshotForModel(): Promise<ChatImage> {
+    const page = await this.getPage();
+    const buffer = await page.screenshot({ type: "jpeg", quality: 60, fullPage: false });
+    return { mimeType: "image/jpeg", data: buffer.toString("base64") };
   }
 
   // ── Page snapshot (Phase 3: injects orbit-id, rich element map) ──

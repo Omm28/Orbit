@@ -12,15 +12,20 @@ export type ScriptStep = (prompt: string) => string | object;
 export interface ScriptedModel extends LLMClient {
   /** The user prompt of every call, in order. */
   prompts: string[];
+  /** How many images each call carried. */
+  imageCounts: number[];
 }
 
 export function scriptedModel(steps: ScriptStep[]): ScriptedModel {
   const prompts: string[] = [];
+  const imageCounts: number[] = [];
   return {
     prompts,
+    imageCounts,
     async chat(messages: ChatMessage[]): Promise<LLMReply> {
       const prompt = messages[messages.length - 1].content;
       prompts.push(prompt);
+      imageCounts.push(messages.reduce((n, m) => n + (m.images?.length ?? 0), 0));
       const step = steps.shift();
       if (!step) throw new Error(`Scripted model ran out of replies after ${prompts.length - 1} call(s)`);
       // Like a real model, a step sees the whole conversation: during a
