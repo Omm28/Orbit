@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildUserMessage, untrusted } from "../../src/agent/Planner";
-import { PageSnapshot, SessionState } from "../../src/types";
+import { buildUserMessage, untrusted, Planner, parseModelResponse, ModelOutputError } from "../../src/agent/Planner";
+import { ChatMessage, PageSnapshot, SessionState } from "../../src/types";
 
 const session: SessionState = { objective: "Find the price", visitedUrls: [], screenshotPaths: [], stepCount: 1 };
 
@@ -50,5 +50,78 @@ describe("prompt-injection hardening", () => {
 
   it("untrusted() leaves normal text alone", () => {
     expect(untrusted("Laptop <b>$999</b>")).toBe("Laptop <b>$999</b>");
+  });
+});
+
+// ── Model output parsing and repair ──────────────────────────────────────────
+
+
+const page: PageSnapshot = {
+  url: "https://github.com",
+  title: "",
+  elements: [{ orbitId: 4, tag: "button", text: "Go", visible: true, enabled: true }],
+};
+
+/** An LLM stub that returns the scripted replies in order and records what it was sent. */
+function scriptedLlm(replies: string[]) {
+  const calls: ChatMessage[][] = [];
+  return {
+    calls,
+    chat: async (messages: ChatMessage[]) => {
+      calls.push(messages.map((m) => ({ ...m })));
+      const next = replies.shift();
+      if (next === undefined) throw new Error("no more scripted replies");
+      return next;
+    },
+  };
+}
+
+const good = JSON.stringify({ subtasks: [{ title: "Click go", status: "in_progress" }], actions: [{ action: "click", orbitId: 4 }] });
+
+describe("parseModelResponse", () => {
+  it("accepts a valid reply, including one wrapped in a code fence", () => {
+    expect(parseModelResponse(good, page).actions).toEqual([{ action: "click", orbitId: 4 }]);
+    expect(parseModelResponse("```json\n" + good + "\n```", page).actions).toHaveLength(1);
+  });
+
+  it("accepts a single action object under \"action\"", () => {
+    expect(parseModelResponse(JSON.stringify({ action: { action: "readPage" } }), page).actions).toEqual([{ action: "readPage" }]);
+  });
+
+  it.each([
+    ["invalid JSON", "{ nope"],
+    ["a JSON array", "[]"],
+    ["no actions", JSON.stringify({ subtasks: [] })],
+    ["empty actions", JSON.stringify({ actions: [] })],
+    ["a schema error", JSON.stringify({ actions: [{ action: "click", orbitId: "4" }] })],
+    ["an orbitId that is not on the page", JSON.stringify({ actions: [{ action: "click", orbitId: 99 }] })],
+  ])("rejects %s with a ModelOutputError", (_name, raw) => {
+    expect(() => parseModelResponse(raw, page)).toThrow(ModelOutputError);
+  });
+});
+
+describe("Planner.decide repair loop", () => {
+  const decide = (planner: Planner) => planner.decide("Click go", page, session);
+
+  it("asks again after a bad reply, showing the model its mistake", async () => {
+    const llm = scriptedLlm(["not json at all", good]);
+    const result = await decide(new Planner(llm, undefined, 2));
+
+    expect(result.actions).toEqual([{ action: "click", orbitId: 4 }]);
+    expect(llm.calls).toHaveLength(2);
+    const retry = llm.calls[1];
+    expect(retry.at(-2)).toEqual({ role: "assistant", content: "not json at all" });
+    expect(retry.at(-1)?.content).toMatch(/could not be used: not valid JSON/);
+  });
+
+  it("gives up after the configured number of repair attempts", async () => {
+    const llm = scriptedLlm(["bad", "still bad", "bad again"]);
+    await expect(decide(new Planner(llm, undefined, 1))).rejects.toThrow(ModelOutputError);
+    expect(llm.calls).toHaveLength(2);
+  });
+
+  it("does not retry provider errors (that is the fallback client's job)", async () => {
+    const llm = { chat: async () => { throw new Error("network down"); } };
+    await expect(decide(new Planner(llm, undefined, 2))).rejects.toThrow("network down");
   });
 });

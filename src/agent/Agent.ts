@@ -8,9 +8,9 @@ import fs   from "fs";
 import { Browser    } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
 import { FallbackClient } from "../llm/FallbackClient";
-import { Planner     } from "./Planner";
+import { Planner, ModelOutputError } from "./Planner";
 import { Executor    } from "./Executor";
-import { PageSnapshot, SessionState } from "../types";
+import { AgentAction, PageSnapshot, SessionState } from "../types";
 import { logger       } from "../utils/logger";
 import { askYesNo, waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
@@ -146,7 +146,18 @@ export class Agent {
         videoPage = await pageManager.getPage().catch(() => null);
 
         // ── Decide ──────────────────────────────────────
-        const { actions } = await planner.decide(task, snapshot, session, lastResult);
+        let actions: AgentAction[];
+        try {
+          actions = (await planner.decide(task, snapshot, session, lastResult)).actions ?? [];
+        } catch (err) {
+          if (!(err instanceof ModelOutputError)) throw err;
+          // Even the repair attempts failed. Count it as a failed step so the
+          // usual recovery (checkpoint rollback, then human help) kicks in.
+          logger.warn(`[Planner] No usable reply after repair attempts: ${err.message}`);
+          lastError = `Model output unusable: ${err.message}`;
+          consecutiveFailures++;
+          continue;
+        }
         lastResult = undefined;
 
         // ── Execute Actions Loop (Action Bundling) ──────
