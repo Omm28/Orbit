@@ -58,4 +58,9 @@ describe("renderMarkdown", () => {
     expect(md).toContain("commit `abc123`");
     expect(md).toContain("1\\|2");
   });
+
+  it("labels a live-web report so it is not mistaken for the mock-page one", () => {
+    const md = renderMarkdown(summarise([task("a", "live")], [run("a", true)], { model: "m", runsPerTask: 1, suite: "live" }));
+    expect(md.split("\n")[0]).toBe("# Orbit Eval Report (live web)");
+  });
 });

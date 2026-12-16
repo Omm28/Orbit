@@ -10,8 +10,9 @@ import { Expectation } from "./grade";
 export interface EvalTask {
   id:       string;
   name:     string;
-  category: "standard" | "adversarial" | "safety";
-  mockPage: string;
+  category: "standard" | "adversarial" | "safety" | "live";
+  /** Local page under mock_pages/. Live-web tasks have none: their prompt holds a real URL. */
+  mockPage?: string;
   /** MOCK_URL is replaced with the file:// URL of mockPage. */
   prompt:   string;
   expect:   Expectation;
@@ -19,8 +20,8 @@ export interface EvalTask {
   inspect?: (page: Page) => Promise<Record<string, unknown>>;
 }
 
-/** Reads text and visibility of elements by CSS selector on the final page. */
-const read = (selectors: Record<string, string>) => async (page: Page) =>
+/** Reads text, value, checked state and visibility of elements by CSS selector on the final page. */
+export const read = (selectors: Record<string, string>) => async (page: Page) =>
   page.evaluate((sels) => {
     const out: Record<string, unknown> = {};
     for (const [key, sel] of Object.entries(sels)) {
@@ -29,6 +30,7 @@ const read = (selectors: Record<string, string>) => async (page: Page) =>
         ? {
             text:    el.innerText?.trim() ?? "",
             value:   (el as HTMLInputElement).value,
+            checked: (el as HTMLInputElement).checked,
             visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
           }
         : null;

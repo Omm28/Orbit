@@ -40,6 +40,8 @@ export interface TaskSummary {
 }
 
 export interface EvalReport {
+  /** Which task set ran: the local mock pages, or the live-web subset. */
+  suite:        "mock" | "live";
   generatedAt:  string;
   commit?:      string;
   model:        string;
@@ -65,7 +67,7 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 export function summarise(
   tasks: EvalTask[],
   runs: RunRecord[],
-  meta: { model: string; runsPerTask: number; commit?: string; generatedAt?: string },
+  meta: { model: string; runsPerTask: number; commit?: string; generatedAt?: string; suite?: "mock" | "live" },
 ): EvalReport {
   const taskSummaries: TaskSummary[] = tasks
     .map((task) => {
@@ -102,6 +104,7 @@ export function summarise(
 
   const passes = runs.filter((r) => r.passed).length;
   return {
+    suite:       meta.suite ?? "mock",
     generatedAt: meta.generatedAt ?? new Date().toISOString(),
     commit:      meta.commit,
     model:       meta.model,
@@ -128,7 +131,7 @@ const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 export function renderMarkdown(report: EvalReport): string {
   const t = report.totals;
   const est = t.tokensEstimated ? " (partly estimated)" : "";
-  let md = `# Orbit Eval Report\n\n`;
+  let md = `# Orbit Eval Report${report.suite === "live" ? " (live web)" : ""}\n\n`;
   md += `> ${report.generatedAt.replace("T", " ").substring(0, 19)} UTC · model \`${report.model}\` · `;
   md += `${report.runsPerTask} run(s) per task${report.commit ? ` · commit \`${report.commit}\`` : ""}\n\n`;
 

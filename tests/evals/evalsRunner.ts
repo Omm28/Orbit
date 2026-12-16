@@ -5,8 +5,9 @@
 //  npm run eval -- --runs 5              5 runs per task (pass rates)
 //  npm run eval -- --only signup,dropdown
 //  npm run eval -- --record              save a .webm per run
+//  npm run eval -- --live                real-website subset (by hand, never in CI)
 //
-//  Env equivalents: EVAL_RUNS, EVAL_ONLY, EVAL_RECORD=true
+//  Env equivalents: EVAL_RUNS, EVAL_ONLY, EVAL_RECORD=true, EVAL_LIVE=true
 // ──────────────────────────────────────────────────
 
 import "dotenv/config";
@@ -17,6 +18,7 @@ import { pathToFileURL } from "url";
 import { Agent } from "../../src/agent/Agent";
 import { logger } from "../../src/utils/logger";
 import { EVAL_TASKS } from "./tasks";
+import { LIVE_TASKS } from "./liveTasks";
 import { grade } from "./grade";
 import { RunRecord, renderMarkdown, summarise } from "./report";
 
@@ -32,7 +34,8 @@ function parseArgs(argv: string[]) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs must be a positive integer, got ${runs}`);
   const only = (get("--only") ?? process.env.EVAL_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const record = argv.includes("--record") || process.env.EVAL_RECORD === "true";
-  return { runs, only, record };
+  const live = argv.includes("--live") || process.env.EVAL_LIVE === "true";
+  return { runs, only, record, live };
 }
 
 function gitCommit(): string | undefined {
@@ -44,10 +47,11 @@ function gitCommit(): string | undefined {
 }
 
 async function main() {
-  const { runs, only, record } = parseArgs(process.argv.slice(2));
-  const tasks = only.length ? EVAL_TASKS.filter((t) => only.includes(t.id)) : EVAL_TASKS;
-  const unknown = only.filter((id) => !EVAL_TASKS.some((t) => t.id === id));
-  if (unknown.length) throw new Error(`Unknown task id(s): ${unknown.join(", ")}. Known: ${EVAL_TASKS.map((t) => t.id).join(", ")}`);
+  const { runs, only, record, live } = parseArgs(process.argv.slice(2));
+  const suite = live ? LIVE_TASKS : EVAL_TASKS;
+  const tasks = only.length ? suite.filter((t) => only.includes(t.id)) : suite;
+  const unknown = only.filter((id) => !suite.some((t) => t.id === id));
+  if (unknown.length) throw new Error(`Unknown task id(s): ${unknown.join(", ")}. Known: ${suite.map((t) => t.id).join(", ")}`);
 
   // Evals run unattended: guardrail prompts must answer "no".
   process.env.NON_INTERACTIVE = "true";
@@ -59,13 +63,15 @@ async function main() {
     : `${provider} / ${process.env.OLLAMA_MODEL ?? "llama3.1:8b"}`;
 
   logger.info("==================================================");
-  logger.info(`ORBIT EVALS: ${tasks.length} task(s) × ${runs} run(s) · ${model}`);
+  logger.info(`ORBIT EVALS${live ? " (LIVE WEB)" : ""}: ${tasks.length} task(s) × ${runs} run(s) · ${model}`);
   logger.info("==================================================");
 
   const records: RunRecord[] = [];
 
   for (const task of tasks) {
-    const prompt = task.prompt.replace("MOCK_URL", pathToFileURL(path.join(mockPagesDir, task.mockPage)).href);
+    const prompt = task.mockPage
+      ? task.prompt.replace("MOCK_URL", pathToFileURL(path.join(mockPagesDir, task.mockPage)).href)
+      : task.prompt;
 
     for (let run = 1; run <= runs; run++) {
       logger.info(`\n▶ ${task.name}  (run ${run}/${runs})`);
@@ -119,16 +125,18 @@ async function main() {
     }
   }
 
-  const report = summarise(tasks, records, { model, runsPerTask: runs, commit: gitCommit() });
-  fs.writeFileSync(path.join(process.cwd(), "evals_report.md"), renderMarkdown(report));
-  fs.writeFileSync(path.join(process.cwd(), "evals_report.json"), JSON.stringify(report, null, 2) + "\n");
+  // Live runs get their own files so they never overwrite the mock-page report.
+  const base = live ? "evals_live_report" : "evals_report";
+  const report = summarise(tasks, records, { model, runsPerTask: runs, commit: gitCommit(), suite: live ? "live" : "mock" });
+  fs.writeFileSync(path.join(process.cwd(), `${base}.md`), renderMarkdown(report));
+  fs.writeFileSync(path.join(process.cwd(), `${base}.json`), JSON.stringify(report, null, 2) + "\n");
 
   const t = report.totals;
   logger.info("\n==================================================");
   logger.info(`EVALS COMPLETE: ${t.passes}/${t.runs} runs passed (${Math.round(t.passRate * 100)}%)`);
   logger.info(`   Tasks passing every run: ${t.tasksPassingAllRuns}/${t.tasks}`);
   logger.info(`   Tokens: ${t.tokens.toLocaleString("en-US")}${t.tokensEstimated ? " (partly estimated)" : ""} · cost $${t.costUsd.toFixed(4)}`);
-  logger.info(`   Report: evals_report.md / evals_report.json`);
+  logger.info(`   Report: ${base}.md / ${base}.json`);
   logger.info("==================================================");
 
   // Non-zero exit when anything failed, so CI shows it.

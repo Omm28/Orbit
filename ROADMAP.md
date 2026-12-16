@@ -40,7 +40,9 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Scripted mock LLM so the agent loop is tested end-to-end in CI without an API key
 - [x] New adversarial tasks: prompt injection in page text, off-allowlist link click, upload exfiltration attempt (malformed model output recovery is covered by the scripted end-to-end tests)
 - [x] When every model provider fails (e.g. Gemini times out and Ollama is not running), count a failed step and retry instead of ending the run (found in a Phase 3 live run)
-- [ ] Optional live-web subset (a handful of real sites), run manually, never in CI
+- [x] Optional live-web subset (a handful of real sites), run manually, never in CI
+- [ ] When the primary model is cooling down and the backup fails too, try the primary anyway (found in the first live-web run: a Gemini 503 sent every retry to an Ollama that was not running)
+- [ ] Show checkbox and radio state in the element list (found in the first live-web run: the model clicked an already-ticked box and unticked it)
 
 ## Phase 4 — Features (`feat/*`, one PR each)
 
