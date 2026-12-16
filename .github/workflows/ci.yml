@@ -111,5 +111,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: evals-report
-        path: evals_report.md
+        path: |
+          evals_report.md
+          evals_report.json
         retention-days: 30

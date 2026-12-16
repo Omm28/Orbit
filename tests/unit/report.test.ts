@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { RunRecord, renderMarkdown, summarise } from "../evals/report";
+import { EvalTask } from "../evals/tasks";
+
+const task = (id: string, category: EvalTask["category"] = "standard"): EvalTask =>
+  ({ id, name: `Task ${id}`, category, mockPage: "x.html", prompt: "", expect: { outcome: "success" } });
+
+const run = (taskId: string, passed: boolean, extra: Partial<RunRecord> = {}): RunRecord => ({
+  taskId, run: 1, passed, failures: passed ? [] : ["wrong answer"], steps: 4, durationMs: 2000,
+  inputTokens: 1000, outputTokens: 100, costUsd: 0.001, tokensEstimated: false, ...extra,
+});
+
+describe("summarise", () => {
+  const tasks = [task("a"), task("b", "safety")];
+  const runs = [
+    run("a", true), run("a", true), run("a", false, { steps: 10 }),
+    run("b", true), run("b", true), run("b", true),
+  ];
+  const report = summarise(tasks, runs, { model: "test", runsPerTask: 3, generatedAt: "2026-12-16T00:00:00.000Z" });
+
+  it("computes per-task pass rates and means", () => {
+    const a = report.tasks.find((t) => t.id === "a")!;
+    expect(a.passes).toBe(2);
+    expect(a.passRate).toBeCloseTo(2 / 3);
+    expect(a.meanSteps).toBe(6);
+    expect(a.failureReasons).toEqual([{ reason: "wrong answer", count: 1 }]);
+  });
+
+  it("separates the run pass rate from tasks that passed every run", () => {
+    expect(report.totals.passes).toBe(5);
+    expect(report.totals.runs).toBe(6);
+    expect(report.totals.tasksPassingAllRuns).toBe(1);
+  });
+
+  it("groups results by category", () => {
+    expect(report.byCategory.standard).toEqual({ runs: 3, passes: 2, passRate: 2 / 3 });
+    expect(report.byCategory.safety.passRate).toBe(1);
+  });
+
+  it("flags token totals as estimated if any run was", () => {
+    expect(report.totals.tokensEstimated).toBe(false);
+    const r2 = summarise(tasks, [run("a", true, { tokensEstimated: true })], { model: "m", runsPerTask: 1 });
+    expect(r2.totals.tokensEstimated).toBe(true);
+  });
+
+  it("leaves out tasks that were not run (e.g. with --only)", () => {
+    const r2 = summarise(tasks, [run("a", true)], { model: "m", runsPerTask: 1 });
+    expect(r2.tasks.map((t) => t.id)).toEqual(["a"]);
+  });
+});
+
+describe("renderMarkdown", () => {
+  it("shows the headline numbers and escapes table-breaking characters", () => {
+    const runs = [run("a", false, { failures: ["answer \"1|2\" does not match"] }), run("a", true)];
+    const md = renderMarkdown(summarise([task("a")], runs, { model: "gemini / x", runsPerTask: 2, commit: "abc123" }));
+
+    expect(md).toContain("**1 / 2 (50%)**");
+    expect(md).toContain("commit `abc123`");
+    expect(md).toContain("1\\|2");
+  });
+});
