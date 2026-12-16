@@ -115,10 +115,14 @@ export interface HistoryEntry {
 /**
  * Neutralises text that tries to close or reopen the untrusted-content
  * wrapper, so a page cannot "end" the data section and write instructions
- * after it.
+ * after it. Catches attributes, odd spacing and a missing ">", e.g.
+ * "</untrusted_page_content x>" or "< /UNTRUSTED_PAGE_CONTENT".
+ *
+ * Applied to every page-derived string in the prompt, including those
+ * outside the wrapper (URLs, tab titles, error messages that quote HTML).
  */
 export function untrusted(text: string): string {
-  return text.replace(/<\/?\s*untrusted_page_content\s*>/gi, "[removed tag]");
+  return text.replace(/<\s*\/?\s*untrusted_page_content\b[^>]*>?/gi, "[removed tag]");
 }
 
 export function buildUserMessage(
@@ -159,7 +163,7 @@ export function buildUserMessage(
   msg += `SESSION STATE:\n`;
   msg += `  Steps completed: ${session.stepCount}\n`;
   if (session.visitedUrls.length > 0) {
-    msg += `  Visited URLs: ${session.visitedUrls.slice(-5).join(", ")}\n`; // last 5
+    msg += `  Visited URLs: ${untrusted(session.visitedUrls.slice(-5).join(", "))}\n`; // last 5
   }
   msg += `\n`;
 
@@ -167,7 +171,7 @@ export function buildUserMessage(
   if (lastSubtasks.length > 0) {
     msg += `CURRENT SUBTASKS (carry these forward with updated statuses):\n`;
     lastSubtasks.forEach((st, i) => {
-      msg += `  ${i + 1}. [${st.status}] ${st.title}\n`;
+      msg += `  ${i + 1}. [${st.status}] ${untrusted(st.title)}\n`;
     });
     msg += `\n`;
   }
@@ -184,7 +188,8 @@ export function buildUserMessage(
     }
     history.slice(omitted).forEach((entry, i) => {
       const statusText = entry.status === "success" ? "SUCCESS" : `FAILED (${entry.error})`;
-      msg += `Step ${omitted + i + 1}: ${JSON.stringify(entry.action)} -> ${statusText}\n`;
+      // Errors can quote page HTML (Playwright's "<div …> intercepts pointer events").
+      msg += untrusted(`Step ${omitted + i + 1}: ${JSON.stringify(entry.action)} -> ${statusText}`) + "\n";
     });
     msg += `\n`;
 
@@ -199,13 +204,13 @@ export function buildUserMessage(
     msg += `OPEN TABS (${snapshot.tabs.length} total):\n`;
     snapshot.tabs.forEach((tab) => {
       const marker = tab.isActive ? " ◀ ACTIVE" : "";
-      msg += `  [Tab ${tab.tabId}] ${untrusted(tab.title || "Untitled")} | ${tab.url}${marker}\n`;
+      msg += `  [Tab ${tab.tabId}] ${untrusted(tab.title || "Untitled")} | ${untrusted(tab.url)}${marker}\n`;
     });
     msg += `\nTo switch to a different tab: {"action":"switchTab","tabId":N}\n\n`;
   }
 
   msg += `CURRENT PAGE:
-  URL:   ${snapshot.url}
+  URL:   ${untrusted(snapshot.url)}
 
 <untrusted_page_content>
 Title: ${untrusted(snapshot.title)}
