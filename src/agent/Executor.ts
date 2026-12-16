@@ -37,11 +37,23 @@ export class Executor {
     this.navigationGuard = options.navigationGuard;
   }
 
-  async run(action: AgentAction, currentSnapshot: PageSnapshot): Promise<StepResult> {
+  /**
+   * Runs one action. With approved=true (the user said yes to a blocked
+   * action) the guardrails are skipped for this action only, including the
+   * navigation it causes and the post-action check.
+   */
+  async run(action: AgentAction, currentSnapshot: PageSnapshot, opts: { approved?: boolean } = {}): Promise<StepResult> {
+    if (opts.approved && this.navigationGuard) {
+      return this.navigationGuard.withBypass(() => this.execute(action, currentSnapshot, true));
+    }
+    return this.execute(action, currentSnapshot, !!opts.approved);
+  }
+
+  private async execute(action: AgentAction, currentSnapshot: PageSnapshot, approved: boolean): Promise<StepResult> {
     const result: StepResult = { action };
 
     // Check Safety Guardrails before execution
-    const safety = this.guardrails.check(action, currentSnapshot);
+    const safety = approved ? { allowed: true } as const : this.guardrails.check(action, currentSnapshot);
     if (!safety.allowed) {
       const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
       logger.warn(`Guardrails: ${violation.reason}`);
@@ -89,8 +101,10 @@ export class Executor {
           break;
 
         case "uploadFile":
-          // Already validated by the pre-action check; resolve to the real path.
-          await uploadFile(this.pageManager, action.orbitId, this.guardrails.checkUpload(action.filePath).path!);
+          // Uploads stay sandboxed even for approved actions.
+          const upload = this.guardrails.checkUpload(action.filePath);
+          if (!upload.allowed) throw new Error(upload.reason);
+          await uploadFile(this.pageManager, action.orbitId, upload.path!);
           break;
 
         case "downloadFile":
@@ -135,7 +149,7 @@ export class Executor {
 
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
-      if (result.snapshot) {
+      if (result.snapshot && !approved) {
         const postSafety = this.guardrails.checkPostAction(action, result.snapshot);
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");

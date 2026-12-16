@@ -17,12 +17,26 @@ export interface BlockedNavigation {
 
 export class NavigationGuard {
   private blocked: BlockedNavigation[] = [];
+  private bypass = false;
 
   constructor(private readonly guardrails: Guardrails) {}
 
   /** Call once per browser context, including contexts recreated by checkpoint restore. */
   async install(context: BrowserContext): Promise<void> {
     await context.route("**/*", (route, request) => this.handle(route, request));
+  }
+
+  /**
+   * Runs fn with the guard switched off. Used only for an action the user
+   * explicitly approved, so the navigation it causes is allowed too.
+   */
+  async withBypass<T>(fn: () => Promise<T>): Promise<T> {
+    this.bypass = true;
+    try {
+      return await fn();
+    } finally {
+      this.bypass = false;
+    }
   }
 
   /** Returns and clears the navigations blocked since the last call. */
@@ -33,7 +47,7 @@ export class NavigationGuard {
   }
 
   private async handle(route: Route, request: Request): Promise<void> {
-    if (!request.isNavigationRequest() || !isMainFrame(request)) {
+    if (this.bypass || !request.isNavigationRequest() || !isMainFrame(request)) {
       return route.fallback();
     }
 

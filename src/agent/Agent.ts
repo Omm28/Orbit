@@ -12,7 +12,7 @@ import { Planner     } from "./Planner";
 import { Executor    } from "./Executor";
 import { PageSnapshot, SessionState } from "../types";
 import { logger       } from "../utils/logger";
-import { waitForUserEnter } from "../utils/hitl";
+import { askYesNo, waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
 import { MetricsTracker, MetricsSummary } from "../utils/metrics";
 import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
@@ -163,7 +163,29 @@ export class Agent {
             break;
           }
 
-          const result = await executor.run(action, snapshot);
+          let result = await executor.run(action, snapshot);
+
+          // ── Safety violation: ask the user, or abort ──
+          if (result.violation) {
+            const violation = result.violation;
+            logger.warn(`[HITL] Safety guardrail triggered: ${violation.message}`);
+            const question = violation.stage === "post-action"
+              ? "The page this action led to looks risky. Continue the task anyway?"
+              : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
+
+            if (!(await askYesNo(question))) {
+              logger.error("[HITL] Not approved. Aborting the run.");
+              throw violation;
+            }
+
+            if (violation.stage === "post-action") {
+              logger.warn("[HITL] Continuing after a post-action warning, as approved.");
+              result = { ...result, error: undefined, violation: undefined };
+            } else {
+              logger.warn("[HITL] Approved. Running this action once without guardrails.");
+              result = await executor.run(action, snapshot, { approved: true });
+            }
+          }
 
           // Track visited URLs
           if (result.snapshot?.url && result.snapshot.url !== snapshot.url) {
@@ -178,23 +200,6 @@ export class Agent {
           if (result.error) {
             logger.warn(`Action failed: ${result.error}`);
             lastError = result.error;
-
-            // ── Safety Guardrail HITL Bypass check ──
-            if (result.violation) {
-              logger.warn(`[HITL] Safety Guardrail triggered: ${result.error}`);
-              if (process.env.NON_INTERACTIVE === "true") {
-                logger.error("[HITL] Non-interactive mode: Safety violation cannot be bypassed. Aborting.");
-                throw result.violation;
-              }
-              await waitForUserEnter(
-                "Safety Warning: Press Enter to authorize the bypass and continue, or Ctrl+C to abort..."
-              );
-              snapshot = await pageManager.snapshot(planner.getActiveSubtask());
-              lastResult = { status: "success" };
-              consecutiveFailures = 0;
-              executionFailed = true;
-              break;
-            }
 
             snapshot    = result.snapshot ?? snapshot;
             lastResult  = { status: "failed", error: result.error };
