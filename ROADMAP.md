@@ -54,3 +54,21 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [ ] Record two demo videos (a normal task, and a blocked risky action) and embed them
 - [ ] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
 - [ ] `CHANGELOG.md` and a `v2.0.0` release
+
+---
+
+## Resume notes (for picking the work back up)
+
+**Where things stand:** Phase 0 is done on `chore/roadmap-and-tooling`. Phase 1 is in progress on `fix/safety`, which branches from it (stacked). Both are pushed. Next item: word-boundary keyword matching.
+
+**Conventions**
+- One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
+- One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history. Merge Phase 0 before Phase 1.
+- Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`.
+- Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit.
+
+**Notes on what changed**
+- Safety policy: `src/agent/Policy.ts` (defaults) + `orbit.policy.json` (local, git-ignored). See `orbit.policy.example.json`.
+- `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` (`src/browser/NavigationGuard.ts`) blocks main-frame navigations through Playwright routing.
+- Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
+- Phase 2's "`about:blank` is rejected" item was fixed by the network-guard commit; tick it when doing Phase 2.
