@@ -5,11 +5,16 @@
 // ──────────────────────────────────────────────────
 
 import { TokenUsage } from "../llm/LLMClient";
+import { envNumber } from "./env";
 
 // USD per 1M tokens. The defaults are rough Flash-Lite-class rates; set
 // ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M to match your model.
-const COST_PER_1M_INPUT_TOKENS  = Number(process.env.ORBIT_COST_INPUT_PER_1M  ?? 0.075);
-const COST_PER_1M_OUTPUT_TOKENS = Number(process.env.ORBIT_COST_OUTPUT_PER_1M ?? 0.30);
+// Read when a summary is built, so a bad value fails that run with a clear
+// message instead of failing on import.
+const costPer1M = () => ({
+  input:  envNumber("ORBIT_COST_INPUT_PER_1M", 0.075),
+  output: envNumber("ORBIT_COST_OUTPUT_PER_1M", 0.30),
+});
 
 /**
  * Estimates the number of tokens in a text string.
@@ -80,8 +85,8 @@ export class MetricsTracker {
     const durationSec      = (durationMs / 1000).toFixed(1) + "s";
     const totalTokens      = this._promptTokens + this._completionTokens;
     const costUsd          =
-      (this._promptTokens     / 1_000_000) * COST_PER_1M_INPUT_TOKENS  +
-      (this._completionTokens / 1_000_000) * COST_PER_1M_OUTPUT_TOKENS;
+      (this._promptTokens     / 1_000_000) * costPer1M().input  +
+      (this._completionTokens / 1_000_000) * costPer1M().output;
 
     return {
       durationMs,

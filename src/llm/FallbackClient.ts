@@ -4,6 +4,7 @@ import { GeminiClient } from "./Gemini";
 import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
 import { logger } from "../utils/logger";
+import { envInt } from "../utils/env";
 
 export type LlmErrorKind = "rate_limit" | "auth" | "network" | "other";
 
@@ -75,8 +76,8 @@ export class FallbackClient implements LLMClient {
     private readonly backup:  { name: string; client: LLMClient | null },
     options: FallbackOptions = {},
   ) {
-    this.cooldownMs = options.cooldownMs ?? Number(process.env.LLM_FALLBACK_COOLDOWN_MS ?? 60_000);
-    this.timeoutMs  = options.timeoutMs  ?? Number(process.env.LLM_TIMEOUT_MS ?? 120_000);
+    this.cooldownMs = options.cooldownMs ?? envInt("LLM_FALLBACK_COOLDOWN_MS", 60_000);
+    this.timeoutMs  = options.timeoutMs  ?? envInt("LLM_TIMEOUT_MS", 120_000);
     this.now = options.now ?? Date.now;
   }
 

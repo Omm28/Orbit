@@ -24,6 +24,7 @@ import { NavigationGuard } from "../browser/NavigationGuard";
 import { TraceRecorder } from "../trace/Trace";
 import { compileOutputSchema } from "./OutputSchema";
 import { runId } from "../utils/runId";
+import { envInt } from "../utils/env";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -101,12 +102,12 @@ export class Agent {
     this.options = {
       headless:      options.headless      ?? (process.env.HEADLESS === "true"),
       screenshotDir: options.screenshotDir ?? (process.env.SCREENSHOTS_DIR ?? "./screenshots"),
-      maxSteps:      options.maxSteps      ?? parseInt(process.env.MAX_STEPS  ?? "20", 10),
-      maxRetries:    options.maxRetries    ?? parseInt(process.env.MAX_RETRIES ?? "3",  10),
+      maxSteps:      options.maxSteps      ?? envInt("MAX_STEPS", 20, 1),
+      maxRetries:    options.maxRetries    ?? envInt("MAX_RETRIES", 3, 1),
       recordVideo:   options.recordVideo   ?? (process.env.RECORD_VIDEO === "true"),
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
-      providerRetries:      options.providerRetries      ?? Number(process.env.LLM_PROVIDER_RETRIES ?? 2),
-      providerRetryDelayMs: options.providerRetryDelayMs ?? Number(process.env.LLM_PROVIDER_RETRY_DELAY_MS ?? 5000),
+      providerRetries:      options.providerRetries      ?? envInt("LLM_PROVIDER_RETRIES", 2),
+      providerRetryDelayMs: options.providerRetryDelayMs ?? envInt("LLM_PROVIDER_RETRY_DELAY_MS", 5000),
       vision:        options.vision        ?? (process.env.ORBIT_VISION !== "false"),
       trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
       traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
