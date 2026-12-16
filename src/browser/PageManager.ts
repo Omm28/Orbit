@@ -163,10 +163,6 @@ export class PageManager {
     };
 
     const elements: PageElement[] = await page.evaluate((subtaskText?: string): RawEl[] => {
-      // Clear any existing stale data-orbit-id attributes first
-      const existing = document.querySelectorAll("[data-orbit-id]");
-      existing.forEach((el) => el.removeAttribute("data-orbit-id"));
-
       const SELECTORS =
         "a, button, input, textarea, select, [role='button'], [role='link'], " +
         "[role='menuitem'], [role='option'], [role='tab'], [role='checkbox'], " +
@@ -176,6 +172,11 @@ export class PageManager {
       // list.includes() made collection O(n²) on element-heavy pages.
       function collectElements(root: Document | ShadowRoot, found: Set<Element>) {
         if (!root) return;
+        // Remove ids from the previous snapshot in this root first. Doing it
+        // per root matters: a stale id left inside a shadow root or iframe
+        // would make a later click on that id hit an element the guardrails
+        // never checked.
+        root.querySelectorAll("[data-orbit-id]").forEach((el) => el.removeAttribute("data-orbit-id"));
         const matches = root.querySelectorAll(SELECTORS);
         matches.forEach((el) => {
           found.add(el);

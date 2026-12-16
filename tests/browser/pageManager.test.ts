@@ -16,6 +16,36 @@ afterAll(async () => { await browser.close(); });
 const newManager = () => new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")));
 
 describe("PageManager.snapshot", () => {
+  it("removes ids from the previous snapshot inside shadow roots, so an id can only mean one element", async () => {
+    const pm = newManager();
+    const page = await pm.getPage();
+    await page.setContent(`
+      <div id="a"></div><div id="b"></div>
+      <script>
+        document.getElementById("a").attachShadow({ mode: "open" }).innerHTML = '<button>Delete account</button>';
+        document.getElementById("b").attachShadow({ mode: "open" }).innerHTML =
+          Array.from({ length: 100 }, (_, i) => '<a href="#' + i + '">Link ' + i + '</a><br>').join("");
+      </script>`);
+
+    // The first snapshot ranks the delete button first; the second ranks a
+    // link first and leaves the button past the 80-element cap.
+    const first = await pm.snapshot("delete account");
+    expect(first.elements[0].text).toBe("Delete account");
+    const second = await pm.snapshot("open link 7");
+    expect(second.elements.some((e) => e.text === "Delete account")).toBe(false);
+
+    const holders = await page.evaluate(() => {
+      const out: string[] = [];
+      const walk = (root: Document | ShadowRoot) => {
+        root.querySelectorAll('[data-orbit-id="0"]').forEach((el) => out.push((el as HTMLElement).innerText));
+        root.querySelectorAll("*").forEach((el) => el.shadowRoot && walk(el.shadowRoot));
+      };
+      walk(document);
+      return out;
+    });
+    expect(holders).toEqual([second.elements[0].text]);
+  });
+
   it("reports the ticked state of checkboxes, radios and ARIA checkboxes instead of their value", async () => {
     const pm = newManager();
     const page = await pm.getPage();
