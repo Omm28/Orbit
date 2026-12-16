@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { FallbackClient, classifyLlmError } from "../../src/llm/FallbackClient";
+
+/** A fake model: replies with its name, or throws the next queued error. */
+function fakeModel(name: string) {
+  const errors: (Error | null)[] = [];
+  let calls = 0;
+  return {
+    get calls() { return calls; },
+    failNext(...errs: Error[]) { errors.push(...errs); },
+    chat: async () => {
+      calls++;
+      const err = errors.shift();
+      if (err) throw err;
+      return name;
+    },
+  };
+}
+
+function setup(cooldownMs = 60_000) {
+  let time = 0;
+  const primary = fakeModel("primary");
+  const backup = fakeModel("backup");
+  const client = new FallbackClient(
+    { name: "gemini", client: primary },
+    { name: "ollama", client: backup },
+    { cooldownMs, now: () => time },
+  );
+  return { primary, backup, client, advance: (ms: number) => { time += ms; } };
+}
+
+const ask = (c: FallbackClient) => c.chat([{ role: "user", content: "hi" }]);
+
+describe("classifyLlmError", () => {
+  it.each([
+    ["429 Too Many Requests", "rate_limit"],
+    ["RESOURCE_EXHAUSTED: quota exceeded", "rate_limit"],
+    ["401 Unauthorized", "auth"],
+    ["API key not valid", "auth"],
+    ["fetch failed", "network"],
+    ["connect ECONNREFUSED 127.0.0.1:11434", "network"],
+    ["503 Service Unavailable", "network"],
+    ["400 Bad Request: invalid argument", "other"],
+  ])("%s → %s", (message, kind) => {
+    expect(classifyLlmError(new Error(message))).toBe(kind);
+  });
+});
+
+describe("FallbackClient", () => {
+  it("uses the primary when it works", async () => {
+    const { client, backup } = setup();
+    expect(await ask(client)).toBe("primary");
+    expect(backup.calls).toBe(0);
+  });
+
+  it("after a rate limit, uses the backup until the cooldown ends, then retries the primary", async () => {
+    const { client, primary, advance } = setup(60_000);
+    primary.failNext(new Error("429 rate limited"));
+
+    expect(await ask(client)).toBe("backup");
+    advance(30_000);
+    expect(await ask(client)).toBe("backup");
+    expect(primary.calls).toBe(1);
+
+    advance(31_000);
+    expect(await ask(client)).toBe("primary");
+  });
+
+  it("stops using the primary for the whole run after an auth error", async () => {
+    const { client, primary, advance } = setup();
+    primary.failNext(new Error("401 Unauthorized"));
+    await ask(client);
+    advance(10 * 60_000);
+    expect(await ask(client)).toBe("backup");
+    expect(primary.calls).toBe(1);
+  });
+
+  it("falls back for one request only on other errors", async () => {
+    const { client, primary } = setup();
+    primary.failNext(new Error("400 Bad Request"));
+    expect(await ask(client)).toBe("backup");
+    expect(await ask(client)).toBe("primary");
+  });
+
+  it("reports both errors when primary and backup both fail", async () => {
+    const { client, primary, backup } = setup();
+    primary.failNext(new Error("503 Service Unavailable"));
+    backup.failNext(new Error("connect ECONNREFUSED"));
+    await expect(ask(client)).rejects.toThrow(/Both LLM providers failed.*503.*ECONNREFUSED/);
+  });
+
+  it("keeps trying the primary during a cooldown when there is no backup", async () => {
+    let time = 0;
+    const primary = fakeModel("primary");
+    primary.failNext(new Error("429"));
+    const client = new FallbackClient({ name: "gemini", client: primary }, { name: "ollama", client: null }, { now: () => time });
+
+    await expect(ask(client)).rejects.toThrow("429");
+    expect(await ask(client)).toBe("primary");
+  });
+});

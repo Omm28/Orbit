@@ -90,7 +90,7 @@ export class Agent {
       const pageManager = new PageManager(context, this.options.screenshotDir);
 
       const provider = process.env.LLM_PROVIDER ?? "gemini";
-      const llm      = new FallbackClient(provider, "ollama");
+      const llm      = FallbackClient.create(provider, "ollama");
       const planner  = new Planner(llm, metrics);
       const executor = new Executor(pageManager, { guardrails, navigationGuard });
       const checkpointManager = new CheckpointManager();

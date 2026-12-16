@@ -5,61 +5,116 @@ import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
 import { logger } from "../utils/logger";
 
+export type LlmErrorKind = "rate_limit" | "auth" | "network" | "other";
+
+/** Sorts provider errors by whether waiting could fix them. */
+export function classifyLlmError(err: unknown): LlmErrorKind {
+  const text = String((err as any)?.message ?? err) + " " + String((err as any)?.status ?? "");
+  if (/\b429\b|RESOURCE_EXHAUSTED|rate.?limit|quota/i.test(text)) return "rate_limit";
+  if (/\b(401|403)\b|PERMISSION_DENIED|UNAUTHENTICATED|api key|invalid.?key/i.test(text)) return "auth";
+  if (/ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|network|\b(500|502|503|504)\b|UNAVAILABLE|overloaded/i.test(text)) {
+    return "network";
+  }
+  return "other";
+}
+
+export function createClient(provider: string): LLMClient {
+  switch (provider.toLowerCase()) {
+    case "gemini": return new GeminiClient();
+    case "ollama": return new OllamaClient();
+    case "openai": return new OpenAIClient();
+    default:       throw new Error(`Unknown LLM provider: ${provider}`);
+  }
+}
+
+export interface FallbackOptions {
+  /** How long to skip the primary after a rate limit or network error. */
+  cooldownMs?: number;
+  /** Clock, injectable for tests. */
+  now?: () => number;
+}
+
+/**
+ * Sends each request to the primary model and falls back to the backup when
+ * it fails. How long the primary is skipped depends on the error:
+ *   rate limit / network → skipped for a cooldown, then tried again
+ *   auth                 → skipped for the rest of the run (won't fix itself)
+ *   other                → only this request falls back
+ */
 export class FallbackClient implements LLMClient {
-  private primary: LLMClient | null = null;
-  private backup: LLMClient | null = null;
+  private primaryAvailableAt = 0;
+  private primaryDisabled = false;
+  private readonly cooldownMs: number;
+  private readonly now: () => number;
 
   constructor(
-    private readonly primaryProvider: string,
-    private readonly backupProvider: string = "ollama"
+    private readonly primary: { name: string; client: LLMClient | null },
+    private readonly backup:  { name: string; client: LLMClient | null },
+    options: FallbackOptions = {},
   ) {
-    // Attempt to initialize primary
-    try {
-      this.primary = this.createClient(this.primaryProvider);
-    } catch (err: any) {
-      logger.warn(`Failed to initialize primary LLM provider "${this.primaryProvider}": ${err.message || err}. Fallback to "${this.backupProvider}" will be used immediately.`);
-    }
-
-    // Attempt to initialize backup
-    if (this.primaryProvider.toLowerCase() !== this.backupProvider.toLowerCase()) {
-      try {
-        this.backup = this.createClient(this.backupProvider);
-      } catch (err: any) {
-        logger.warn(`Failed to initialize backup LLM provider "${this.backupProvider}": ${err.message || err}.`);
-      }
-    }
+    this.cooldownMs = options.cooldownMs ?? Number(process.env.LLM_FALLBACK_COOLDOWN_MS ?? 60_000);
+    this.now = options.now ?? Date.now;
   }
 
-  private createClient(provider: string): LLMClient {
-    switch (provider.toLowerCase()) {
-      case "gemini":
-        return new GeminiClient();
-      case "ollama":
-        return new OllamaClient();
-      case "openai":
-        return new OpenAIClient();
-      default:
-        throw new Error(`Unknown LLM provider: ${provider}`);
-    }
+  /** Builds clients from provider names; a provider that fails to initialise is treated as missing. */
+  static create(primaryProvider: string, backupProvider = "ollama", options?: FallbackOptions): FallbackClient {
+    const tryCreate = (name: string, role: string): LLMClient | null => {
+      try {
+        return createClient(name);
+      } catch (err: any) {
+        logger.warn(`Could not initialise ${role} LLM provider "${name}": ${err.message ?? err}`);
+        return null;
+      }
+    };
+    const primary = tryCreate(primaryProvider, "primary");
+    const backup = primaryProvider.toLowerCase() === backupProvider.toLowerCase()
+      ? null
+      : tryCreate(backupProvider, "backup");
+    return new FallbackClient({ name: primaryProvider, client: primary }, { name: backupProvider, client: backup }, options);
+  }
+
+  private primaryUsable(): boolean {
+    if (!this.primary.client || this.primaryDisabled) return false;
+    // With no backup, a cooldown would only mean failing without trying.
+    return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
 
   async chat(messages: ChatMessage[]): Promise<string> {
-    if (this.primary) {
+    let primaryError: unknown;
+
+    if (this.primaryUsable()) {
       try {
-        return await this.primary.chat(messages);
-      } catch (error: any) {
-        const errorMsg = error.message || String(error);
-        logger.warn(`Primary LLM client (${this.primaryProvider}) failed: ${errorMsg}. Falling back to backup (${this.backupProvider})…`);
-        
-        // Disable primary so future steps in this agent run directly route to Ollama/Llama
-        this.primary = null;
+        return await this.primary.client!.chat(messages);
+      } catch (err) {
+        primaryError = err;
+        const kind = classifyLlmError(err);
+        if (kind === "auth") {
+          this.primaryDisabled = true;
+          logger.warn(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
+        } else if (kind === "rate_limit" || kind === "network") {
+          this.primaryAvailableAt = this.now() + this.cooldownMs;
+          logger.warn(`Primary LLM (${this.primary.name}) ${kind === "rate_limit" ? "is rate limited" : "is unreachable"}; using ${this.backup.name} for ${Math.round(this.cooldownMs / 1000)}s.`);
+        } else {
+          logger.warn(`Primary LLM (${this.primary.name}) failed: ${(err as Error).message ?? err}. Trying ${this.backup.name} for this request.`);
+        }
       }
     }
 
-    if (this.backup) {
-      return await this.backup.chat(messages);
+    if (this.backup.client) {
+      try {
+        return await this.backup.client.chat(messages);
+      } catch (backupError) {
+        if (primaryError) {
+          throw new Error(
+            `Both LLM providers failed. ${this.primary.name}: ${(primaryError as Error).message ?? primaryError}; ` +
+            `${this.backup.name}: ${(backupError as Error).message ?? backupError}`,
+          );
+        }
+        throw backupError;
+      }
     }
 
-    throw new Error("No functional LLM client available (both primary and backup failed or were uninitialized).");
+    if (primaryError) throw primaryError;
+    throw new Error("No LLM provider available: the primary is unavailable and no backup is configured.");
   }
 }
