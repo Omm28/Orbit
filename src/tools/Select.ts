@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: Select  (Phase 2)
+//  Tool: Select
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

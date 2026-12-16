@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: SwitchTab  (Phase 10: Multi-Tab Support)
+//  Tool: SwitchTab
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

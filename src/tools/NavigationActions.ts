@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: Navigation Actions  (Phase 2)
+//  Tool: Navigation Actions
 //  Exports: goBack, goForward, refresh
 // ──────────────────────────────────────────────────
 

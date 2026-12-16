@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Shared types  (Phase 2 + Phase 3)
+//  Orbit – Shared types
 // ──────────────────────────────────────────────────
 
 import { z } from "zod";
@@ -73,7 +73,6 @@ export interface SessionState {
 
 export interface LLMResponse {
   subtasks:  Subtask[];
-  action?:   AgentAction;
   actions?:  AgentAction[];
 }
 
@@ -127,7 +126,7 @@ export const SelectActionSchema = z.object({
 export const UploadFileActionSchema = z.object({
   action:   z.literal("uploadFile"),
   orbitId:  z.number().int().nonnegative(),
-  filePath: z.string().min(1),  // absolute local path to the file
+  filePath: z.string().min(1),  // relative to the policy's uploadDir; anything outside it is refused
 });
 
 export const DownloadFileActionSchema = z.object({

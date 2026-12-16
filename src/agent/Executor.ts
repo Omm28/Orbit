@@ -1,5 +1,7 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Executor  (Phase 2 + Phase 3)
+//  Orbit – Executor
+//  Runs one action: pre-action check, the action, screenshot and snapshot,
+//  post-action check, and the network guard's verdict.
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

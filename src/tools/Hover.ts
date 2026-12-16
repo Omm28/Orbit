@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: Hover  (Phase 2)
+//  Tool: Hover
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

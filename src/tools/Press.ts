@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: Press  (Phase 3: orbitId)
+//  Tool: Press
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

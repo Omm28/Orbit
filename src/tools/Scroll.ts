@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Tool: Scroll  (Phase 2)
+//  Tool: Scroll
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";

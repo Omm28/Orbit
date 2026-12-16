@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Agent  (Phase 10: Metrics + Multi-Tab + Recording)
+//  Orbit – Agent
 //  Orchestrates the plan → execute → observe loop.
 // ──────────────────────────────────────────────────
 
@@ -157,6 +157,7 @@ export class Agent {
     let finalState: unknown = undefined;
     let videoPage: Page | null = null;
     let selfHealingCount = 0;
+    let pageManagerRef: PageManager | undefined;
 
     try {
       await this.browser.launch(this.options.headless, videoDir);
@@ -171,6 +172,7 @@ export class Agent {
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
       const pageManager = new PageManager(context, path.join(this.options.screenshotDir, id));
+      pageManagerRef = pageManager;
 
       const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
       const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
@@ -182,7 +184,7 @@ export class Agent {
         logger.info(`── Step ${step} / ${this.options.maxSteps} ─────────────────────`);
         session.stepCount = step;
 
-        // ── Phase 7: Human-in-the-Loop consecutive failure check ──
+        // ── Stuck: ask the user to fix the page by hand ──
         if (consecutiveFailures > this.options.maxRetries + 1) {
           logger.warn(`[HITL] ${consecutiveFailures} consecutive failures. Agent is stuck.`);
           await waitForUserEnter(
@@ -196,7 +198,7 @@ export class Agent {
           continue;
         }
 
-        // ── Phase 8: Checkpoint restore / Auto-recovery ──
+        // ── Recovery: roll back to the last checkpoint, or refresh ──
         if (consecutiveFailures === this.options.maxRetries) {
           const checkpoint = checkpointManager.getLastCheckpoint();
           if (checkpoint) {
@@ -239,7 +241,6 @@ export class Agent {
         recorder?.startStep(step, snapshot);
 
         // Keep local references for finalization
-        selfHealingCount = pageManager.selfHealingCount;
         videoPage = await pageManager.getPage().catch(() => null);
 
         // ── Decide ──────────────────────────────────────
@@ -425,6 +426,8 @@ export class Agent {
       if (isSafetyViolation(err)) violation = err;
       logger.error(`Unhandled agent error: ${lastError}`);
     } finally {
+      // Read at the end: dismissals in the last step count too.
+      selfHealingCount = pageManagerRef?.selfHealingCount ?? 0;
       // Let the caller (e.g. the eval suite) look at the final page before it goes away.
       if (runOptions.inspectFinalState) {
         try {

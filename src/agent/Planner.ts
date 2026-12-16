@@ -1,5 +1,6 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Planner  (Phase 4 + 5 + 6)
+//  Orbit – Planner
+//  Builds the prompt, asks the model, and validates its reply.
 // ──────────────────────────────────────────────────
 
 import { LLMClient } from "../llm/LLMClient";

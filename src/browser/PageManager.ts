@@ -1,5 +1,7 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Page manager  (Phase 3: orbit-id injection)
+//  Orbit – Page manager
+//  Pages and tabs, screenshots, and snapshots: the numbered element list
+//  and page text the model sees.
 // ──────────────────────────────────────────────────
 
 import path from "path";
@@ -133,7 +135,7 @@ export class PageManager {
     return { mimeType: "image/jpeg", data: buffer.toString("base64") };
   }
 
-  // ── Page snapshot (Phase 3: injects orbit-id, rich element map) ──
+  // ── Page snapshot: tags elements with data-orbit-id and lists them ──
 
   async snapshot(activeSubtask?: string): Promise<PageSnapshot> {
     await this.waitForStability();

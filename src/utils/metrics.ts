@@ -46,7 +46,6 @@ export class MetricsTracker {
   private _promptTokens:        number = 0;
   private _completionTokens:    number = 0;
   private _actionCount:         number = 0;
-  private _selfHealingTriggers: number = 0;
   private _estimatedCalls:      number = 0;
 
   constructor() {
@@ -72,11 +71,6 @@ export class MetricsTracker {
   /** Call when an action is dispatched to the executor. */
   recordAction(): void {
     this._actionCount++;
-  }
-
-  /** Call when the self-healing overlay dismissal succeeds. */
-  recordSelfHealing(): void {
-    this._selfHealingTriggers++;
   }
 
   /** Build the final metrics summary. */
