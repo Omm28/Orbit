@@ -25,10 +25,13 @@ jobs:
         cache: 'npm'
 
     - name: Install Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Compile Code
       run: npm run build
+
+    - name: Type-check Tests
+      run: npm run typecheck
 
     - name: Run Unit Tests
       run: npm test
@@ -70,7 +73,7 @@ jobs:
         cache: 'npm'
 
     - name: Install Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Install Playwright Chromium
       run: npx playwright install chromium --with-deps
