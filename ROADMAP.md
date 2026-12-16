@@ -31,6 +31,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Bound the action history in the prompt (last N steps + count of earlier ones)
 - [x] `Agent.run` returns the final answer from `finish`, so callers (and evals) can check it
 - [x] Small fixes: `about:blank` is rejected by the allowlist (fixed with the Phase 1 network guard), O(n²) element dedupe in `PageManager`
+- [x] Time out model requests (found in the Phase 2 eval run: one Gemini call took 2 min 39 s)
 
 ## Phase 3 — Evaluation (`feat/evals-v2`)
 

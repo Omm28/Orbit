@@ -12,10 +12,30 @@ export function classifyLlmError(err: unknown): LlmErrorKind {
   const text = String((err as any)?.message ?? err) + " " + String((err as any)?.status ?? "");
   if (/\b429\b|RESOURCE_EXHAUSTED|rate.?limit|quota/i.test(text)) return "rate_limit";
   if (/\b(401|403)\b|PERMISSION_DENIED|UNAUTHENTICATED|api key|invalid.?key/i.test(text)) return "auth";
-  if (/ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|network|\b(500|502|503|504)\b|UNAVAILABLE|overloaded/i.test(text)) {
+  if (/ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|network|timed out|\b(500|502|503|504)\b|UNAVAILABLE|overloaded/i.test(text)) {
     return "network";
   }
   return "other";
+}
+
+export class LlmTimeoutError extends Error {
+  constructor(provider: string, ms: number) {
+    super(`${provider} request timed out after ${Math.round(ms / 1000)}s`);
+    this.name = "LlmTimeoutError";
+  }
+}
+
+/**
+ * Rejects if the request takes longer than ms. The SDK request itself keeps
+ * running in the background; this only stops the agent from waiting on it.
+ */
+export function withTimeout<T>(request: Promise<T>, ms: number, provider: string): Promise<T> {
+  if (!(ms > 0)) return request;
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new LlmTimeoutError(provider, ms)), ms);
+  });
+  return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 }
 
 export function createClient(provider: string): LLMClient {
@@ -30,6 +50,8 @@ export function createClient(provider: string): LLMClient {
 export interface FallbackOptions {
   /** How long to skip the primary after a rate limit or network error. */
   cooldownMs?: number;
+  /** Give up on a single request after this long (0 disables). */
+  timeoutMs?: number;
   /** Clock, injectable for tests. */
   now?: () => number;
 }
@@ -45,6 +67,7 @@ export class FallbackClient implements LLMClient {
   private primaryAvailableAt = 0;
   private primaryDisabled = false;
   private readonly cooldownMs: number;
+  private readonly timeoutMs: number;
   private readonly now: () => number;
 
   constructor(
@@ -53,6 +76,7 @@ export class FallbackClient implements LLMClient {
     options: FallbackOptions = {},
   ) {
     this.cooldownMs = options.cooldownMs ?? Number(process.env.LLM_FALLBACK_COOLDOWN_MS ?? 60_000);
+    this.timeoutMs  = options.timeoutMs  ?? Number(process.env.LLM_TIMEOUT_MS ?? 120_000);
     this.now = options.now ?? Date.now;
   }
 
@@ -84,7 +108,7 @@ export class FallbackClient implements LLMClient {
 
     if (this.primaryUsable()) {
       try {
-        return await this.primary.client!.chat(messages);
+        return await withTimeout(this.primary.client!.chat(messages), this.timeoutMs, this.primary.name);
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
@@ -102,7 +126,7 @@ export class FallbackClient implements LLMClient {
 
     if (this.backup.client) {
       try {
-        return await this.backup.client.chat(messages);
+        return await withTimeout(this.backup.client.chat(messages), this.timeoutMs, this.backup.name);
       } catch (backupError) {
         if (primaryError) {
           throw new Error(

@@ -89,6 +89,28 @@ describe("FallbackClient", () => {
     await expect(ask(client)).rejects.toThrow(/Both LLM providers failed.*503.*ECONNREFUSED/);
   });
 
+  it("treats a request that takes too long as a network failure and uses the backup", async () => {
+    let time = 0;
+    const hanging = { chat: () => new Promise<never>(() => {}) };
+    const backup = fakeModel("backup");
+    const client = new FallbackClient(
+      { name: "gemini", client: hanging },
+      { name: "ollama", client: backup },
+      { timeoutMs: 20, cooldownMs: 1000, now: () => time },
+    );
+
+    expect(await ask(client)).toBe("backup");
+    // The timeout started a cooldown, so the next request goes straight to the backup.
+    expect(await ask(client)).toBe("backup");
+    expect(backup.calls).toBe(2);
+  });
+
+  it("names the provider and limit in a timeout error", async () => {
+    const hanging = { chat: () => new Promise<never>(() => {}) };
+    const client = new FallbackClient({ name: "gemini", client: hanging }, { name: "ollama", client: null }, { timeoutMs: 20 });
+    await expect(ask(client)).rejects.toThrow(/gemini request timed out/);
+  });
+
   it("keeps trying the primary during a cooldown when there is no backup", async () => {
     let time = 0;
     const primary = fakeModel("primary");
