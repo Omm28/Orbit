@@ -31,6 +31,10 @@ export interface AgentOptions {
   videoDir?:      string;
   /** Use this model client instead of building one from LLM_PROVIDER (tests, custom providers). */
   llm?:           LLMClient;
+  /** How many times in a row a model request may fail (timeout, outage) before the run ends. */
+  providerRetries?:      number;
+  /** Wait before the first retry after a failed model request; doubles each time. */
+  providerRetryDelayMs?: number;
 }
 
 export interface RunOptions {
@@ -68,6 +72,8 @@ export class Agent {
       maxRetries:    options.maxRetries    ?? parseInt(process.env.MAX_RETRIES ?? "3",  10),
       recordVideo:   options.recordVideo   ?? (process.env.RECORD_VIDEO === "true"),
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
+      providerRetries:      options.providerRetries      ?? Number(process.env.LLM_PROVIDER_RETRIES ?? 2),
+      providerRetryDelayMs: options.providerRetryDelayMs ?? Number(process.env.LLM_PROVIDER_RETRY_DELAY_MS ?? 5000),
     };
     this.llm     = options.llm;
     this.browser = new Browser();
@@ -94,6 +100,7 @@ export class Agent {
     const previouslyCompletedSubtasks: string[] = [];
 
     let consecutiveFailures = 0;
+    let providerFailures = 0;
     let success  = false;
     let lastError: string | undefined = undefined;
     let violation: SafetyViolation | undefined = undefined;
@@ -172,14 +179,29 @@ export class Agent {
         try {
           actions = (await planner.decide(task, snapshot, session, lastResult)).actions ?? [];
         } catch (err) {
-          if (!(err instanceof ModelOutputError)) throw err;
-          // Even the repair attempts failed. Count it as a failed step so the
-          // usual recovery (checkpoint rollback, then human help) kicks in.
-          logger.warn(`[Planner] No usable reply after repair attempts: ${err.message}`);
-          lastError = `Model output unusable: ${err.message}`;
-          consecutiveFailures++;
+          if (err instanceof ModelOutputError) {
+            // Even the repair attempts failed. Count it as a failed step so the
+            // usual recovery (checkpoint rollback, then human help) kicks in.
+            logger.warn(`[Planner] No usable reply after repair attempts: ${err.message}`);
+            lastError = `Model output unusable: ${err.message}`;
+            consecutiveFailures++;
+            continue;
+          }
+          // The model could not be reached at all (timeout, outage, every
+          // provider down). The page is fine, so browser recovery would not
+          // help: wait and ask again, and give up only if it keeps failing.
+          const message = (err as Error)?.message ?? String(err);
+          providerFailures++;
+          lastError = `Model request failed: ${message}`;
+          if (providerFailures > this.options.providerRetries) {
+            throw new Error(`Model unavailable after ${providerFailures} attempts: ${message}`);
+          }
+          const delay = this.options.providerRetryDelayMs * 2 ** (providerFailures - 1);
+          logger.warn(`[LLM] Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${providerFailures}/${this.options.providerRetries})…`);
+          await new Promise((resolve) => setTimeout(resolve, delay));
           continue;
         }
+        providerFailures = 0;
         lastResult = undefined;
 
         // ── Execute Actions Loop (Action Bundling) ──────

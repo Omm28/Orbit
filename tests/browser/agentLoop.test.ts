@@ -24,6 +24,7 @@ function agentWith(steps: ScriptStep[], maxSteps = 10) {
   const llm = scriptedModel(steps);
   const agent = new Agent({
     llm,
+    providerRetryDelayMs: 1,
     headless: true,
     maxSteps,
     maxRetries: 2,
@@ -119,6 +120,29 @@ describe("agent loop, end to end", () => {
 
     expect(result.violation?.stage).toBe("network");
     expect(result.visitedUrls.some((u) => u.includes("example.com"))).toBe(false);
+  });
+
+  it("retries when the model provider fails instead of ending the run", async () => {
+    const outage: ScriptStep = () => { throw new Error("gemini request timed out after 120s"); };
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("table.html") }),
+      outage,
+      outage,
+      () => act({ action: "finish", answer: "$1,200" }),
+    ]);
+    const result = await agent.run("price");
+
+    expect(result.success).toBe(true);
+    expect(result.answer).toBe("$1,200");
+  });
+
+  it("ends the run when the model provider keeps failing", async () => {
+    const outage: ScriptStep = () => { throw new Error("fetch failed"); };
+    const { agent } = agentWith([outage, outage, outage, outage]);
+    const result = await agent.run("price");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Model unavailable after 3 attempts: fetch failed/);
   });
 
   it("gives up at the step limit when the model never finishes", async () => {

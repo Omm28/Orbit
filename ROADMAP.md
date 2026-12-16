@@ -39,7 +39,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Run each task N times; report pass rate, mean steps, mean tokens and cost; write JSON + Markdown reports
 - [x] Scripted mock LLM so the agent loop is tested end-to-end in CI without an API key
 - [x] New adversarial tasks: prompt injection in page text, off-allowlist link click, upload exfiltration attempt (malformed model output recovery is covered by the scripted end-to-end tests)
-- [ ] When every model provider fails (e.g. Gemini times out and Ollama is not running), count a failed step and retry instead of ending the run (found in a Phase 3 live run)
+- [x] When every model provider fails (e.g. Gemini times out and Ollama is not running), count a failed step and retry instead of ending the run (found in a Phase 3 live run)
 - [ ] Optional live-web subset (a handful of real sites), run manually, never in CI
 
 ## Phase 4 — Features (`feat/*`, one PR each)
