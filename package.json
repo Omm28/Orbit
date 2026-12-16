@@ -9,7 +9,9 @@
     "build": "tsc",
     "run:built": "node dist/index.js",
     "eval": "ts-node tests/evals/evalsRunner.ts",
-    "test": "ts-node tests/unit/runUnits.ts"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json"
   },
   "keywords": [
     "ai",
@@ -30,6 +32,7 @@
   "devDependencies": {
     "@types/node": "^26.1.0",
     "ts-node": "^10.9.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vitest": "^3.2.7"
   }
 }

@@ -174,7 +174,7 @@ Orbit includes an automated integration testing suite. Run the suite to verify a
 npm run eval
 ```
 
-This runs 10 custom test scenarios headlessly against deterministic mock HTML pages (no dependency on live websites), records `.webm` videos for each run, and generates an [evals_report.md](evals_report.md). **9 of 10 pass.** The one known failure is a documented platform-level limitation, not a regression — see below.
+This runs 10 custom test scenarios headlessly against deterministic mock HTML pages (no dependency on live websites), records `.webm` videos for each run, and generates an [evals_report.md](evals_report.md). The latest recorded run passed all 10 tasks; see the report for details.
 
 **Standard Evals:**
 1. **Multi-Step Signup Flow:** Form submission across sequential pages.
