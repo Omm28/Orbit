@@ -8,7 +8,7 @@ export class OllamaClient implements LLMClient {
 
   constructor() {
     this.baseUrl = process.env.OLLAMA_BASE_URL ?? "http://localhost:11434";
-    this.model = process.env.OLLAMA_MODEL ?? "llama3.1";
+    this.model = process.env.OLLAMA_MODEL ?? "llama3.1:8b";
     logger.info(`LLM: Ollama / ${this.model} at ${this.baseUrl}`);
   }
 

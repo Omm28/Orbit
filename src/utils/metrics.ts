@@ -4,9 +4,10 @@
 //  action counts, and self-healing events per run.
 // ──────────────────────────────────────────────────
 
-// Gemini Flash Lite approximate pricing (per 1M tokens)
-const COST_PER_1M_INPUT_TOKENS  = 0.075;
-const COST_PER_1M_OUTPUT_TOKENS = 0.30;
+// USD per 1M tokens. The defaults are rough Flash-Lite-class rates; set
+// ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M to match your model.
+const COST_PER_1M_INPUT_TOKENS  = Number(process.env.ORBIT_COST_INPUT_PER_1M  ?? 0.075);
+const COST_PER_1M_OUTPUT_TOKENS = Number(process.env.ORBIT_COST_OUTPUT_PER_1M ?? 0.30);
 
 /**
  * Estimates the number of tokens in a text string.

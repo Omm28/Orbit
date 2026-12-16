@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   console.log("  ██║   ██║██╔══██╗██╔══██╗██║   ██║   ");
   console.log("  ╚██████╔╝██║  ██║██████╔╝██║   ██║   ");
   console.log("   ╚═════╝ ╚═╝  ╚═╝╚═════╝ ╚═╝   ╚═╝   ");
-  console.log("  AI Browser Agent  ·  powered by OpenAI\n");
+  console.log(`  AI Browser Agent  ·  LLM provider: ${process.env.LLM_PROVIDER ?? "gemini"}\n`);
 
   const task = await promptTask();
   if (!task) {

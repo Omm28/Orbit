@@ -9,7 +9,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 ## Phase 0 — Tooling and consistency (`chore/roadmap-and-tooling`)
 
 - [x] Migrate unit tests from the hand-rolled runner to Vitest (so every later fix lands with tests)
-- [ ] Fix inconsistencies: startup banner says "powered by OpenAI", default Gemini model differs between code, `.env.example` and README, metrics pricing comment
+- [x] Fix inconsistencies: startup banner says "powered by OpenAI", default Gemini model differs between code, `.env.example` and README, metrics pricing comment
 
 ## Phase 1 — Safety (`fix/safety`)
 

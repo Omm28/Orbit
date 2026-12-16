@@ -10,7 +10,7 @@ export class GeminiClient implements LLMClient {
   constructor() {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error("GEMINI_API_KEY is not set in environment variables.");
-    this.model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+    this.model = process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
     this.client = new GoogleGenAI({ apiKey });
     logger.info(`LLM: Gemini / ${this.model}`);
   }
