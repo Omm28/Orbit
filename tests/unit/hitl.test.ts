@@ -1,7 +1,9 @@
+import { spawnSync } from "child_process";
+import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
-import { askYesNo } from "../../src/utils/hitl";
+import { askYesNo, isNonInteractive } from "../../src/utils/hitl";
 
-const answering = (answer: string) => async () => answer;
+const answering = (answer: string) => ({ readAnswer: async () => answer });
 
 describe("askYesNo", () => {
   afterEach(() => { delete process.env.NON_INTERACTIVE; });
@@ -17,7 +19,24 @@ describe("askYesNo", () => {
   it("always answers no in non-interactive mode, without asking", async () => {
     process.env.NON_INTERACTIVE = "true";
     let asked = false;
-    expect(await askYesNo("Allow?", async () => { asked = true; return "y"; })).toBe(false);
+    expect(await askYesNo("Allow?", { readAnswer: async () => { asked = true; return "y"; } })).toBe(false);
     expect(asked).toBe(false);
+  });
+
+  it("lets an explicit setting override the environment either way", () => {
+    process.env.NON_INTERACTIVE = "true";
+    expect(isNonInteractive(false)).toBe(false);
+    delete process.env.NON_INTERACTIVE;
+    expect(isNonInteractive(true)).toBe(true);
+    expect(isNonInteractive()).toBe(false);
+  });
+
+  it("answers no instead of hanging when stdin is closed, and asks on stderr", () => {
+    const script = `require("ts-node/register/transpile-only");
+      require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))})
+        .askYesNo("Allow?").then((a) => process.stdout.write("ANSWER=" + a));`;
+    const r = spawnSync(process.execPath, ["-e", script], { input: "", encoding: "utf8", timeout: 20_000 });
+    expect(r.stdout).toBe("ANSWER=false");
+    expect(r.stderr).toContain("Allow? [y/N]");
   });
 });

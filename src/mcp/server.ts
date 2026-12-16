@@ -47,7 +47,8 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): McpServer {
     },
     async ({ task, maxSteps, outputSchema }) => {
       const run = queue.then(async () => {
-        const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15 });
+        // Nobody can answer an approval prompt here: blocked actions are refused.
+        const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, nonInteractive: true });
         return agent.run(task, { outputSchema });
       });
       queue = run.catch(() => undefined);

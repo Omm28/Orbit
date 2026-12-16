@@ -39,7 +39,6 @@ function banner(provider: string): void {
 
 async function run(opts: CliOptions): Promise<number> {
   if (opts.json) logToStderr();
-  if (opts.nonInteractive) process.env.NON_INTERACTIVE = "true";
 
   const provider = opts.provider ?? process.env.LLM_PROVIDER ?? "gemini";
   banner(provider);
@@ -58,6 +57,7 @@ async function run(opts: CliOptions): Promise<number> {
     trace:       opts.trace || undefined,
     traceDir:    opts.traceDir,
     recordVideo: opts.record || undefined,
+    nonInteractive: opts.nonInteractive || undefined,
   });
   const result = await agent.run(task, { outputSchema });
 

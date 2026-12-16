@@ -36,7 +36,7 @@ describe("MCP server", () => {
 
     expect(r.isError).toBe(false);
     expect(textOf(r)).toMatchObject({ success: true, answer: "Microsoft", data: { a: 1 }, steps: 2 });
-    expect(seen).toEqual({ options: { headless: true, maxSteps: 5 }, task: "who develops it", runOptions: { outputSchema: { type: "object" } } });
+    expect(seen).toEqual({ options: { headless: true, maxSteps: 5, nonInteractive: true }, task: "who develops it", runOptions: { outputSchema: { type: "object" } } });
   });
 
   it("reports a guardrail block as an error with the stage and reason", async () => {
