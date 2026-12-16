@@ -128,6 +128,17 @@ export class FallbackClient implements LLMClient {
       try {
         return await withTimeout(this.backup.client.chat(messages), this.timeoutMs, this.backup.name);
       } catch (backupError) {
+        // The primary was skipped for a cooldown, but the backup is down
+        // too: the primary is the only chance left, so try it now.
+        if (!primaryError && this.primary.client && !this.primaryDisabled) {
+          try {
+            const reply = await withTimeout(this.primary.client.chat(messages), this.timeoutMs, this.primary.name);
+            this.primaryAvailableAt = 0;
+            return reply;
+          } catch (err) {
+            primaryError = err;
+          }
+        }
         if (primaryError) {
           throw new Error(
             `Both LLM providers failed. ${this.primary.name}: ${(primaryError as Error).message ?? primaryError}; ` +

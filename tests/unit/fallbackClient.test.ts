@@ -120,4 +120,27 @@ describe("FallbackClient", () => {
     await expect(ask(client)).rejects.toThrow("429");
     expect(await ask(client)).toBe("primary");
   });
+
+  it("tries the primary during its cooldown when the backup fails too", async () => {
+    const { client, primary, backup } = setup(60_000);
+    primary.failNext(new Error("503 UNAVAILABLE"));
+    backup.failNext(new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/Both LLM providers failed/);
+
+    // Cooling down: the backup is asked first, fails, and the primary answers.
+    backup.failNext(new Error("fetch failed"));
+    expect(await ask(client)).toBe("primary");
+    // It worked, so the cooldown is over and the next request goes straight to it.
+    expect(await ask(client)).toBe("primary");
+    expect(backup.calls).toBe(2);
+  });
+
+  it("does not retry a primary disabled for bad credentials", async () => {
+    const { client, primary, backup } = setup();
+    primary.failNext(new Error("401 Unauthorized"));
+    expect(await ask(client)).toBe("backup");
+    backup.failNext(new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/fetch failed/);
+    expect(primary.calls).toBe(1);
+  });
 });
