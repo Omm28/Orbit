@@ -54,28 +54,32 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Phase 5 — Docs and release (`docs/v2`)
 
-- [ ] Rewrite the README to describe what Orbit does and doesn't do, with measured numbers only
-- [ ] Record two demo videos (a normal task, and a blocked risky action) and embed them
-- [ ] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
-- [ ] `CHANGELOG.md` and a `v2.0.0` release
+- [x] Rewrite the README to describe what Orbit does and doesn't do, with measured numbers only
+- [x] An animated demo for the README (`docs/media/orbit-promo.gif`, rendered from `docs/media/promo`)
+- [x] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
+- [x] `CHANGELOG.md` and version 2.0.0 (tag and GitHub release when merged)
+
+## Audit (`fix/audit-findings`)
+
+- [x] A cold review of the whole v2 codebase; all 16 findings fixed, one commit each (see `DEVELOPMENT.md` §16)
 
 ---
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** Phases 0 and 1 are merged into `main`. Phase 2 is on `fix/robustness` (pushed, PR not opened). Phase 3 is in progress on `feat/evals-v2` (stacked on `fix/robustness`, pushed): items 1-4 done. Left in Phase 3: the optional live-web subset, then a full live run (`npm run eval -- --runs 3`), commit its `evals_report.md` + `evals_report.json`, and open the PR. First live run of the new tasks: injection-upload and offsite-link passed; injection-click failed only because Gemini timed out and the run ended (see the new provider-failure item).
+**Where things stand:** v2 is done and committed locally; nothing after `feat/evals-v2` has been pushed. Branches are stacked, each on the one before: `fix/robustness` → `feat/evals-v2` → `feat/phase4-features` → `fix/audit-findings` → `docs/v2`. Merge them into `main` in that order with merge commits (or merge `docs/v2` alone, which contains all of them). After merging: tag `v2.0.0` and create a GitHub release from the `2.0.0` section of `CHANGELOG.md`.
 
 **Conventions**
-- One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
-- One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history.
+- One roadmap item = one commit, with tests. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
+- One branch per phase. Merge with **"Create a merge commit"**, not squash, so the per-item commits stay in history.
 - No AI attribution in commits or PRs: no `Co-Authored-By` trailers, no "Generated with" footers.
 - Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`; `npm run test:browser` when browser-facing code changes (needs Playwright Chromium).
-- Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit.
+- Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit. Run them without a local `orbit.policy.json` (set `ORBIT_POLICY` to a missing file) so the reports measure the shipped defaults.
 
-**Notes on what changed**
+**Notes**
 - Safety policy: `src/agent/Policy.ts` (defaults) + `orbit.policy.json` (local, git-ignored). See `orbit.policy.example.json`.
-- `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` (`src/browser/NavigationGuard.ts`) blocks main-frame navigations through Playwright routing.
+- `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` blocks main-frame navigations through Playwright routing; `allowingOnly(url)` is how an approved navigation gets through.
 - Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
-- Overlay dismissal only fires on Playwright's "intercepts pointer events" error, which arrives after the 6 s click timeout, so each self-heal costs ~6 s. Possible speed-up later.
-- Prompt-injection hardening is a mitigation only. Phase 3 should add an eval that measures it.
-- Phase 2: model replies go through `parseModelResponse` (repair loop, `MAX_REPAIR_ATTEMPTS`); `FallbackClient.create` with cooldown; LLM clients return `{ text, usage }`; prompt history capped by `MAX_HISTORY_IN_PROMPT`; `finish` has an `answer` field returned by `Agent.run`.
+- Overlay dismissal only fires on Playwright's "intercepts pointer events" error, after the 6 s click timeout, so each self-heal costs ~6 s.
+- Prompt-injection resistance is a mitigation; the `injection-*` evals measure the model, not the guardrails.
+- To change the README animation: edit `docs/media/promo/promo.html` (open it in a browser to watch), then `node docs/media/promo/render-frames.js <dir>` and `python docs/media/promo/make-gif.py <dir> docs/media/orbit-promo.gif`.
