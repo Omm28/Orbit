@@ -5,6 +5,7 @@
 import { PageManager } from "../browser/PageManager";
 import { AgentAction, PageSnapshot, StepResult } from "../types";
 import { Guardrails        } from "./Guardrails";
+import { SafetyViolation   } from "./SafetyViolation";
 import { navigate           } from "../tools/Navigate";
 import { click              } from "../tools/Click";
 import { type               } from "../tools/Type";
@@ -32,9 +33,9 @@ export class Executor {
     // Check Safety Guardrails before execution
     const safety = Guardrails.check(action, currentSnapshot);
     if (!safety.allowed) {
-      const msg = safety.reason ?? "Blocked by safety guardrail.";
-      logger.warn(`Guardrails: ${msg}`);
-      return { action, error: `Safety violation: ${msg}` };
+      const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
+      logger.warn(`Guardrails: ${violation.reason}`);
+      return { action, error: violation.message, violation };
     }
 
     try {
@@ -126,9 +127,10 @@ export class Executor {
       if (result.snapshot) {
         const postSafety = Guardrails.checkPostAction(action, result.snapshot);
         if (!postSafety.allowed) {
-          const msg = postSafety.reason ?? "Post-action safety check failed.";
-          logger.warn(`[Post-Action Guardrail] ${msg}`);
-          result.error = `Safety violation (post-action): ${msg}`;
+          const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
+          logger.warn(`[Post-Action Guardrail] ${violation.reason}`);
+          result.violation = violation;
+          result.error = violation.message;
         }
       }
 

@@ -211,4 +211,6 @@ export interface StepResult {
   screenshotPath?: string;
   snapshot?:       PageSnapshot;
   error?:          string;
+  /** Set when a guardrail blocked or flagged the action. */
+  violation?:      import("../agent/SafetyViolation").SafetyViolation;
 }

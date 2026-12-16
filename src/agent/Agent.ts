@@ -15,6 +15,7 @@ import { logger       } from "../utils/logger";
 import { waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
 import { MetricsTracker, MetricsSummary } from "../utils/metrics";
+import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -46,6 +47,8 @@ export class Agent {
     stepCount:    number;
     visitedUrls:  string[];
     error?:       string;
+    /** Present when the run ended because a guardrail blocked an action. */
+    violation?:   SafetyViolation;
     metrics?:     MetricsSummary;
   }> {
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -70,6 +73,7 @@ export class Agent {
     let consecutiveFailures = 0;
     let success  = false;
     let lastError: string | undefined = undefined;
+    let violation: SafetyViolation | undefined = undefined;
     let videoPage: import("playwright").Page | null = null;
     let selfHealingCount = 0;
 
@@ -168,11 +172,11 @@ export class Agent {
             lastError = result.error;
 
             // ── Safety Guardrail HITL Bypass check ──
-            if (result.error.includes("Safety violation")) {
+            if (result.violation) {
               logger.warn(`[HITL] Safety Guardrail triggered: ${result.error}`);
               if (process.env.NON_INTERACTIVE === "true") {
                 logger.error("[HITL] Non-interactive mode: Safety violation cannot be bypassed. Aborting.");
-                throw new Error(result.error);
+                throw result.violation;
               }
               await waitForUserEnter(
                 "Safety Warning: Press Enter to authorize the bypass and continue, or Ctrl+C to abort..."
@@ -219,6 +223,7 @@ export class Agent {
       }
     } catch (err: any) {
       lastError = err.message || String(err);
+      if (isSafetyViolation(err)) violation = err;
       logger.error(`Unhandled agent error: ${lastError}`);
     } finally {
       // Always close the browser context first so Playwright flushes and unlocks the video file!
@@ -237,6 +242,7 @@ export class Agent {
       stepCount: session.stepCount,
       visitedUrls: session.visitedUrls,
       error: lastError,
+      violation,
       metrics: metricsSummary,
     };
   }
