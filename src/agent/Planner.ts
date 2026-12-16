@@ -135,7 +135,7 @@ export function buildUserMessage(
       // break out of its attribute and pose as a new element or prompt line.
       const attr = (name: string, value: string) => `${name}=${JSON.stringify(untrusted(value))}`;
       const parts: string[] = [`[${el.orbitId}] <${el.tag}>`];
-      if (el.text)        parts.push(attr("text", el.text));
+      if (el.text)        parts.push(attr("text", el.text.substring(0, 120)));
       if (el.value)       parts.push(attr("value", el.value));
       if (el.placeholder) parts.push(attr("placeholder", el.placeholder));
       if (el.ariaLabel)   parts.push(attr("aria-label", el.ariaLabel));

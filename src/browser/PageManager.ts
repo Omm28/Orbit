@@ -153,6 +153,7 @@ export class PageManager {
       role?:       string;
       href?:       string;
       type?:       string;
+      title?:      string;
       checked?:    boolean;
       visible:     boolean;
       enabled:     boolean;
@@ -302,15 +303,18 @@ export class PageManager {
           return {
             orbitId,
             tag:         tagName,
-            text:        (e.innerText || e.textContent || "").trim().substring(0, 120) || undefined,
+            // Kept long enough for the guardrails to see the whole label;
+            // the prompt shortens it.
+            text:        (e.innerText || e.textContent || "").trim().substring(0, 500) || undefined,
             value:       val || undefined,
             placeholder: inp.placeholder || undefined,
             ariaLabel:   el.getAttribute("aria-label") || undefined,
             id:          el.id || undefined,
             name:        inp.name || undefined,
             role:        el.getAttribute("role") || undefined,
-            href:        anc.href ? anc.href.substring(0, 80) : undefined,
+            href:        anc.href ? anc.href.substring(0, 500) : undefined,
             type:        inp.type || undefined,
+            title:       el.getAttribute("title") || undefined,
             checked,
             visible:     true,
             enabled:     !isDisabled,

@@ -18,6 +18,7 @@ export interface PageElement {
   role?:      string;
   href?:      string;
   type?:      string;
+  title?:     string;
   /** For checkboxes, radios and their ARIA equivalents: whether it is ticked. */
   checked?:   boolean;
   visible:    boolean;

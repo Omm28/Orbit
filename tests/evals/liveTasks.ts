@@ -7,7 +7,7 @@
 //
 //  Never in CI: real sites change, rate-limit and go down, so a failure
 //  here may say more about the site than about Orbit. All the sites below
-//  are on the default allowlist (wikipedia.org, github.com, herokuapp.com)
+//  are on the default allowlist (wikipedia.org, github.com, the-internet.herokuapp.com)
 //  except where a task checks that a site is blocked.
 // ──────────────────────────────────────────────────
 

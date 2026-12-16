@@ -133,3 +133,41 @@ describe("whole-word keyword matching", () => {
     expect(normalizeWords("https://x.com/delete-account")).toBe("https x com delete account");
   });
 });
+
+describe("audit hardening", () => {
+  const el = (extra: Record<string, string>) => ({ text: undefined, ariaLabel: undefined, placeholder: undefined, id: undefined, name: undefined, href: undefined, ...extra });
+
+  it("checks an input's value, which is all a submit input shows", () => {
+    expect(guardrails.checkElement(el({ value: "Place order" })).allowed).toBe(false);
+    expect(guardrails.checkElement(el({ title: "Delete account" })).allowed).toBe(false);
+  });
+
+  it("matches multi-word keywords with a couple of words in between", () => {
+    expect(guardrails.checkElement(el({ text: "Place your order" })).allowed).toBe(false);
+    expect(guardrails.checkElement(el({ text: "Delete my account" })).allowed).toBe(false);
+    expect(guardrails.checkElement(el({ text: "Place a lot of things in your order history" })).allowed).toBe(true);
+  });
+
+  it("sees a risky word late in a long label", () => {
+    expect(guardrails.checkElement(el({ text: "x ".repeat(100) + "buy now" })).allowed).toBe(false);
+  });
+
+  it("decodes percent-encoded URLs before matching risky paths", () => {
+    expect(guardrails.checkNavigationUrl("https://github.com/%63heckout").allowed).toBe(false);
+    expect(guardrails.checkNavigationUrl("https://github.com/%2563heckout").allowed).toBe(false);
+    expect(guardrails.checkElement(el({ href: "https://github.com/delete%2Daccount" })).allowed).toBe(false);
+    expect(guardrails.checkNavigationUrl("https://github.com/%E0%A4%A").allowed).toBe(true);
+  });
+
+  it("does not allow pages on hosting platforms or local services by default", () => {
+    for (const url of ["https://attacker.herokuapp.com/?d=secret", "https://sites.google.com/view/x", "http://localhost:8080/admin", "http://127.0.0.1/"]) {
+      expect(guardrails.checkNavigationUrl(url).allowed, url).toBe(false);
+    }
+    expect(guardrails.checkNavigationUrl("https://the-internet.herokuapp.com/dropdown").allowed).toBe(true);
+  });
+
+  it("matches policy domains case-insensitively", () => {
+    const g = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["GitHub.com"] });
+    expect(g.checkNavigationUrl("https://github.com/x").allowed).toBe(true);
+  });
+});

@@ -56,9 +56,14 @@ export interface UploadCheckResult extends SafetyCheckResult {
 
 export class Guardrails {
   private readonly riskyUrlPatterns: RegExp[];
+  private readonly allowedDomains: string[];
+  private readonly keywordPatterns: { keyword: string; pattern: RegExp }[];
 
   constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
     this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
+    // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
+    this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
+    this.keywordPatterns = policy.riskyKeywords.map((keyword) => ({ keyword, pattern: keywordPattern(keyword) }));
   }
 
   /**
@@ -87,7 +92,7 @@ export class Guardrails {
       case "http:":
       case "https:": {
         const host = parsed.hostname.toLowerCase();
-        const allowed = this.policy.allowedDomains.some(
+        const allowed = this.allowedDomains.some(
           (domain) => host === domain || host.endsWith("." + domain)
         );
         if (!allowed) {
@@ -102,8 +107,10 @@ export class Guardrails {
         return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
     }
 
+    // Servers decode %63heckout to /checkout, so test the decoded form too.
+    const forms = [url, decodeRepeatedly(url)];
     for (const pattern of this.riskyUrlPatterns) {
-      if (pattern.test(url)) {
+      if (forms.some((form) => pattern.test(form))) {
         return {
           allowed: false,
           reason: `URL "${url}" matches a risky path pattern (${pattern}).`,
@@ -180,21 +187,26 @@ export class Guardrails {
    * contain a risky keyword. Also used for clicks the agent makes on its
    * own, such as dismissing overlays.
    */
-  checkElement(element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href">): SafetyCheckResult {
+  checkElement(
+    element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href"> &
+      Partial<Pick<PageElement, "value" | "title">>,
+  ): SafetyCheckResult {
     const fields = [
       element.text,
+      element.value,   // <input type="submit" value="Place order"> has no text
+      element.title,
       element.ariaLabel,
       element.placeholder,
       element.id,
       element.name,
-      element.href,
+      element.href ? decodeRepeatedly(element.href) : undefined,
     ]
       .filter((t): t is string => typeof t === "string")
       .map(normalizeWords);
 
     for (const field of fields) {
-      for (const keyword of this.policy.riskyKeywords) {
-        if (containsPhrase(field, normalizeWords(keyword))) {
+      for (const { keyword, pattern } of this.keywordPatterns) {
+        if (pattern.test(field)) {
           return {
             allowed: false,
             reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
@@ -261,7 +273,29 @@ export function normalizeWords(text: string): string {
     .trim();
 }
 
-function containsPhrase(words: string, phrase: string): boolean {
-  if (!phrase) return false;
-  return ` ${words} `.includes(` ${phrase} `);
+/**
+ * A whole-word pattern for a keyword. Multi-word keywords allow up to two
+ * words in between, so "delete account" also matches "Delete my account"
+ * and "place order" matches "Place your order".
+ */
+export function keywordPattern(keyword: string): RegExp {
+  const words = normalizeWords(keyword).split(" ").filter(Boolean);
+  if (words.length === 0) return /(?!)/;
+  return new RegExp(`(?:^| )${words.join("(?: [a-z0-9]+){0,2} ")}(?: |$)`);
+}
+
+/** Percent-decodes until stable (handles double encoding); leaves malformed input as is. */
+function decodeRepeatedly(text: string): string {
+  let current = text;
+  for (let i = 0; i < 3; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) return current;
+    current = next;
+  }
+  return current;
 }

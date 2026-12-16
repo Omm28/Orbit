@@ -28,14 +28,15 @@ export const SafetyPolicySchema = z.object({
 export type SafetyPolicy = z.infer<typeof SafetyPolicySchema>;
 
 export const DEFAULT_POLICY: SafetyPolicy = {
+  // Exact sites, not hosting platforms: "herokuapp.com" or "google.com"
+  // (sites.google.com) would let anyone publish a page the agent may visit.
+  // localhost is not here either; add it in orbit.policy.json to test a
+  // local app, knowing it also exposes other local services.
   allowedDomains: [
     "wikipedia.org",
-    "google.com",
+    "www.google.com",
     "github.com",
-    "heroku.com",
-    "herokuapp.com",
-    "localhost",
-    "127.0.0.1",
+    "the-internet.herokuapp.com",
   ],
   allowFileUrls: true,
   // Matched as whole words (see normalizeWords in Guardrails.ts), so list
