@@ -66,6 +66,26 @@ describe("agent loop, end to end", () => {
     expect((await agent.run("price")).answer).toBe("$1,200");
   });
 
+  it("returns structured data and sends a finish with the wrong shape back to the model", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: { product: { type: "string" }, price: { type: "number" } },
+      required: ["product", "price"],
+    };
+    const { agent, llm } = agentWith([
+      () => act({ action: "navigate", url: mock("table.html") }),
+      () => act({ action: "finish", data: { product: "Laptop", price: "$1,200" } }),
+      () => act({ action: "finish", data: { product: "Laptop", price: 1200 } }),
+    ]);
+    const result = await agent.run("price as data", { outputSchema });
+
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({ product: "Laptop", price: 1200 });
+    expect(result.error).toBeUndefined();
+    expect(llm.prompts[0]).toContain("OUTPUT SCHEMA");
+    expect(llm.prompts[2]).toMatch(/price: .*expected number/);
+  });
+
   it("recovers from an unusable model reply by asking again", async () => {
     const { agent, llm } = agentWith([
       () => "Sure! Here is what I would do next: click the button.",

@@ -61,6 +61,8 @@ export interface SessionState {
   visitedUrls:      string[];
   screenshotPaths:  string[];
   stepCount:        number;
+  /** JSON Schema the finish "data" must match, when the caller wants structured output. */
+  outputSchema?:    object;
 }
 
 // ── Combined LLM response (action + updated plan) ──
@@ -158,6 +160,8 @@ export const FinishActionSchema = z.object({
   action: z.literal("finish"),
   /** The result the user asked for (a value, a summary), if the task has one. */
   answer: z.string().optional(),
+  /** Structured result, when the run was given an output schema. */
+  data:   z.unknown().optional(),
   reason: z.string().optional(),
 });
 

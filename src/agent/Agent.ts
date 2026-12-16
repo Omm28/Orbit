@@ -22,6 +22,7 @@ import { Guardrails } from "./Guardrails";
 import { loadPolicy } from "./Policy";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { TraceRecorder } from "../trace/Trace";
+import { compileOutputSchema } from "./OutputSchema";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -47,6 +48,12 @@ export interface RunOptions {
    * run succeeded or not. Whatever it returns comes back as finalState.
    */
   inspectFinalState?: (ctx: { page: Page | null; context: BrowserContext }) => Promise<unknown>;
+  /**
+   * JSON Schema for a structured result. The model must finish with "data"
+   * matching it, and the run returns that data. A Zod schema can be passed
+   * as z.toJSONSchema(schema).
+   */
+  outputSchema?: object;
 }
 
 export interface AgentRunResult {
@@ -58,6 +65,8 @@ export interface AgentRunResult {
   violation?:   SafetyViolation;
   /** The "answer" from the finish action, when the task asked for information. */
   answer?:      string;
+  /** The finish "data", validated against RunOptions.outputSchema. */
+  data?:        unknown;
   /** What RunOptions.inspectFinalState returned. */
   finalState?:  unknown;
   /** The HTML trace, when tracing was on. */
@@ -93,6 +102,8 @@ export class Agent {
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
 
     // ── Metrics & State initialization ───────────
+    // Check the schema before launching anything, so a bad one fails fast.
+    const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
     const metrics = new MetricsTracker();
     const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
     const videoDir = this.options.recordVideo ? this.options.videoDir : undefined;
@@ -102,6 +113,7 @@ export class Agent {
       visitedUrls:     [],
       screenshotPaths: [],
       stepCount:       0,
+      outputSchema:    runOptions.outputSchema,
     };
 
     let snapshot: PageSnapshot = { url: "about:blank", title: "", elements: [] };
@@ -114,6 +126,7 @@ export class Agent {
     let lastError: string | undefined = undefined;
     let violation: SafetyViolation | undefined = undefined;
     let answer: string | undefined = undefined;
+    let data: unknown = undefined;
     let finalState: unknown = undefined;
     let videoPage: Page | null = null;
     let selfHealingCount = 0;
@@ -229,8 +242,21 @@ export class Agent {
           logger.action(`LLM chose action: ${JSON.stringify(action)}`);
 
           if (action.action === "finish") {
+            const check = checkOutput?.(action.data);
+            if (check && !check.ok) {
+              // Not done yet: tell the model what is wrong with its data.
+              logger.warn(`[Output] Finish rejected: ${check.problem}`);
+              recorder?.action({ action, outcome: "failed", error: check.problem });
+              lastError  = `Finish rejected: ${check.problem}`;
+              lastResult = { status: "failed", error: `Finish rejected: ${check.problem}` };
+              consecutiveFailures++;
+              executionFailed = true;
+              break;
+            }
             recorder?.action({ action, outcome: "finish" });
             answer = action.answer;
+            data   = action.data;
+            lastError = undefined; // earlier, recovered failures are not the run's error
             logger.success(`Task complete ✔${answer !== undefined ? `  Answer: ${answer}` : ""}`);
             success = true;
             break;
@@ -351,7 +377,7 @@ export class Agent {
     let tracePath: string | undefined;
     if (recorder) {
       recorder.end({
-        success, answer, error: lastError,
+        success, answer, data, error: lastError,
         violation: violation ? { stage: violation.stage, message: violation.message } : undefined,
         metrics: { ...metricsSummary },
       });
@@ -370,6 +396,7 @@ export class Agent {
       error: lastError,
       violation,
       answer,
+      data,
       finalState,
       tracePath,
       metrics: metricsSummary,

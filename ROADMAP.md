@@ -47,7 +47,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 ## Phase 4 — Features (`feat/*`, one PR each)
 
 - [x] Run trace viewer: a self-contained HTML report per run (step timeline, screenshots, actions, model reasoning, guardrail decisions)
-- [ ] Structured extraction: an `extract` action that returns JSON matching a user-supplied schema
+- [x] Structured extraction: the caller passes a JSON Schema; `finish` returns `data` validated against it (built as a field on `finish` rather than a separate `extract` action, so the model has one way to end a task)
 - [ ] Library API and CLI flags (`orbit run "task" --headless --max-steps 15 --policy ./policy.json`)
 - [ ] Vision fallback: send a screenshot when the element list is empty or the model is stuck
 - [ ] MCP server mode, so other agents can use Orbit as a browser tool
