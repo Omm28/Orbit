@@ -59,16 +59,18 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** Phase 0 is done on `chore/roadmap-and-tooling`. Phase 1 is in progress on `fix/safety`, which branches from it (stacked). Both are pushed. Next item: word-boundary keyword matching.
+**Where things stand:** Phases 0 and 1 are done, on `chore/roadmap-and-tooling` and `fix/safety` (stacked on Phase 0). Both are pushed; their PRs are not opened yet. The live eval suite passed 10/10 after Phase 1. Next: Phase 2 on a new branch `fix/robustness`, starting from `fix/safety`. First item: re-prompt on malformed JSON.
 
 **Conventions**
 - One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
 - One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history. Merge Phase 0 before Phase 1.
-- Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`.
+- Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`; `npm run test:browser` when browser-facing code changes (needs Playwright Chromium).
 - Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit.
 
 **Notes on what changed**
 - Safety policy: `src/agent/Policy.ts` (defaults) + `orbit.policy.json` (local, git-ignored). See `orbit.policy.example.json`.
 - `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` (`src/browser/NavigationGuard.ts`) blocks main-frame navigations through Playwright routing.
 - Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
+- Overlay dismissal only fires on Playwright's "intercepts pointer events" error, which arrives after the 6 s click timeout, so each self-heal costs ~6 s. Possible speed-up later.
+- Prompt-injection hardening is a mitigation only. Phase 3 should add an eval that measures it.
 - Phase 2's "`about:blank` is rejected" item was fixed by the network-guard commit; tick it when doing Phase 2.
