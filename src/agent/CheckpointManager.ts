@@ -52,18 +52,28 @@ export class CheckpointManager {
     return this.checkpoints[this.checkpoints.length - 1];
   }
 
+  /** Forgets a checkpoint, e.g. one that could not be restored, so it is not tried again. */
+  discard(checkpoint: Checkpoint): void {
+    this.checkpoints = this.checkpoints.filter((cp) => cp !== checkpoint);
+  }
+
   /**
-   * Restores the browser context and page to the specified checkpoint
+   * Restores the browser context and page to the specified checkpoint.
+   * prepareContext runs on the new context before any page loads: the
+   * agent installs the navigation guard there, so the checkpoint URL and
+   * any redirect while loading it are checked like every other navigation.
    */
   async restoreCheckpoint(
     browser: Browser,
     pageManager: PageManager,
-    checkpoint: Checkpoint
+    checkpoint: Checkpoint,
+    prepareContext: (context: BrowserContext) => Promise<void> = async () => {},
   ): Promise<void> {
     logger.info(`[Checkpoint] Restoring browser state to milestone: "${checkpoint.subtaskTitle}"…`);
     
     // Reset Playwright context with the saved storage state
     const newContext = await browser.resetContext(checkpoint.storageState);
+    await prepareContext(newContext);
     
     // Bind PageManager to the new context and reset page reference
     pageManager.updateContext(newContext);

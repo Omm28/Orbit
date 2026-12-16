@@ -203,12 +203,21 @@ export class Agent {
               `[Checkpoint] ${consecutiveFailures} consecutive failures. Rollback to Milestone: "${checkpoint.subtaskTitle}"...`
             );
             recorder?.note(`${consecutiveFailures} failures in a row: rolled back to the checkpoint after "${checkpoint.subtaskTitle}".`);
-            await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint);
-            context = this.browser.getContext();
-            await navigationGuard.install(context);
-            snapshot = await pageManager.snapshot(planner.getActiveSubtask());
             consecutiveFailures = 0;
-            lastResult = { status: "success" };
+            try {
+              await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+              lastResult = { status: "success" };
+            } catch (err: any) {
+              // A failed restore (page gone, or now blocked) should not end the
+              // run: drop that checkpoint and let the model carry on from here.
+              const message = err?.message ?? String(err);
+              logger.warn(`[Checkpoint] Restore failed: ${message}`);
+              recorder?.note(`Checkpoint restore failed: ${message}`);
+              checkpointManager.discard(checkpoint);
+              lastResult = { status: "failed", error: `Checkpoint restore failed: ${message}` };
+            }
+            context = this.browser.getContext();
+            snapshot = await pageManager.snapshot(planner.getActiveSubtask());
             continue;
           } else {
             logger.warn(
