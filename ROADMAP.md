@@ -46,7 +46,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Phase 4 — Features (`feat/*`, one PR each)
 
-- [ ] Run trace viewer: a self-contained HTML report per run (step timeline, screenshots, actions, model reasoning, guardrail decisions)
+- [x] Run trace viewer: a self-contained HTML report per run (step timeline, screenshots, actions, model reasoning, guardrail decisions)
 - [ ] Structured extraction: an `extract` action that returns JSON matching a user-supplied schema
 - [ ] Library API and CLI flags (`orbit run "task" --headless --max-steps 15 --policy ./policy.json`)
 - [ ] Vision fallback: send a screenshot when the element list is empty or the model is stuck

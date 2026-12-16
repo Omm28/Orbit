@@ -7,3 +7,6 @@ downloads/
 *.log
 orbit.policy.json
 uploads/
+
+# Run traces (ORBIT_TRACE=true)
+traces/

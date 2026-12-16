@@ -111,6 +111,23 @@ describe("agent loop, end to end", () => {
     expect(status).not.toMatch(/deleted/i);
   });
 
+  it("writes an HTML trace that records the blocked action", async () => {
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-e2e-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: mock("obfuscated_risky.html") }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete-btn"') }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 5, trace: true, traceDir,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")) });
+    const result = await agent.run("click the icon");
+
+    expect(result.tracePath).toBeDefined();
+    const html = fs.readFileSync(result.tracePath!, "utf8");
+    expect(html).toContain("Blocked by a guardrail");
+    expect(html).toContain("Guardrail (network)");
+    expect(html).toContain("data:image/png;base64,");
+  });
+
   it("stops a navigation to a non-allowlisted site triggered by an innocent-looking click (network guard)", async () => {
     const { agent } = agentWith([
       () => act({ action: "navigate", url: mock("obfuscated_risky.html") }),

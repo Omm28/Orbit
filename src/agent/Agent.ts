@@ -21,6 +21,7 @@ import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
 import { Guardrails } from "./Guardrails";
 import { loadPolicy } from "./Policy";
 import { NavigationGuard } from "../browser/NavigationGuard";
+import { TraceRecorder } from "../trace/Trace";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -35,6 +36,9 @@ export interface AgentOptions {
   providerRetries?:      number;
   /** Wait before the first retry after a failed model request; doubles each time. */
   providerRetryDelayMs?: number;
+  /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
+  trace?:         boolean;
+  traceDir?:      string;
 }
 
 export interface RunOptions {
@@ -56,6 +60,8 @@ export interface AgentRunResult {
   answer?:      string;
   /** What RunOptions.inspectFinalState returned. */
   finalState?:  unknown;
+  /** The HTML trace, when tracing was on. */
+  tracePath?:   string;
   metrics?:     MetricsSummary;
 }
 
@@ -74,6 +80,8 @@ export class Agent {
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
       providerRetries:      options.providerRetries      ?? Number(process.env.LLM_PROVIDER_RETRIES ?? 2),
       providerRetryDelayMs: options.providerRetryDelayMs ?? Number(process.env.LLM_PROVIDER_RETRY_DELAY_MS ?? 5000),
+      trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
+      traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
     };
     this.llm     = options.llm;
     this.browser = new Browser();
@@ -86,6 +94,7 @@ export class Agent {
 
     // ── Metrics & State initialization ───────────
     const metrics = new MetricsTracker();
+    const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
     const videoDir = this.options.recordVideo ? this.options.videoDir : undefined;
 
     const session: SessionState = {
@@ -135,6 +144,7 @@ export class Agent {
             "Please check the browser, manually resolve any issues (e.g. solve CAPTCHA), and press Enter to resume..."
           );
           consecutiveFailures = 0;
+          recorder?.note("Stuck: paused for the user to fix the page by hand.");
           snapshot = await pageManager.snapshot(planner.getActiveSubtask());
           lastResult = { status: "success" };
           continue;
@@ -147,6 +157,7 @@ export class Agent {
             logger.warn(
               `[Checkpoint] ${consecutiveFailures} consecutive failures. Rollback to Milestone: "${checkpoint.subtaskTitle}"...`
             );
+            recorder?.note(`${consecutiveFailures} failures in a row: rolled back to the checkpoint after "${checkpoint.subtaskTitle}".`);
             await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint);
             context = this.browser.getContext();
             await navigationGuard.install(context);
@@ -158,6 +169,7 @@ export class Agent {
             logger.warn(
               `${consecutiveFailures} consecutive failures — auto-recovering (refresh page)…`
             );
+            recorder?.note(`${consecutiveFailures} failures in a row: refreshed the page.`);
             const recoveryResult = await executor.run({ action: "refresh" }, snapshot);
             if (recoveryResult.snapshot) snapshot = recoveryResult.snapshot;
             consecutiveFailures++;
@@ -169,6 +181,7 @@ export class Agent {
         // ── Prune & Sort Snapshot by Active Subtask ──
         const activeSubtask = planner.getActiveSubtask();
         snapshot = await pageManager.snapshot(activeSubtask);
+        recorder?.startStep(step, snapshot);
 
         // Keep local references for finalization
         selfHealingCount = pageManager.selfHealingCount;
@@ -184,6 +197,7 @@ export class Agent {
             // usual recovery (checkpoint rollback, then human help) kicks in.
             logger.warn(`[Planner] No usable reply after repair attempts: ${err.message}`);
             lastError = `Model output unusable: ${err.message}`;
+            recorder?.note(`The model's reply was unusable even after repair attempts: ${err.message}`);
             consecutiveFailures++;
             continue;
           }
@@ -193,6 +207,7 @@ export class Agent {
           const message = (err as Error)?.message ?? String(err);
           providerFailures++;
           lastError = `Model request failed: ${message}`;
+          recorder?.note(`Model request failed: ${message}`);
           if (providerFailures > this.options.providerRetries) {
             throw new Error(`Model unavailable after ${providerFailures} attempts: ${message}`);
           }
@@ -203,6 +218,7 @@ export class Agent {
         }
         providerFailures = 0;
         lastResult = undefined;
+        recorder?.plan(planner.subtasks);
 
         // ── Execute Actions Loop (Action Bundling) ──────
         let executionFailed = false;
@@ -213,6 +229,7 @@ export class Agent {
           logger.action(`LLM chose action: ${JSON.stringify(action)}`);
 
           if (action.action === "finish") {
+            recorder?.action({ action, outcome: "finish" });
             answer = action.answer;
             logger.success(`Task complete ✔${answer !== undefined ? `  Answer: ${answer}` : ""}`);
             success = true;
@@ -220,6 +237,7 @@ export class Agent {
           }
 
           let result = await executor.run(action, snapshot);
+          let approvedByUser = false;
 
           // ── Safety violation: ask the user, or abort ──
           if (result.violation) {
@@ -229,10 +247,13 @@ export class Agent {
               ? "The page this action led to looks risky. Continue the task anyway?"
               : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
 
+            const guardrail = { stage: violation.stage, message: violation.message };
             if (!(await askYesNo(question))) {
               logger.error("[HITL] Not approved. Aborting the run.");
+              recorder?.action({ action, outcome: "blocked", guardrail, screenshot: result.screenshotPath, url: result.snapshot?.url });
               throw violation;
             }
+            recorder?.note(`Guardrail (${violation.stage}) overridden by the user: ${violation.message}`);
 
             if (violation.stage === "post-action") {
               logger.warn("[HITL] Continuing after a post-action warning, as approved.");
@@ -240,6 +261,7 @@ export class Agent {
             } else {
               logger.warn("[HITL] Approved. Running this action once without guardrails.");
               result = await executor.run(action, snapshot, { approved: true });
+              approvedByUser = true;
             }
           }
 
@@ -252,6 +274,14 @@ export class Agent {
           if (result.screenshotPath) {
             session.screenshotPaths.push(result.screenshotPath);
           }
+
+          recorder?.action({
+            action,
+            outcome:    result.error ? "failed" : (approvedByUser ? "approved" : "ok"),
+            error:      result.error,
+            screenshot: result.screenshotPath,
+            url:        result.snapshot?.url,
+          });
 
           if (result.error) {
             logger.warn(`Action failed: ${result.error}`);
@@ -318,6 +348,21 @@ export class Agent {
 
     metrics.logCard(metricsSummary, logger);
 
+    let tracePath: string | undefined;
+    if (recorder) {
+      recorder.end({
+        success, answer, error: lastError,
+        violation: violation ? { stage: violation.stage, message: violation.message } : undefined,
+        metrics: { ...metricsSummary },
+      });
+      try {
+        tracePath = recorder.write(this.options.traceDir);
+        logger.success(`Run trace saved: ${tracePath}`);
+      } catch (err: any) {
+        logger.warn(`Could not write the run trace: ${err.message ?? err}`);
+      }
+    }
+
     return {
       success,
       stepCount: session.stepCount,
@@ -326,6 +371,7 @@ export class Agent {
       violation,
       answer,
       finalState,
+      tracePath,
       metrics: metricsSummary,
     };
   }
