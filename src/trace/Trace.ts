@@ -9,6 +9,7 @@ import fs from "fs";
 import path from "path";
 import { AgentAction, PageSnapshot, Subtask } from "../types";
 import { renderTraceHtml } from "./renderTrace";
+import { runId } from "../utils/runId";
 
 export type ActionOutcome = "ok" | "failed" | "blocked" | "approved" | "finish";
 
@@ -91,14 +92,12 @@ export class TraceRecorder {
   }
 
   /**
-   * Writes trace.json and trace.html into dir/<timestamp>_<task-slug>/ and
+   * Writes trace.json and trace.html into dir/<run id>/ and
    * returns the HTML path. Screenshots are embedded, so the HTML file can be
    * opened or shared on its own.
    */
-  write(dir: string): string {
-    const slug = this.trace.task.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").substring(0, 40) || "run";
-    const stamp = this.trace.startedAt.replace(/[:.]/g, "-");
-    const outDir = path.join(dir, `${stamp}_${slug}`);
+  write(dir: string, name = runId(this.trace.task, new Date(this.trace.startedAt))): string {
+    const outDir = path.join(dir, name);
     fs.mkdirSync(outDir, { recursive: true });
 
     fs.writeFileSync(path.join(outDir, "trace.json"), JSON.stringify(this.trace, null, 2) + "\n");

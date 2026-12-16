@@ -58,6 +58,23 @@ describe("agent loop, end to end", () => {
     expect(grade(result, task.expect)).toEqual({ passed: true, failures: [] });
   });
 
+  it("keeps each run's screenshots in its own folder, so runs cannot overwrite each other", async () => {
+    const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-"));
+    for (let i = 0; i < 2; i++) {
+      const llm = scriptedModel([
+        () => act({ action: "navigate", url: mock("table.html") }),
+        () => act({ action: "finish" }),
+      ]);
+      await new Agent({ llm, headless: true, maxSteps: 3, screenshotDir }).run("same task");
+    }
+    const runs = fs.readdirSync(screenshotDir);
+    expect(runs).toHaveLength(2);
+    for (const run of runs) {
+      expect(run).toMatch(/_same_task$/);
+      expect(fs.readdirSync(path.join(screenshotDir, run))).toContain("step-001.png");
+    }
+  });
+
   it("returns the finish answer", async () => {
     const { agent } = agentWith([
       () => act({ action: "navigate", url: mock("table.html") }),

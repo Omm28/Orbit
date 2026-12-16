@@ -23,6 +23,7 @@ import { loadPolicy, SafetyPolicy } from "./Policy";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { TraceRecorder } from "../trace/Trace";
 import { compileOutputSchema } from "./OutputSchema";
+import { runId } from "../utils/runId";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -119,6 +120,9 @@ export class Agent {
     // Check the schema before launching anything, so a bad one fails fast.
     const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
     const metrics = new MetricsTracker();
+    // Names this run's screenshot folder, trace and recording, so runs
+    // (including parallel ones in other processes) never overwrite each other.
+    const id = runId(task);
     const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
     const videoDir = this.options.recordVideo ? this.options.videoDir : undefined;
 
@@ -157,7 +161,7 @@ export class Agent {
       const guardrails      = new Guardrails(policy);
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
-      const pageManager = new PageManager(context, this.options.screenshotDir);
+      const pageManager = new PageManager(context, path.join(this.options.screenshotDir, id));
 
       const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
       const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
@@ -399,7 +403,7 @@ export class Agent {
 
     // ── Finalize recording renaming & build metrics summary after context close ──
     const metricsSummary = await this.finalizeRun(
-      videoPage, metrics, session.stepCount, selfHealingCount, task
+      videoPage, metrics, session.stepCount, selfHealingCount, id
     );
 
     metrics.logCard(metricsSummary, logger);
@@ -412,7 +416,7 @@ export class Agent {
         metrics: { ...metricsSummary },
       });
       try {
-        tracePath = recorder.write(this.options.traceDir);
+        tracePath = recorder.write(this.options.traceDir, id);
         logger.success(`Run trace saved: ${tracePath}`);
       } catch (err: any) {
         logger.warn(`Could not write the run trace: ${err.message ?? err}`);
@@ -442,7 +446,7 @@ export class Agent {
     metrics: MetricsTracker,
     stepCount: number,
     selfHealingCount: number,
-    task: string,
+    id: string,
   ): Promise<MetricsSummary> {
     let recordingPath: string | undefined;
 
@@ -452,14 +456,7 @@ export class Agent {
         if (video) {
           const rawPath = await video.path().catch(() => null);
           if (rawPath) {
-            // Build a clean file name from the task text
-            const slug = task
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "_")
-              .substring(0, 50)
-              .replace(/^_|_$/g, "");
-            const dir        = path.dirname(rawPath);
-            const targetPath = path.join(dir, `orbit_${slug}.webm`);
+            const targetPath = path.join(path.dirname(rawPath), `orbit_${id}.webm`);
             
             // Wait for Playwright to fully release the file handle
             let renamed = false;
