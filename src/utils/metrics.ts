@@ -4,6 +4,8 @@
 //  action counts, and self-healing events per run.
 // ──────────────────────────────────────────────────
 
+import { TokenUsage } from "../llm/LLMClient";
+
 // USD per 1M tokens. The defaults are rough Flash-Lite-class rates; set
 // ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M to match your model.
 const COST_PER_1M_INPUT_TOKENS  = Number(process.env.ORBIT_COST_INPUT_PER_1M  ?? 0.075);
@@ -27,6 +29,8 @@ export interface MetricsSummary {
   completionTokens:    number;
   totalTokens:         number;
   estimatedCostUsd:    string;
+  /** True when at least one call had no provider token count and was estimated. */
+  tokensEstimated:     boolean;
   selfHealingTriggers: number;
   recordingPath?:      string;
 }
@@ -38,16 +42,26 @@ export class MetricsTracker {
   private _completionTokens:    number = 0;
   private _actionCount:         number = 0;
   private _selfHealingTriggers: number = 0;
+  private _estimatedCalls:      number = 0;
 
   constructor() {
     this.startTime = Date.now();
   }
 
-  /** Call after each LLM response to track token estimates and call count. */
-  recordLlmCall(promptText: string, responseText: string): void {
+  /**
+   * Call after each LLM response. Uses the provider's token counts when
+   * given; otherwise falls back to a character-based estimate.
+   */
+  recordLlmCall(promptText: string, responseText: string, usage?: TokenUsage): void {
     this._llmCalls++;
-    this._promptTokens      += estimateTokens(promptText);
-    this._completionTokens  += estimateTokens(responseText);
+    if (usage) {
+      this._promptTokens     += usage.inputTokens;
+      this._completionTokens += usage.outputTokens;
+    } else {
+      this._estimatedCalls++;
+      this._promptTokens     += estimateTokens(promptText);
+      this._completionTokens += estimateTokens(responseText);
+    }
   }
 
   /** Call when an action is dispatched to the executor. */
@@ -79,6 +93,7 @@ export class MetricsTracker {
       completionTokens:    this._completionTokens,
       totalTokens,
       estimatedCostUsd:    `$${costUsd.toFixed(5)}`,
+      tokensEstimated:     this._estimatedCalls > 0,
       selfHealingTriggers,
       recordingPath,
     };
@@ -96,7 +111,8 @@ export class MetricsTracker {
     logger.info(`  Duration           : ${summary.durationSec}`);
     logger.info(`  Steps / Actions    : ${summary.stepCount} steps / ${summary.actionCount} actions`);
     logger.info(`  LLM Calls          : ${summary.llmCalls}`);
-    logger.info(`  Tokens (in / out)  : ${summary.promptTokens.toLocaleString()} / ${summary.completionTokens.toLocaleString()} (~${summary.totalTokens.toLocaleString()} total)`);
+    const approx = summary.tokensEstimated ? "~" : "";
+    logger.info(`  Tokens (in / out)  : ${approx}${summary.promptTokens.toLocaleString()} / ${approx}${summary.completionTokens.toLocaleString()} (${approx}${summary.totalTokens.toLocaleString()} total${summary.tokensEstimated ? ", partly estimated" : ""})`);
     logger.info(`  Est. Cost (USD)    : ${summary.estimatedCostUsd}`);
     logger.info(`  Self-Healing       : ${summary.selfHealingTriggers} overlay dismissal(s)`);
     if (summary.recordingPath) {

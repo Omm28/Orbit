@@ -5,7 +5,7 @@
 import OpenAI from "openai";
 import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
-import { LLMClient } from "./LLMClient";
+import { LLMClient, LLMReply } from "./LLMClient";
 
 export class OpenAIClient implements LLMClient {
   private client: OpenAI;
@@ -19,7 +19,7 @@ export class OpenAIClient implements LLMClient {
     logger.info(`LLM: OpenAI / ${this.model}`);
   }
 
-  async chat(messages: ChatMessage[]): Promise<string> {
+  async chat(messages: ChatMessage[]): Promise<LLMReply> {
     logger.dim(`Sending ${messages.length} message(s) to ${this.model} …`);
 
     const response = await this.client.chat.completions.create({
@@ -31,6 +31,11 @@ export class OpenAIClient implements LLMClient {
 
     const content = response.choices[0]?.message?.content ?? "";
     logger.dim(`LLM responded (${content.length} chars).`);
-    return content;
+    return {
+      text: content,
+      usage: response.usage
+        ? { inputTokens: response.usage.prompt_tokens, outputTokens: response.usage.completion_tokens }
+        : undefined,
+    };
   }
 }

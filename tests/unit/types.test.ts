@@ -13,6 +13,7 @@ describe("AgentActionSchema", () => {
       ["scroll", { action: "scroll", direction: "down", amount: 500 }],
       ["finish with reason", { action: "finish", reason: "Task complete" }],
       ["finish without reason", { action: "finish" }],
+      ["finish with an answer", { action: "finish", answer: "$1,299.00", reason: "Read from table" }],
       ["readPage", { action: "readPage" }],
     ])("%s", (_name, raw) => {
       expect(parses(raw)).toBe(true);
@@ -30,6 +31,7 @@ describe("AgentActionSchema", () => {
       ["invalid scroll direction", { action: "scroll", direction: "diagonal", amount: 300 }],
       ["unknown action", { action: "warpDrive", speed: 9.9 }],
       ["switchTab without tabId", { action: "switchTab" }],
+      ["finish with a non-string answer", { action: "finish", answer: 1299 }],
       ["negative tabId", { action: "switchTab", tabId: -1 }],
       ["missing action field", { orbitId: 10 }],
       ["empty object", {}],

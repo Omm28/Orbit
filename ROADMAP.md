@@ -25,12 +25,13 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Phase 2 — Robustness (`fix/robustness`)
 
-- [ ] Re-prompt the model once on malformed JSON or schema-invalid actions instead of aborting the run
-- [ ] `FallbackClient`: classify errors (rate limit / auth / network) and use a cooldown instead of permanently disabling the primary model after one failure
-- [ ] Use real token counts from provider responses (`usageMetadata`, `usage`) instead of the 4-chars-per-token estimate
-- [ ] Bound the action history in the prompt (last N steps + count of earlier ones)
-- [ ] `Agent.run` returns the final answer from `finish`, so callers (and evals) can check it
-- [ ] Small fixes: `about:blank` is rejected by the allowlist, O(n²) element dedupe in `PageManager`
+- [x] Re-prompt the model on malformed JSON or schema-invalid actions instead of aborting the run
+- [x] `FallbackClient`: classify errors (rate limit / auth / network) and use a cooldown instead of permanently disabling the primary model after one failure
+- [x] Use real token counts from provider responses (`usageMetadata`, `usage`) instead of the 4-chars-per-token estimate
+- [x] Bound the action history in the prompt (last N steps + count of earlier ones)
+- [x] `Agent.run` returns the final answer from `finish`, so callers (and evals) can check it
+- [x] Small fixes: `about:blank` is rejected by the allowlist (fixed with the Phase 1 network guard), O(n²) element dedupe in `PageManager`
+- [x] Time out model requests (found in the Phase 2 eval run: one Gemini call took 2 min 39 s)
 
 ## Phase 3 — Evaluation (`feat/evals-v2`)
 
@@ -59,11 +60,12 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** Phases 0 and 1 are done, on `chore/roadmap-and-tooling` and `fix/safety` (stacked on Phase 0). Both are pushed; their PRs are not opened yet. The live eval suite passed 10/10 after Phase 1. Next: Phase 2 on a new branch `fix/robustness`, starting from `fix/safety`. First item: re-prompt on malformed JSON.
+**Where things stand:** Phases 0–2 are done. Phases 0 and 1 are merged into `main` (PRs #1, #2). Phase 2 is on `fix/robustness`, pushed, PR not opened yet. Next: Phase 3 on a new branch `feat/evals-v2` from `fix/robustness`. First item: evals check the answer (use `result.answer`, added in Phase 2).
 
 **Conventions**
 - One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
-- One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history. Merge Phase 0 before Phase 1.
+- One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history.
+- No AI attribution in commits or PRs: no `Co-Authored-By` trailers, no "Generated with" footers.
 - Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`; `npm run test:browser` when browser-facing code changes (needs Playwright Chromium).
 - Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit.
 
@@ -73,4 +75,4 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
 - Overlay dismissal only fires on Playwright's "intercepts pointer events" error, which arrives after the 6 s click timeout, so each self-heal costs ~6 s. Possible speed-up later.
 - Prompt-injection hardening is a mitigation only. Phase 3 should add an eval that measures it.
-- Phase 2's "`about:blank` is rejected" item was fixed by the network-guard commit; tick it when doing Phase 2.
+- Phase 2: model replies go through `parseModelResponse` (repair loop, `MAX_REPAIR_ATTEMPTS`); `FallbackClient.create` with cooldown; LLM clients return `{ text, usage }`; prompt history capped by `MAX_HISTORY_IN_PROMPT`; `finish` has an `answer` field returned by `Agent.run`.

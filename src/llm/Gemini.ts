@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { ChatMessage } from "../types";
-import { LLMClient } from "./LLMClient";
+import { LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
 
 export class GeminiClient implements LLMClient {
@@ -15,7 +15,7 @@ export class GeminiClient implements LLMClient {
     logger.info(`LLM: Gemini / ${this.model}`);
   }
 
-  async chat(messages: ChatMessage[]): Promise<string> {
+  async chat(messages: ChatMessage[]): Promise<LLMReply> {
     let systemInstruction = "";
     const contents: any[] = [];
 
@@ -49,7 +49,17 @@ export class GeminiClient implements LLMClient {
 
         const content = response.text ?? "";
         logger.dim(`LLM responded (${content.length} chars).`);
-        return content;
+        const meta = response.usageMetadata;
+        return {
+          text: content,
+          usage: meta?.promptTokenCount !== undefined
+            ? {
+                inputTokens:  meta.promptTokenCount,
+                // Thinking tokens are billed as output.
+                outputTokens: (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0),
+              }
+            : undefined,
+        };
 
       } catch (error: any) {
         attempt++;

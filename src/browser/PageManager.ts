@@ -164,17 +164,19 @@ export class PageManager {
         "[role='menuitem'], [role='option'], [role='tab'], [role='checkbox'], " +
         "[role='radio'], [tabindex]:not([tabindex='-1'])";
 
-      function collectElements(root: Document | ShadowRoot, list: Element[]) {
+      // A Set keeps insertion order and makes the duplicate check O(1);
+      // list.includes() made collection O(n²) on element-heavy pages.
+      function collectElements(root: Document | ShadowRoot, found: Set<Element>) {
         if (!root) return;
         const matches = root.querySelectorAll(SELECTORS);
         matches.forEach((el) => {
-          if (!list.includes(el)) list.push(el);
+          found.add(el);
         });
 
         const all = root.querySelectorAll("*");
         all.forEach((el) => {
           if (el.shadowRoot) {
-            collectElements(el.shadowRoot, list);
+            collectElements(el.shadowRoot, found);
           }
         });
 
@@ -182,7 +184,7 @@ export class PageManager {
         iframes.forEach((iframe) => {
           try {
             if (iframe.contentDocument) {
-              collectElements(iframe.contentDocument, list);
+              collectElements(iframe.contentDocument, found);
             }
           } catch {
             // cross-origin iframe
@@ -190,8 +192,9 @@ export class PageManager {
         });
       }
 
-      const nodes: Element[] = [];
-      collectElements(document, nodes);
+      const found = new Set<Element>();
+      collectElements(document, found);
+      const nodes = Array.from(found);
 
       // Filter visible elements and calculate layout coordinates
       const visibleNodes = nodes.filter((el) => {

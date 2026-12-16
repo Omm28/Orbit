@@ -230,9 +230,10 @@ async function runEvals() {
   report += `| --- | --- |\n`;
   report += `| Total Duration | ${(totalDurationMs / 1000).toFixed(1)}s |\n`;
   report += `| LLM Calls | ${totalLlmCalls} |\n`;
-  report += `| Prompt Tokens (est.) | ${totalPromptTokens.toLocaleString()} |\n`;
-  report += `| Completion Tokens (est.) | ${totalCompTokens.toLocaleString()} |\n`;
-  report += `| Total Tokens (est.) | ${totalTokens.toLocaleString()} |\n`;
+  const est = results.some((r) => r.metrics?.tokensEstimated) ? " (partly estimated)" : "";
+  report += `| Prompt Tokens${est} | ${totalPromptTokens.toLocaleString()} |\n`;
+  report += `| Completion Tokens${est} | ${totalCompTokens.toLocaleString()} |\n`;
+  report += `| Total Tokens${est} | ${totalTokens.toLocaleString()} |\n`;
   report += `| Estimated Cost (USD) | $${totalCostUsd.toFixed(5)} |\n`;
   report += `| Self-Healing Triggers | ${totalSelfHealing} |\n`;
 
