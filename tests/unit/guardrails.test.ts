@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Guardrails } from "../../src/agent/Guardrails";
+import { Guardrails, normalizeWords } from "../../src/agent/Guardrails";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { PageSnapshot } from "../../src/types";
 
@@ -91,5 +91,45 @@ describe("Guardrails.checkPostAction", () => {
       after("https://shop.example.com/checkout", "order confirmed"),
     );
     expect(r.allowed).toBe(true);
+  });
+});
+
+describe("whole-word keyword matching", () => {
+  const el = (orbitId: number, fields: Record<string, string>) =>
+    ({ orbitId, tag: "button", visible: true, enabled: true, ...fields });
+
+  const page: PageSnapshot = {
+    url: "https://github.com",
+    title: "",
+    elements: [
+      el(0, { text: "Sort order" }),
+      el(1, { text: "Change border colour", id: "sortOrderSelect" }),
+      el(2, { text: "Display settings" }),
+      el(3, { text: "My orders" }),
+      el(4, { text: "", id: "deleteAccountBtn" }),
+      el(5, { text: "Place order" }),
+      el(6, { text: "", name: "credit_card_number" }),
+      el(7, { text: "Proceed to payment" }),
+    ],
+  };
+
+  it.each([0, 1, 2, 3])("does not block harmless element %i", (orbitId) => {
+    expect(guardrails.check({ action: "click", orbitId }, page).allowed).toBe(true);
+  });
+
+  it.each([
+    [4, "delete account"],
+    [5, "place order"],
+    [6, "credit card"],
+    [7, "payment"],
+  ])("blocks element %i (%s)", (orbitId, keyword) => {
+    const r = guardrails.check({ action: "click", orbitId }, page);
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toContain(`"${keyword}"`);
+  });
+
+  it("normalizes camelCase, kebab-case and URLs into words", () => {
+    expect(normalizeWords("deleteAccountBtn")).toBe("delete account btn");
+    expect(normalizeWords("https://x.com/delete-account")).toBe("https x com delete account");
   });
 });

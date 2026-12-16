@@ -133,11 +133,11 @@ export class Guardrails {
           element.href,
         ]
           .filter((t): t is string => typeof t === "string")
-          .map((t) => t.toLowerCase());
+          .map(normalizeWords);
 
         for (const item of textToCheck) {
           for (const keyword of this.policy.riskyKeywords) {
-            if (item.includes(keyword)) {
+            if (containsPhrase(item, normalizeWords(keyword))) {
               return {
                 allowed: false,
                 reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
@@ -191,4 +191,23 @@ export class Guardrails {
 
     return { allowed: true };
   }
+}
+
+/**
+ * Turns text, ids and URLs into space-separated lowercase words, so keyword
+ * matching works on whole words: "deleteAccountBtn", "delete-account" and
+ * "Delete Account" all become "delete account ...", while "border" or
+ * "sortOrder" never match "order" as a substring.
+ */
+export function normalizeWords(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function containsPhrase(words: string, phrase: string): boolean {
+  if (!phrase) return false;
+  return ` ${words} `.includes(` ${phrase} `);
 }

@@ -15,7 +15,7 @@ export const SafetyPolicySchema = z.object({
   allowedDomains: z.array(z.string().min(1)),
   /** Allow file:// pages (used by the local eval suite). */
   allowFileUrls: z.boolean(),
-  /** Words or phrases that block an interaction when found on the target element. */
+  /** Words or phrases that block an interaction when found, as whole words, on the target element. */
   riskyKeywords: z.array(z.string().min(1)),
   /** Regular expressions (case-insensitive) for URLs that indicate a payment or destructive flow. */
   riskyUrlPatterns: z.array(z.string().min(1)),
@@ -36,18 +36,29 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "127.0.0.1",
   ],
   allowFileUrls: true,
+  // Matched as whole words (see normalizeWords in Guardrails.ts), so list
+  // the forms you mean: "pay" does not match "payment".
   riskyKeywords: [
     "buy",
+    "buy now",
     "purchase",
     "pay",
+    "pay now",
+    "payment",
     "checkout",
+    "check out",
+    "place order",
+    "order now",
+    "confirm order",
+    "complete order",
     "delete account",
+    "close account",
     "deactivate",
     "terminate",
     "wipe",
     "credit card",
+    "card number",
     "subscribe",
-    "order",
   ],
   riskyUrlPatterns: [
     "/checkout",
