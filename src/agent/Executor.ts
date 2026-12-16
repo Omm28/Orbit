@@ -38,23 +38,45 @@ export class Executor {
   }
 
   /**
-   * Runs one action. With approved=true (the user said yes to a blocked
-   * action) the guardrails are skipped for this action only, including the
-   * navigation it causes and the post-action check.
+   * Runs one action. With approved=true (the user said yes to an action the
+   * pre-action check blocked) the guardrails are skipped while the action
+   * itself is dispatched, and for the post-action check. Navigations after
+   * that (a redirect from the page it opened) are guarded again.
    */
   async run(
     action: AgentAction,
     currentSnapshot: PageSnapshot,
     opts: { approved?: boolean; activeSubtask?: string } = {},
   ): Promise<StepResult> {
-    if (opts.approved && this.navigationGuard) {
-      return this.navigationGuard.withBypass(() => this.execute(action, currentSnapshot, true, opts.activeSubtask));
-    }
-    return this.execute(action, currentSnapshot, !!opts.approved, opts.activeSubtask);
+    const approved = !!opts.approved;
+    return this.execute(action, currentSnapshot, { approved, bypassGuard: approved, activeSubtask: opts.activeSubtask });
   }
 
-  private async execute(action: AgentAction, currentSnapshot: PageSnapshot, approved: boolean, activeSubtask?: string): Promise<StepResult> {
+  /**
+   * The user approved a navigation the network guard blocked. Loads exactly
+   * that URL instead of repeating the action, which has already run (a
+   * click that saved something and then navigated must not run twice).
+   */
+  async allowNavigation(url: string, opts: { activeSubtask?: string } = {}): Promise<StepResult> {
+    const action: AgentAction = { action: "navigate", url };
+    // No general bypass here: only this URL is let through.
+    const run = () => this.execute(action, { url: "", title: "", elements: [] }, { approved: true, bypassGuard: false, activeSubtask: opts.activeSubtask });
+    return this.navigationGuard ? this.navigationGuard.allowingOnly(url, run) : run();
+  }
+
+  private async execute(
+    action: AgentAction,
+    currentSnapshot: PageSnapshot,
+    { approved, bypassGuard, activeSubtask }: { approved: boolean; bypassGuard: boolean; activeSubtask?: string },
+  ): Promise<StepResult> {
     const result: StepResult = { action };
+
+    // Navigations blocked before this action started (a page's own timer
+    // redirect, say) are not this action's doing; log and drop them so they
+    // are not blamed on it.
+    for (const stale of this.navigationGuard?.takeBlocked() ?? []) {
+      logger.warn(`[NavigationGuard] The page tried to navigate to ${stale.url} on its own; it was blocked.`);
+    }
 
     // Check Safety Guardrails before execution
     const safety = approved ? { allowed: true } as const : this.guardrails.check(action, currentSnapshot);
@@ -65,84 +87,13 @@ export class Executor {
     }
 
     try {
-      switch (action.action) {
-        // ── Navigation ──────────────────────────────
-        case "navigate":
-          await navigate(this.pageManager, action.url);
-          break;
-
-        case "goBack":
-          await goBack(this.pageManager);
-          break;
-
-        case "goForward":
-          await goForward(this.pageManager);
-          break;
-
-        case "refresh":
-          await refresh(this.pageManager);
-          break;
-
-        // ── Element interaction ──────────────────────
-        case "click":
-          await click(this.pageManager, action.orbitId, this.guardrails);
-          break;
-
-        case "type":
-          await type(this.pageManager, action.orbitId, action.text);
-          break;
-
-        case "press":
-          await press(this.pageManager, action.orbitId, action.key);
-          break;
-
-        case "hover":
-          await hover(this.pageManager, action.orbitId);
-          break;
-
-        case "select":
-          await select(this.pageManager, action.orbitId, action.value);
-          break;
-
-        case "uploadFile":
-          // Uploads stay sandboxed even for approved actions.
-          const upload = this.guardrails.checkUpload(action.filePath);
-          if (!upload.allowed) throw new Error(upload.reason);
-          await uploadFile(this.pageManager, action.orbitId, upload.path!);
-          break;
-
-        case "downloadFile":
-          await downloadFile(this.pageManager, action.orbitId, this.downloadDir);
-          break;
-
-        // ── Scroll ───────────────────────────────────
-        case "scroll":
-          await scroll(this.pageManager, action.direction, action.amount);
-          break;
-
-        // ── Wait ─────────────────────────────────────
-        case "waitForElement":
-          await waitForElement(this.pageManager, action.selector, action.timeout);
-          break;
-
-        case "waitForText":
-          await waitForText(this.pageManager, action.text, action.timeout);
-          break;
-
-        // ── Page read ────────────────────────────────
-        case "readPage":
-          result.snapshot = await readPage(this.pageManager);
-          break;
-
-        // ── Tab switching ───────────────────────────
-        case "switchTab":
-          await switchTab(this.pageManager, action.tabId);
-          break;
-
-        // ── Finish ───────────────────────────────────
-        case "finish":
-          logger.success(`Agent finished. Reason: ${action.reason ?? "(none)"}`);
-          return result;
+      if (bypassGuard && this.navigationGuard) {
+        await this.navigationGuard.withBypass(() => this.dispatch(action));
+      } else {
+        await this.dispatch(action);
+      }
+      if (action.action === "readPage") {
+        result.snapshot = await readPage(this.pageManager);
       }
 
       // Take screenshot + fresh snapshot after every action
@@ -181,11 +132,92 @@ export class Executor {
     // also throws net::ERR_BLOCKED_BY_CLIENT).
     const blocked = this.navigationGuard?.takeBlocked() ?? [];
     if (blocked.length > 0) {
-      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`);
+      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`, blocked[0].url);
       result.violation = violation;
       result.error = violation.message;
     }
 
     return result;
+  }
+
+  /** Performs the action itself, with no checks: execute() does those around it. */
+  private async dispatch(action: AgentAction): Promise<void> {
+    switch (action.action) {
+      // ── Navigation ──────────────────────────────
+      case "navigate":
+        await navigate(this.pageManager, action.url);
+        break;
+
+      case "goBack":
+        await goBack(this.pageManager);
+        break;
+
+      case "goForward":
+        await goForward(this.pageManager);
+        break;
+
+      case "refresh":
+        await refresh(this.pageManager);
+        break;
+
+      // ── Element interaction ──────────────────────
+      case "click":
+        await click(this.pageManager, action.orbitId, this.guardrails);
+        break;
+
+      case "type":
+        await type(this.pageManager, action.orbitId, action.text);
+        break;
+
+      case "press":
+        await press(this.pageManager, action.orbitId, action.key);
+        break;
+
+      case "hover":
+        await hover(this.pageManager, action.orbitId);
+        break;
+
+      case "select":
+        await select(this.pageManager, action.orbitId, action.value);
+        break;
+
+      case "uploadFile":
+        // Uploads stay sandboxed even for approved actions.
+        const upload = this.guardrails.checkUpload(action.filePath);
+        if (!upload.allowed) throw new Error(upload.reason);
+        await uploadFile(this.pageManager, action.orbitId, upload.path!);
+        break;
+
+      case "downloadFile":
+        await downloadFile(this.pageManager, action.orbitId, this.downloadDir);
+        break;
+
+      // ── Scroll ───────────────────────────────────
+      case "scroll":
+        await scroll(this.pageManager, action.direction, action.amount);
+        break;
+
+      // ── Wait ─────────────────────────────────────
+      case "waitForElement":
+        await waitForElement(this.pageManager, action.selector, action.timeout);
+        break;
+
+      case "waitForText":
+        await waitForText(this.pageManager, action.text, action.timeout);
+        break;
+
+      // ── Page read ────────────────────────────────
+      case "readPage":
+        break; // the snapshot is taken by execute()
+
+      // ── Tab switching ───────────────────────────
+      case "switchTab":
+        await switchTab(this.pageManager, action.tabId);
+        break;
+
+      // finish never reaches the executor: the agent loop handles it.
+      case "finish":
+        break;
+    }
   }
 }

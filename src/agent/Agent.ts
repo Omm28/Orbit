@@ -47,6 +47,11 @@ export interface AgentOptions {
    * last two steps failed (vision fallback). Needs a vision-capable model.
    */
   vision?:        boolean;
+  /**
+   * Never ask the user anything: blocked actions are refused and a stuck
+   * run does not pause. Defaults to NON_INTERACTIVE=true in the environment.
+   */
+  nonInteractive?: boolean;
   /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
   trace?:         boolean;
   traceDir?:      string;
@@ -86,7 +91,8 @@ export interface AgentRunResult {
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive">>;
+  private nonInteractive?: boolean;
   private llm?:       LLMClient;
   private provider?:  string;
   private policy?:    SafetyPolicy | string;
@@ -108,6 +114,7 @@ export class Agent {
     this.llm      = options.llm;
     this.provider = options.provider;
     this.policy   = options.policy;
+    this.nonInteractive = options.nonInteractive;
     this.browser = new Browser();
   }
 
@@ -120,6 +127,7 @@ export class Agent {
     // Check the schema before launching anything, so a bad one fails fast.
     const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
     const metrics = new MetricsTracker();
+    const nonInteractive = this.nonInteractive;
     // Names this run's screenshot folder, trace and recording, so runs
     // (including parallel ones in other processes) never overwrite each other.
     const id = runId(task);
@@ -177,7 +185,8 @@ export class Agent {
         if (consecutiveFailures > this.options.maxRetries + 1) {
           logger.warn(`[HITL] ${consecutiveFailures} consecutive failures. Agent is stuck.`);
           await waitForUserEnter(
-            "Please check the browser, manually resolve any issues (e.g. solve CAPTCHA), and press Enter to resume..."
+            "Please check the browser, manually resolve any issues (e.g. solve CAPTCHA), and press Enter to resume...",
+            { nonInteractive },
           );
           consecutiveFailures = 0;
           recorder?.note("Stuck: paused for the user to fix the page by hand.");
@@ -311,28 +320,36 @@ export class Agent {
           let approvedByUser = false;
 
           // ── Safety violation: ask the user, or abort ──
-          if (result.violation) {
+          // An approved action can run into another guardrail (an approved
+          // click whose page then redirects), so ask again, up to a limit.
+          for (let round = 0; result.violation; round++) {
             const violation = result.violation;
             logger.warn(`[HITL] Safety guardrail triggered: ${violation.message}`);
-            const question = violation.stage === "post-action"
-              ? "The page this action led to looks risky. Continue the task anyway?"
+            const question =
+              violation.stage === "post-action" ? "The page this action led to looks risky. Continue the task anyway?"
+              : violation.stage === "network" && violation.url ? `Orbit blocked a navigation to ${violation.url} (after ${JSON.stringify(action)}). Allow this one page?`
               : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
 
             const guardrail = { stage: violation.stage, message: violation.reason };
-            if (!(await askYesNo(question))) {
+            if (round >= 3 || !(await askYesNo(question, { nonInteractive }))) {
               logger.error("[HITL] Not approved. Aborting the run.");
               recorder?.action({ action, outcome: "blocked", guardrail, screenshot: result.screenshotPath, url: result.snapshot?.url });
               throw violation;
             }
             recorder?.note(`Guardrail (${violation.stage}) overridden by the user: ${violation.reason}`);
+            approvedByUser = true;
 
             if (violation.stage === "post-action") {
               logger.warn("[HITL] Continuing after a post-action warning, as approved.");
               result = { ...result, error: undefined, violation: undefined };
+            } else if (violation.stage === "network" && violation.url) {
+              // The action already ran; only its navigation was stopped.
+              // Load that one page rather than repeating the action.
+              logger.warn(`[HITL] Approved. Loading ${violation.url} once.`);
+              result = await executor.allowNavigation(violation.url, { activeSubtask });
             } else {
               logger.warn("[HITL] Approved. Running this action once without guardrails.");
               result = await executor.run(action, snapshot, { approved: true, activeSubtask });
-              approvedByUser = true;
             }
           }
 
