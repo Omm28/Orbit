@@ -42,7 +42,10 @@ export interface PageSnapshot {
   url:          string;
   title:        string;
   elements:     PageElement[];
+  /** Text in the viewport, sent to the model. */
   textContent?: string;
+  /** All rendered text on the page (incl. shadow DOM and same-origin iframes), for the post-action check. */
+  pageText?:    string;
   tabs?:        TabInfo[];  // all open tabs in the context
 }
 

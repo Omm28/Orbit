@@ -16,6 +16,28 @@ afterAll(async () => { await browser.close(); });
 const newManager = () => new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")));
 
 describe("PageManager.snapshot", () => {
+  it("reads text in shadow roots, iframes and below the fold for the guardrails, and only the viewport for the model", async () => {
+    const pm = newManager();
+    const page = await pm.getPage();
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent(`
+      <p>Top of page</p>
+      <div id="host"></div>
+      <iframe id="f" srcdoc="<p>Inside the frame</p>"></iframe>
+      <div style="height: 3000px"></div>
+      <p>Far below: payment successful</p>
+      <p style="display:none">hidden text</p>
+      <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span>Order confirmed</span>";</script>`);
+    await page.frameLocator("#f").getByText("Inside the frame").waitFor();
+
+    const snap = await pm.snapshot();
+    expect(snap.textContent).toContain("Order confirmed");
+    expect(snap.textContent).toContain("Inside the frame");
+    expect(snap.textContent).not.toContain("Far below");
+    expect(snap.pageText).toContain("Far below: payment successful");
+    expect(snap.pageText).not.toContain("hidden text");
+  });
+
   it("removes ids from the previous snapshot inside shadow roots, so an id can only mean one element", async () => {
     const pm = newManager();
     const page = await pm.getPage();

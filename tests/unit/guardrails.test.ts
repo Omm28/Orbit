@@ -171,3 +171,18 @@ describe("audit hardening", () => {
     expect(g.checkNavigationUrl("https://github.com/x").allowed).toBe(true);
   });
 });
+
+describe("post-action check coverage", () => {
+  it("uses all page text when present, not only the viewport", () => {
+    const snap = { url: "https://github.com/x", title: "", elements: [], textContent: "Welcome", pageText: "Welcome ... Order confirmed" };
+    expect(guardrails.checkPostAction({ action: "click", orbitId: 0 }, snap).allowed).toBe(false);
+  });
+
+  it("checks navigation-like actions too, but not passive ones", () => {
+    const bad = { url: "https://github.com/checkout", title: "", elements: [] };
+    for (const action of [{ action: "goBack" }, { action: "hover", orbitId: 1 }, { action: "switchTab", tabId: 1 }] as const) {
+      expect(guardrails.checkPostAction(action as any, bad).allowed, action.action).toBe(false);
+    }
+    expect(guardrails.checkPostAction({ action: "scroll", direction: "down", amount: 100 }, bad).allowed).toBe(true);
+  });
+});

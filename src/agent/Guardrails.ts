@@ -228,9 +228,10 @@ export class Guardrails {
     action: AgentAction,
     resultSnapshot: PageSnapshot
   ): SafetyCheckResult {
-    // Only meaningful to check after element interactions (click, type, press, select)
-    const interactionActions = new Set(["click", "type", "press", "select"]);
-    if (!interactionActions.has(action.action)) {
+    // Every action that can change what page we are on or what it did.
+    // Scrolling, waiting and reading cannot, so they are not re-checked.
+    const passive = new Set(["scroll", "waitForElement", "waitForText", "readPage", "finish"]);
+    if (passive.has(action.action)) {
       return { allowed: true };
     }
 
@@ -245,8 +246,9 @@ export class Guardrails {
       return { allowed: false, reason: msg };
     }
 
-    // 2. Visible page text confirmation phrase check
-    const visibleText = (resultSnapshot.textContent ?? "").toLowerCase();
+    // 2. Confirmation phrases anywhere in the rendered page, not only the
+    //    viewport the model sees.
+    const visibleText = (resultSnapshot.pageText ?? resultSnapshot.textContent ?? "").toLowerCase();
     for (const phrase of this.policy.riskyConfirmationPhrases) {
       if (visibleText.includes(phrase)) {
         const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;

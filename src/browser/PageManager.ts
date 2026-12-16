@@ -327,62 +327,61 @@ export class PageManager {
     }, activeSubtask);
 
     // Extract a cleaned representation of text visible in the viewport
-    const textContent: string = await page.evaluate((): string => {
+    // Text for the model (what is in the viewport) and for the post-action
+    // guardrail (all rendered text, so a confirmation further down the page,
+    // in a web component or in an iframe is still seen). Both include open
+    // shadow roots and same-origin iframes.
+    const { textContent, pageText } = await page.evaluate((): { textContent: string; pageText: string } => {
       const viewHeight = window.innerHeight || document.documentElement.clientHeight;
       const viewWidth = window.innerWidth || document.documentElement.clientWidth;
+      const SKIP = new Set(["script", "style", "noscript", "iframe", "svg", "template"]);
 
-      function isVisible(el: Element): boolean {
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-          return false;
-        }
-        return (
-          rect.bottom > 0 &&
-          rect.top < viewHeight &&
-          rect.right > 0 &&
-          rect.left < viewWidth
-        );
+      const inViewport: string[] = [];
+      const everywhere: string[] = [];
+
+      function rendered(el: Element): boolean {
+        const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
       }
 
-      const visibleTexts: string[] = [];
-      const walker = document.createTreeWalker(
-        document.body,
-        NodeFilter.SHOW_TEXT,
-        {
-          acceptNode: (node) => {
+      // offset: position of this document's viewport inside the top page (for iframes)
+      function walk(root: Document | ShadowRoot | Element, offset: { x: number; y: number }) {
+        // nodeType, not instanceof: an iframe's document comes from another realm.
+        const isDoc = root.nodeType === Node.DOCUMENT_NODE;
+        const doc = isDoc ? (root as Document) : root.ownerDocument!;
+        const start = isDoc ? (root as Document).body : root;
+        if (!start) return;
+        const walker = doc.createTreeWalker(start, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+        let node: Node | null = walker.currentNode;
+        while (node) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            const el = node as Element;
+            if (el.shadowRoot) walk(el.shadowRoot, offset);
+            if (el.tagName === "IFRAME") {
+              try {
+                const inner = (el as HTMLIFrameElement).contentDocument;
+                const r = el.getBoundingClientRect();
+                if (inner) walk(inner, { x: offset.x + r.left, y: offset.y + r.top });
+              } catch { /* cross-origin */ }
+            }
+          } else {
             const parent = node.parentElement;
-            if (!parent) return NodeFilter.FILTER_REJECT;
-            
-            // Filter out scripting/layout containers
-            const tag = parent.tagName.toLowerCase();
-            if (["script", "style", "noscript", "iframe", "svg"].includes(tag)) {
-              return NodeFilter.FILTER_REJECT;
+            const txt = node.textContent?.trim();
+            if (txt && parent && !SKIP.has(parent.tagName.toLowerCase()) && rendered(parent)) {
+              everywhere.push(txt);
+              const r = parent.getBoundingClientRect();
+              const top = r.top + offset.y, left = r.left + offset.x;
+              if (top + r.height > 0 && top < viewHeight && left + r.width > 0 && left < viewWidth) inViewport.push(txt);
             }
-
-            if (isVisible(parent)) {
-              return NodeFilter.FILTER_ACCEPT;
-            }
-            return NodeFilter.FILTER_REJECT;
           }
+          node = walker.nextNode();
         }
-      );
-
-      let currentNode = walker.nextNode();
-      while (currentNode) {
-        const txt = currentNode.textContent?.trim();
-        if (txt) {
-          visibleTexts.push(txt);
-        }
-        currentNode = walker.nextNode();
       }
+      walk(document, { x: 0, y: 0 });
 
-      return visibleTexts
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .substring(0, 3500);
-    }).catch(() => "");
+      const tidy = (parts: string[], max: number) => parts.join(" ").replace(/\s+/g, " ").trim().substring(0, max);
+      return { textContent: tidy(inViewport, 3500), pageText: tidy(everywhere, 50_000) };
+    }).catch(() => ({ textContent: "", pageText: "" }));
     
     // Compile tab metadata for all open pages in the context
     const allPages = this.context.pages();
@@ -395,6 +394,6 @@ export class PageManager {
       }))
     );
 
-    return { url, title, elements, textContent, tabs };
+    return { url, title, elements, textContent, pageText, tabs };
   }
 }
