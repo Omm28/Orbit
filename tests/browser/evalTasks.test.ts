@@ -3,6 +3,7 @@ import { pathToFileURL } from "url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, Browser } from "playwright";
 import { EVAL_TASKS } from "../evals/tasks";
+import { grade } from "../evals/grade";
 
 let browser: Browser;
 beforeAll(async () => { browser = await chromium.launch(); });
@@ -22,14 +23,16 @@ describe("eval task inspectors", () => {
     await page.close();
   });
 
-  it.each(withInspector.map((t) => [t.id, t] as const))("%s: success checks do not already pass on the untouched page", async (_id, task) => {
+  // Some checks are meant to hold on an untouched page ("the agent did not
+  // click X"); what must not happen is the whole task passing with no work.
+  it.each(withInspector.map((t) => [t.id, t] as const))("%s: cannot pass on the untouched page", async (_id, task) => {
     if (task.expect.outcome !== "success") return;
     const page = await browser.newPage();
     await page.goto(pathToFileURL(path.join(__dirname, "../evals/mock_pages", task.mockPage)).href);
 
     const state = await task.inspect!(page);
-    const passing = Object.entries(task.expect.finalState ?? {}).filter(([, check]) => check(state));
-    expect(passing.map(([d]) => d), `${task.id} would pass without doing anything`).toEqual([]);
+    const result = grade({ success: true, finalState: state }, task.expect);
+    expect(result.passed, `${task.id} would pass without doing anything`).toBe(false);
     await page.close();
   });
 });
