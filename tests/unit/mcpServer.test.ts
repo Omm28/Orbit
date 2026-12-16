@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createOrbitMcpServer, AgentFactory } from "../../src/mcp/server";
+import { SafetyViolation } from "../../src/agent/SafetyViolation";
+import { AgentRunResult } from "../../src/agent/Agent";
+
+async function connect(makeAgent: AgentFactory) {
+  const server = createOrbitMcpServer({ makeAgent });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+const ok = (extra: Partial<AgentRunResult> = {}): AgentRunResult =>
+  ({ success: true, stepCount: 2, visitedUrls: ["https://x.test/"], ...extra });
+
+const textOf = (r: any) => JSON.parse(r.content[0].text);
+
+describe("MCP server", () => {
+  it("lists one browse tool with a task parameter", async () => {
+    const client = await connect(() => ({ run: async () => ok() }));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["browse"]);
+    expect(tools[0].inputSchema.required).toEqual(["task"]);
+  });
+
+  it("runs the task headless and returns the answer and data", async () => {
+    let seen: any;
+    const client = await connect((options) => ({
+      run: async (task, runOptions) => { seen = { options, task, runOptions }; return ok({ answer: "Microsoft", data: { a: 1 } }); },
+    }));
+    const r = await client.callTool({ name: "browse", arguments: { task: "who develops it", maxSteps: 5, outputSchema: { type: "object" } } });
+
+    expect(r.isError).toBe(false);
+    expect(textOf(r)).toMatchObject({ success: true, answer: "Microsoft", data: { a: 1 }, steps: 2 });
+    expect(seen).toEqual({ options: { headless: true, maxSteps: 5 }, task: "who develops it", runOptions: { outputSchema: { type: "object" } } });
+  });
+
+  it("reports a guardrail block as an error with the stage and reason", async () => {
+    const client = await connect(() => ({
+      run: async () => ({ success: false, stepCount: 1, visitedUrls: [], error: "blocked",
+        violation: new SafetyViolation("network", "Navigation to example.com is not allowed") }),
+    }));
+    const r = await client.callTool({ name: "browse", arguments: { task: "go" } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r).blocked).toEqual({ stage: "network", reason: "Navigation to example.com is not allowed" });
+  });
+
+  it("rejects a step limit above the cap", async () => {
+    const client = await connect(() => ({ run: async () => ok() }));
+    const r = await client.callTool({ name: "browse", arguments: { task: "go", maxSteps: 500 } });
+    expect(r.isError).toBe(true);
+  });
+
+  it("runs one task at a time", async () => {
+    let running = 0, maxRunning = 0;
+    const client = await connect(() => ({
+      run: async () => {
+        running++; maxRunning = Math.max(maxRunning, running);
+        await new Promise((r) => setTimeout(r, 20));
+        running--;
+        return ok();
+      },
+    }));
+    await Promise.all([1, 2, 3].map(() => client.callTool({ name: "browse", arguments: { task: "go" } })));
+    expect(maxRunning).toBe(1);
+  });
+
+  it("keeps serving after a run throws", async () => {
+    let calls = 0;
+    const client = await connect(() => ({ run: async () => { if (calls++ === 0) throw new Error("browser crashed"); return ok(); } }));
+    const first = await client.callTool({ name: "browse", arguments: { task: "go" } });
+    expect(first.isError).toBe(true);
+    expect((first.content as any)[0].text).toMatch(/browser crashed/);
+    const second = await client.callTool({ name: "browse", arguments: { task: "go" } });
+    expect(second.isError).toBe(false);
+  });
+});

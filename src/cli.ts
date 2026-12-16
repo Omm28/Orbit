@@ -67,7 +67,7 @@ async function run(opts: CliOptions): Promise<number> {
       answer:      result.answer,
       data:        result.data,
       error:       result.error,
-      blocked:     result.violation ? { stage: result.violation.stage, message: result.violation.message } : undefined,
+      blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
       steps:       result.stepCount,
       visitedUrls: result.visitedUrls,
       tracePath:   result.tracePath,

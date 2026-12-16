@@ -303,13 +303,13 @@ export class Agent {
               ? "The page this action led to looks risky. Continue the task anyway?"
               : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
 
-            const guardrail = { stage: violation.stage, message: violation.message };
+            const guardrail = { stage: violation.stage, message: violation.reason };
             if (!(await askYesNo(question))) {
               logger.error("[HITL] Not approved. Aborting the run.");
               recorder?.action({ action, outcome: "blocked", guardrail, screenshot: result.screenshotPath, url: result.snapshot?.url });
               throw violation;
             }
-            recorder?.note(`Guardrail (${violation.stage}) overridden by the user: ${violation.message}`);
+            recorder?.note(`Guardrail (${violation.stage}) overridden by the user: ${violation.reason}`);
 
             if (violation.stage === "post-action") {
               logger.warn("[HITL] Continuing after a post-action warning, as approved.");
@@ -408,7 +408,7 @@ export class Agent {
     if (recorder) {
       recorder.end({
         success, answer, data, error: lastError,
-        violation: violation ? { stage: violation.stage, message: violation.message } : undefined,
+        violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
         metrics: { ...metricsSummary },
       });
       try {
