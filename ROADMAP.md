@@ -35,7 +35,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Phase 3 — Evaluation (`feat/evals-v2`)
 
-- [ ] Evals check the **answer**, not just that the agent called `finish`
+- [x] Evals check the **answer**, not just that the agent called `finish`
 - [ ] Run each task N times; report pass rate, mean steps, mean tokens and cost; write JSON + Markdown reports
 - [ ] Scripted mock LLM so the agent loop is tested end-to-end in CI without an API key
 - [ ] New adversarial tasks: prompt injection in page text, off-allowlist link click, upload exfiltration attempt, malformed model output recovery

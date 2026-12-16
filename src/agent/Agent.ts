@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────────
 
 import path from "path";
+import { BrowserContext, Page } from "playwright";
 import fs   from "fs";
 import { Browser    } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
@@ -29,6 +30,28 @@ export interface AgentOptions {
   videoDir?:      string;
 }
 
+export interface RunOptions {
+  /**
+   * Called with the active page just before the browser closes, whether the
+   * run succeeded or not. Whatever it returns comes back as finalState.
+   */
+  inspectFinalState?: (ctx: { page: Page | null; context: BrowserContext }) => Promise<unknown>;
+}
+
+export interface AgentRunResult {
+  success:      boolean;
+  stepCount:    number;
+  visitedUrls:  string[];
+  error?:       string;
+  /** Present when the run ended because a guardrail blocked an action. */
+  violation?:   SafetyViolation;
+  /** The "answer" from the finish action, when the task asked for information. */
+  answer?:      string;
+  /** What RunOptions.inspectFinalState returned. */
+  finalState?:  unknown;
+  metrics?:     MetricsSummary;
+}
+
 export class Agent {
   private browser:    Browser;
   private options:    Required<AgentOptions>;
@@ -45,17 +68,7 @@ export class Agent {
     this.browser = new Browser();
   }
 
-  async run(task: string): Promise<{
-    success:      boolean;
-    stepCount:    number;
-    visitedUrls:  string[];
-    error?:       string;
-    /** Present when the run ended because a guardrail blocked an action. */
-    violation?:   SafetyViolation;
-    /** The "answer" from the finish action, when the task asked for information. */
-    answer?:      string;
-    metrics?:     MetricsSummary;
-  }> {
+  async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
     logger.info(`Task: "${task}"`);
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -80,7 +93,8 @@ export class Agent {
     let lastError: string | undefined = undefined;
     let violation: SafetyViolation | undefined = undefined;
     let answer: string | undefined = undefined;
-    let videoPage: import("playwright").Page | null = null;
+    let finalState: unknown = undefined;
+    let videoPage: Page | null = null;
     let selfHealingCount = 0;
 
     try {
@@ -254,6 +268,18 @@ export class Agent {
       if (isSafetyViolation(err)) violation = err;
       logger.error(`Unhandled agent error: ${lastError}`);
     } finally {
+      // Let the caller (e.g. the eval suite) look at the final page before it goes away.
+      if (runOptions.inspectFinalState) {
+        try {
+          finalState = await runOptions.inspectFinalState({
+            page: videoPage && !videoPage.isClosed() ? videoPage : null,
+            context: this.browser.getContext(),
+          });
+        } catch (err: any) {
+          logger.warn(`Final-state inspection failed: ${err.message ?? err}`);
+          finalState = { inspectionError: String(err.message ?? err) };
+        }
+      }
       // Always close the browser context first so Playwright flushes and unlocks the video file!
       await this.browser.close();
     }
@@ -272,6 +298,7 @@ export class Agent {
       error: lastError,
       violation,
       answer,
+      finalState,
       metrics: metricsSummary,
     };
   }
