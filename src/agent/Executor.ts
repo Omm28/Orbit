@@ -5,6 +5,9 @@
 import { PageManager } from "../browser/PageManager";
 import { AgentAction, PageSnapshot, StepResult } from "../types";
 import { Guardrails        } from "./Guardrails";
+import { SafetyViolation   } from "./SafetyViolation";
+import { loadPolicy        } from "./Policy";
+import { NavigationGuard   } from "../browser/NavigationGuard";
 import { navigate           } from "../tools/Navigate";
 import { click              } from "../tools/Click";
 import { type               } from "../tools/Type";
@@ -21,20 +24,40 @@ import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
 
 export class Executor {
+  private readonly downloadDir:      string;
+  private readonly guardrails:       Guardrails;
+  private readonly navigationGuard?: NavigationGuard;
+
   constructor(
     private readonly pageManager: PageManager,
-    private readonly downloadDir: string = "./downloads",
-  ) {}
+    options: { downloadDir?: string; guardrails?: Guardrails; navigationGuard?: NavigationGuard } = {},
+  ) {
+    this.downloadDir     = options.downloadDir ?? "./downloads";
+    this.guardrails      = options.guardrails ?? new Guardrails(loadPolicy());
+    this.navigationGuard = options.navigationGuard;
+  }
 
-  async run(action: AgentAction, currentSnapshot: PageSnapshot): Promise<StepResult> {
+  /**
+   * Runs one action. With approved=true (the user said yes to a blocked
+   * action) the guardrails are skipped for this action only, including the
+   * navigation it causes and the post-action check.
+   */
+  async run(action: AgentAction, currentSnapshot: PageSnapshot, opts: { approved?: boolean } = {}): Promise<StepResult> {
+    if (opts.approved && this.navigationGuard) {
+      return this.navigationGuard.withBypass(() => this.execute(action, currentSnapshot, true));
+    }
+    return this.execute(action, currentSnapshot, !!opts.approved);
+  }
+
+  private async execute(action: AgentAction, currentSnapshot: PageSnapshot, approved: boolean): Promise<StepResult> {
     const result: StepResult = { action };
 
     // Check Safety Guardrails before execution
-    const safety = Guardrails.check(action, currentSnapshot);
+    const safety = approved ? { allowed: true } as const : this.guardrails.check(action, currentSnapshot);
     if (!safety.allowed) {
-      const msg = safety.reason ?? "Blocked by safety guardrail.";
-      logger.warn(`Guardrails: ${msg}`);
-      return { action, error: `Safety violation: ${msg}` };
+      const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
+      logger.warn(`Guardrails: ${violation.reason}`);
+      return { action, error: violation.message, violation };
     }
 
     try {
@@ -58,7 +81,7 @@ export class Executor {
 
         // ── Element interaction ──────────────────────
         case "click":
-          await click(this.pageManager, action.orbitId);
+          await click(this.pageManager, action.orbitId, this.guardrails);
           break;
 
         case "type":
@@ -78,7 +101,10 @@ export class Executor {
           break;
 
         case "uploadFile":
-          await uploadFile(this.pageManager, action.orbitId, action.filePath);
+          // Uploads stay sandboxed even for approved actions.
+          const upload = this.guardrails.checkUpload(action.filePath);
+          if (!upload.allowed) throw new Error(upload.reason);
+          await uploadFile(this.pageManager, action.orbitId, upload.path!);
           break;
 
         case "downloadFile":
@@ -123,12 +149,13 @@ export class Executor {
 
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
-      if (result.snapshot) {
-        const postSafety = Guardrails.checkPostAction(action, result.snapshot);
+      if (result.snapshot && !approved) {
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot);
         if (!postSafety.allowed) {
-          const msg = postSafety.reason ?? "Post-action safety check failed.";
-          logger.warn(`[Post-Action Guardrail] ${msg}`);
-          result.error = `Safety violation (post-action): ${msg}`;
+          const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
+          logger.warn(`[Post-Action Guardrail] ${violation.reason}`);
+          result.violation = violation;
+          result.error = violation.message;
         }
       }
 
@@ -141,6 +168,16 @@ export class Executor {
         result.screenshotPath = await this.pageManager.takeScreenshot();
         result.snapshot = await this.pageManager.snapshot();
       } catch { /* ignore secondary failures */ }
+    }
+
+    // NETWORK GUARD: navigations this action triggered that were blocked
+    // before loading. Takes precedence over other errors (a blocked page.goto
+    // also throws net::ERR_BLOCKED_BY_CLIENT).
+    const blocked = this.navigationGuard?.takeBlocked() ?? [];
+    if (blocked.length > 0) {
+      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`);
+      result.violation = violation;
+      result.error = violation.message;
     }
 
     return result;

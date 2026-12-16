@@ -12,9 +12,13 @@ import { Planner     } from "./Planner";
 import { Executor    } from "./Executor";
 import { PageSnapshot, SessionState } from "../types";
 import { logger       } from "../utils/logger";
-import { waitForUserEnter } from "../utils/hitl";
+import { askYesNo, waitForUserEnter } from "../utils/hitl";
 import { CheckpointManager } from "./CheckpointManager";
 import { MetricsTracker, MetricsSummary } from "../utils/metrics";
+import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+import { Guardrails } from "./Guardrails";
+import { loadPolicy } from "./Policy";
+import { NavigationGuard } from "../browser/NavigationGuard";
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -46,6 +50,8 @@ export class Agent {
     stepCount:    number;
     visitedUrls:  string[];
     error?:       string;
+    /** Present when the run ended because a guardrail blocked an action. */
+    violation?:   SafetyViolation;
     metrics?:     MetricsSummary;
   }> {
     logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -70,18 +76,23 @@ export class Agent {
     let consecutiveFailures = 0;
     let success  = false;
     let lastError: string | undefined = undefined;
+    let violation: SafetyViolation | undefined = undefined;
     let videoPage: import("playwright").Page | null = null;
     let selfHealingCount = 0;
 
     try {
       await this.browser.launch(this.options.headless, videoDir);
       let context       = this.browser.getContext();
+
+      const guardrails      = new Guardrails(loadPolicy());
+      const navigationGuard = new NavigationGuard(guardrails);
+      await navigationGuard.install(context);
       const pageManager = new PageManager(context, this.options.screenshotDir);
 
       const provider = process.env.LLM_PROVIDER ?? "gemini";
       const llm      = new FallbackClient(provider, "ollama");
       const planner  = new Planner(llm, metrics);
-      const executor = new Executor(pageManager);
+      const executor = new Executor(pageManager, { guardrails, navigationGuard });
       const checkpointManager = new CheckpointManager();
 
       for (let step = 1; step <= this.options.maxSteps; step++) {
@@ -109,6 +120,7 @@ export class Agent {
             );
             await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint);
             context = this.browser.getContext();
+            await navigationGuard.install(context);
             snapshot = await pageManager.snapshot(planner.getActiveSubtask());
             consecutiveFailures = 0;
             lastResult = { status: "success" };
@@ -151,7 +163,29 @@ export class Agent {
             break;
           }
 
-          const result = await executor.run(action, snapshot);
+          let result = await executor.run(action, snapshot);
+
+          // ── Safety violation: ask the user, or abort ──
+          if (result.violation) {
+            const violation = result.violation;
+            logger.warn(`[HITL] Safety guardrail triggered: ${violation.message}`);
+            const question = violation.stage === "post-action"
+              ? "The page this action led to looks risky. Continue the task anyway?"
+              : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
+
+            if (!(await askYesNo(question))) {
+              logger.error("[HITL] Not approved. Aborting the run.");
+              throw violation;
+            }
+
+            if (violation.stage === "post-action") {
+              logger.warn("[HITL] Continuing after a post-action warning, as approved.");
+              result = { ...result, error: undefined, violation: undefined };
+            } else {
+              logger.warn("[HITL] Approved. Running this action once without guardrails.");
+              result = await executor.run(action, snapshot, { approved: true });
+            }
+          }
 
           // Track visited URLs
           if (result.snapshot?.url && result.snapshot.url !== snapshot.url) {
@@ -166,23 +200,6 @@ export class Agent {
           if (result.error) {
             logger.warn(`Action failed: ${result.error}`);
             lastError = result.error;
-
-            // ── Safety Guardrail HITL Bypass check ──
-            if (result.error.includes("Safety violation")) {
-              logger.warn(`[HITL] Safety Guardrail triggered: ${result.error}`);
-              if (process.env.NON_INTERACTIVE === "true") {
-                logger.error("[HITL] Non-interactive mode: Safety violation cannot be bypassed. Aborting.");
-                throw new Error(result.error);
-              }
-              await waitForUserEnter(
-                "Safety Warning: Press Enter to authorize the bypass and continue, or Ctrl+C to abort..."
-              );
-              snapshot = await pageManager.snapshot(planner.getActiveSubtask());
-              lastResult = { status: "success" };
-              consecutiveFailures = 0;
-              executionFailed = true;
-              break;
-            }
 
             snapshot    = result.snapshot ?? snapshot;
             lastResult  = { status: "failed", error: result.error };
@@ -219,6 +236,7 @@ export class Agent {
       }
     } catch (err: any) {
       lastError = err.message || String(err);
+      if (isSafetyViolation(err)) violation = err;
       logger.error(`Unhandled agent error: ${lastError}`);
     } finally {
       // Always close the browser context first so Playwright flushes and unlocks the video file!
@@ -237,6 +255,7 @@ export class Agent {
       stepCount: session.stepCount,
       visitedUrls: session.visitedUrls,
       error: lastError,
+      violation,
       metrics: metricsSummary,
     };
   }

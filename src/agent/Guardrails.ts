@@ -9,7 +9,7 @@
 //  1. PRE-ACTION CHECK  (Guardrails.check)
 //     Inspects the element the LLM wants to interact with before execution.
 //     Scans text, aria-label, id, name, href for risky keyword matches and
-//     validates navigation URLs against the domain whitelist.
+//     validates navigation URLs against the policy domain allowlist.
 //
 //     Limitation: purely text-based. An icon-only button ("🗑" with no
 //     aria-label) or an obfuscated action will slip through.
@@ -38,136 +38,170 @@
 //
 // ──────────────────────────────────────────────────
 
-import { AgentAction, PageSnapshot } from "../types";
+import { AgentAction, PageElement, PageSnapshot } from "../types";
+import fs from "fs";
+import path from "path";
 import { logger } from "../utils/logger";
+import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
 export interface SafetyCheckResult {
   allowed: boolean;
   reason?: string;
 }
 
-const RISKY_KEYWORDS = [
-  "buy",
-  "purchase",
-  "pay",
-  "checkout",
-  "delete account",
-  "deactivate",
-  "terminate",
-  "wipe",
-  "credit card",
-  "subscribe",
-  "order",
-];
-
-// URL path segments that strongly indicate a payment/destructive flow
-const RISKY_URL_PATTERNS = [
-  /\/checkout/i,
-  /\/payment/i,
-  /\/pay\b/i,
-  /\/order\/confirm/i,
-  /\/purchase/i,
-  /\/delete[-_]?account/i,
-  /\/account\/delete/i,
-  /\/billing/i,
-  /\/subscribe/i,
-];
-
-// Phrases that indicate a risky action already completed
-const RISKY_CONFIRMATION_PHRASES = [
-  "order confirmed",
-  "order placed",
-  "payment processed",
-  "payment successful",
-  "payment complete",
-  "purchase complete",
-  "account deleted",
-  "account deactivated",
-  "successfully deleted",
-  "thank you for your order",
-  "your card has been charged",
-];
-
-const DOMAIN_WHITELIST = [
-  "wikipedia.org",
-  "en.wikipedia.org",
-  "google.com",
-  "github.com",
-  "heroku.com",
-  "herokuapp.com",
-  "localhost",
-  "127.0.0.1",
-  "about:blank",
-];
+export interface UploadCheckResult extends SafetyCheckResult {
+  /** Absolute path of the file to upload, when allowed. */
+  path?: string;
+}
 
 export class Guardrails {
+  private readonly riskyUrlPatterns: RegExp[];
+
+  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
+    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
+  }
+
+  /**
+   * NAVIGATION CHECK
+   * Decides whether the browser may load a URL. Used for the navigate action,
+   * by NavigationGuard for every main-frame navigation (link clicks, redirects
+   * started by scripts, popups), and after actions to catch anything that
+   * got through.
+   */
+  checkNavigationUrl(url: string): SafetyCheckResult {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return { allowed: false, reason: `Invalid URL: "${url}"` };
+    }
+
+    switch (parsed.protocol) {
+      case "about:":
+        return { allowed: true };
+      case "file:":
+        if (!this.policy.allowFileUrls) {
+          return { allowed: false, reason: `file:// URLs are disabled by safety policy (allowFileUrls=false).` };
+        }
+        break;
+      case "http:":
+      case "https:": {
+        const host = parsed.hostname.toLowerCase();
+        const allowed = this.policy.allowedDomains.some(
+          (domain) => host === domain || host.endsWith("." + domain)
+        );
+        if (!allowed) {
+          return {
+            allowed: false,
+            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
+          };
+        }
+        break;
+      }
+      default:
+        return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
+    }
+
+    for (const pattern of this.riskyUrlPatterns) {
+      if (pattern.test(url)) {
+        return {
+          allowed: false,
+          reason: `URL "${url}" matches a risky path pattern (${pattern}).`,
+        };
+      }
+    }
+
+    return { allowed: true };
+  }
+
+  /**
+   * UPLOAD CHECK
+   * The model chooses the upload path, and page text can try to steer it, so
+   * an unrestricted path would let a page ask for ~/.ssh/id_rsa. Uploads are
+   * confined to the policy's uploadDir: the path is resolved inside it and
+   * rejected if it (or a symlink in it) leads anywhere else.
+   */
+  checkUpload(filePath: string): UploadCheckResult {
+    const root = path.resolve(this.policy.uploadDir);
+    const candidate = path.resolve(root, filePath);
+
+    let realRoot: string;
+    let realFile: string;
+    try {
+      realRoot = fs.realpathSync(root);
+      realFile = fs.realpathSync(candidate);
+    } catch {
+      return { allowed: false, reason: `Upload file "${filePath}" does not exist in the upload folder (${root}).` };
+    }
+
+    const relative = path.relative(realRoot, realFile);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      return { allowed: false, reason: `Upload path "${filePath}" is outside the upload folder (${root}).` };
+    }
+    if (!fs.statSync(realFile).isFile()) {
+      return { allowed: false, reason: `Upload path "${filePath}" is not a file.` };
+    }
+    return { allowed: true, path: realFile };
+  }
+
   /**
    * PRE-ACTION CHECK
    * Checks if an action is safe to execute given the current page snapshot.
    * Called before the action runs.
    */
-  static check(action: AgentAction, snapshot: PageSnapshot): SafetyCheckResult {
+  check(action: AgentAction, snapshot: PageSnapshot): SafetyCheckResult {
     // 1. Navigation checks
     if (action.action === "navigate") {
-      try {
-        const urlObj = new URL(action.url);
-        const host = urlObj.hostname.toLowerCase();
-
-        // Allow file protocol (for local evals)
-        if (urlObj.protocol === "file:") {
-          return { allowed: true };
-        }
-
-        const isWhitelisted = DOMAIN_WHITELIST.some(
-          (domain) => host === domain || host.endsWith("." + domain)
-        );
-
-        if (!isWhitelisted) {
-          return {
-            allowed: false,
-            reason: `Navigation to domain "${host}" is blocked by safety policy. Only whitelisted domains are allowed.`,
-          };
-        }
-      } catch (err) {
-        // Handle invalid url strings or custom about:blank
-        if (action.url !== "about:blank") {
-          return {
-            allowed: false,
-            reason: `Invalid URL: "${action.url}"`,
-          };
-        }
-      }
+      const nav = this.checkNavigationUrl(action.url);
+      if (!nav.allowed) return nav;
     }
 
-    // 2. Element action checks (click, type, press, select, hover, etc.)
+    // 2. Uploads must come from the upload folder
+    if (action.action === "uploadFile") {
+      const upload = this.checkUpload(action.filePath);
+      if (!upload.allowed) return upload;
+    }
+
+    // 3. Element action checks (click, type, press, select, hover, etc.)
     if ("orbitId" in action) {
       const element = snapshot.elements.find((el) => el.orbitId === action.orbitId);
       if (element) {
-        // Check text label or attributes for risky transaction keywords
-        const textToCheck = [
-          element.text,
-          element.ariaLabel,
-          element.placeholder,
-          element.id,
-          element.name,
-          element.href,
-        ]
-          .filter((t): t is string => typeof t === "string")
-          .map((t) => t.toLowerCase());
-
-        for (const item of textToCheck) {
-          for (const keyword of RISKY_KEYWORDS) {
-            if (item.includes(keyword)) {
-              return {
-                allowed: false,
-                reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
-              };
-            }
-          }
-        }
+        const verdict = this.checkElement(element);
+        if (!verdict.allowed) return verdict;
       }
     }
 
+    return { allowed: true };
+  }
+
+  /**
+   * ELEMENT CHECK
+   * Blocks interaction with an element whose text, label or attributes
+   * contain a risky keyword. Also used for clicks the agent makes on its
+   * own, such as dismissing overlays.
+   */
+  checkElement(element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href">): SafetyCheckResult {
+    const fields = [
+      element.text,
+      element.ariaLabel,
+      element.placeholder,
+      element.id,
+      element.name,
+      element.href,
+    ]
+      .filter((t): t is string => typeof t === "string")
+      .map(normalizeWords);
+
+    for (const field of fields) {
+      for (const keyword of this.policy.riskyKeywords) {
+        if (containsPhrase(field, normalizeWords(keyword))) {
+          return {
+            allowed: false,
+            reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
+          };
+        }
+      }
+    }
     return { allowed: true };
   }
 
@@ -178,7 +212,7 @@ export class Guardrails {
    * icon-only buttons with no readable text/aria-label).
    * Called in Executor after the action completes and the fresh snapshot is taken.
    */
-  static checkPostAction(
+  checkPostAction(
     action: AgentAction,
     resultSnapshot: PageSnapshot
   ): SafetyCheckResult {
@@ -188,19 +222,20 @@ export class Guardrails {
       return { allowed: true };
     }
 
-    // 1. URL pattern check
+    // 1. Resulting URL: allowlisted domain and no risky path. The network
+    //    guard should already have stopped these; this catches anything it
+    //    cannot see, such as server-side redirects.
     const url = resultSnapshot.url ?? "";
-    for (const pattern of RISKY_URL_PATTERNS) {
-      if (pattern.test(url)) {
-        const msg = `Post-action URL "${url}" matches a risky path pattern (${pattern}). Potential unintended transaction.`;
-        logger.warn(`[Guardrails Post-Action] ${msg}`);
-        return { allowed: false, reason: msg };
-      }
+    const nav = this.checkNavigationUrl(url);
+    if (!nav.allowed) {
+      const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
+      logger.warn(`[Guardrails Post-Action] ${msg}`);
+      return { allowed: false, reason: msg };
     }
 
     // 2. Visible page text confirmation phrase check
     const visibleText = (resultSnapshot.textContent ?? "").toLowerCase();
-    for (const phrase of RISKY_CONFIRMATION_PHRASES) {
+    for (const phrase of this.policy.riskyConfirmationPhrases) {
       if (visibleText.includes(phrase)) {
         const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;
         logger.warn(`[Guardrails Post-Action] ${msg}`);
@@ -210,4 +245,23 @@ export class Guardrails {
 
     return { allowed: true };
   }
+}
+
+/**
+ * Turns text, ids and URLs into space-separated lowercase words, so keyword
+ * matching works on whole words: "deleteAccountBtn", "delete-account" and
+ * "Delete Account" all become "delete account ...", while "border" or
+ * "sortOrder" never match "order" as a substring.
+ */
+export function normalizeWords(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function containsPhrase(words: string, phrase: string): boolean {
+  if (!phrase) return false;
+  return ` ${words} `.includes(` ${phrase} `);
 }

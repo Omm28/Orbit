@@ -13,15 +13,15 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Phase 1 — Safety (`fix/safety`)
 
-- [ ] Replace string matching on `"Safety violation"` with a typed `SafetyViolation` error
-- [ ] Move the domain allowlist and risky keywords out of source into a policy file (`orbit.policy.json`) with sane defaults
-- [ ] Enforce the domain allowlist on **every** navigation, not only the `navigate` action (clicking an off-allowlist link currently bypasses it). Block at the network layer with Playwright routing so it prevents rather than detects
-- [ ] Block navigation requests to risky URL patterns (checkout, delete-account, …) at the network layer, so the post-action check becomes a last line of defence instead of the only one
-- [ ] Use word-boundary keyword matching (`order` should not match `border` / `sortOrder`)
-- [ ] Self-healing overlay dismissal: only trigger on real interception errors (not every timeout), prefer reject/close over accept/agree, and run each dismissal click through the guardrails
-- [ ] Restrict `uploadFile` to a sandbox directory (the LLM can currently upload any local file)
-- [ ] Make the human-in-the-loop approval meaningful: approving a blocked action actually runs it once; declining aborts
-- [ ] Prompt-injection hardening: page content is wrapped and labelled as untrusted data in the prompt
+- [x] Replace string matching on `"Safety violation"` with a typed `SafetyViolation` error
+- [x] Move the domain allowlist and risky keywords out of source into a policy file (`orbit.policy.json`) with sane defaults
+- [x] Enforce the domain allowlist on **every** navigation, not only the `navigate` action (clicking an off-allowlist link currently bypasses it). Block at the network layer with Playwright routing so it prevents rather than detects
+- [x] Block navigation requests to risky URL patterns (checkout, delete-account, …) at the network layer, so the post-action check becomes a last line of defence instead of the only one
+- [x] Use word-boundary keyword matching (`order` should not match `border` / `sortOrder`)
+- [x] Self-healing overlay dismissal: only trigger on real interception errors (not every timeout), prefer reject/close over accept/agree, and run each dismissal click through the guardrails
+- [x] Restrict `uploadFile` to a sandbox directory (the LLM can currently upload any local file)
+- [x] Make the human-in-the-loop approval meaningful: approving a blocked action actually runs it once; declining aborts
+- [x] Prompt-injection hardening: page content is wrapped and labelled as untrusted data in the prompt
 
 ## Phase 2 — Robustness (`fix/robustness`)
 
@@ -54,3 +54,23 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [ ] Record two demo videos (a normal task, and a blocked risky action) and embed them
 - [ ] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
 - [ ] `CHANGELOG.md` and a `v2.0.0` release
+
+---
+
+## Resume notes (for picking the work back up)
+
+**Where things stand:** Phases 0 and 1 are done, on `chore/roadmap-and-tooling` and `fix/safety` (stacked on Phase 0). Both are pushed; their PRs are not opened yet. The live eval suite passed 10/10 after Phase 1. Next: Phase 2 on a new branch `fix/robustness`, starting from `fix/safety`. First item: re-prompt on malformed JSON.
+
+**Conventions**
+- One roadmap item = one commit, with tests, and the checkbox ticked in the same commit. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
+- One branch + PR per phase. Merge PRs with **"Create a merge commit"**, not squash, so the per-item commits stay in history. Merge Phase 0 before Phase 1.
+- Before each commit: `npx tsc --noEmit`, `npm run typecheck`, `npm test`; `npm run test:browser` when browser-facing code changes (needs Playwright Chromium).
+- Evals (`npm run eval`) need `GEMINI_API_KEY` and are run by hand, not per commit.
+
+**Notes on what changed**
+- Safety policy: `src/agent/Policy.ts` (defaults) + `orbit.policy.json` (local, git-ignored). See `orbit.policy.example.json`.
+- `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` (`src/browser/NavigationGuard.ts`) blocks main-frame navigations through Playwright routing.
+- Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
+- Overlay dismissal only fires on Playwright's "intercepts pointer events" error, which arrives after the 6 s click timeout, so each self-heal costs ~6 s. Possible speed-up later.
+- Prompt-injection hardening is a mitigation only. Phase 3 should add an eval that measures it.
+- Phase 2's "`about:blank` is rejected" item was fixed by the network-guard commit; tick it when doing Phase 2.
