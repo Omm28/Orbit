@@ -44,7 +44,7 @@ describe("prompt", () => {
       "Get the laptop",
       { url: "https://x.test", title: "", elements: [] },
       [],
-      { objective: "Get the laptop", visitedUrls: [], screenshotPaths: [], stepCount: 1, outputSchema: productSchema },
+      { visitedUrls: [], stepCount: 1, outputSchema: productSchema },
       [],
     );
     expect(msg).toMatch(/^OBJECTIVE: Get the laptop\n\nOUTPUT SCHEMA .*\n\{"type":"object"/);

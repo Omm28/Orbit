@@ -21,7 +21,6 @@ import { uploadFile         } from "../tools/UploadFile";
 import { downloadFile       } from "../tools/DownloadFile";
 import { goBack, goForward, refresh } from "../tools/NavigationActions";
 import { waitForElement, waitForText } from "../tools/Wait";
-import { readPage           } from "../tools/ReadPage";
 import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
 
@@ -111,17 +110,11 @@ export class Executor {
       } else {
         await this.dispatch(action);
       }
-      if (action.action === "readPage") {
-        result.snapshot = await readPage(this.pageManager);
-      }
-
       // Take screenshot + fresh snapshot after every action
       result.screenshotPath = await this.pageManager.takeScreenshot();
       // Same subtask as the planner's snapshot, so elements keep the same
       // ranking and, where the page did not change, the same orbitIds.
-      if (action.action !== "readPage") {
-        result.snapshot = await this.pageManager.snapshot(activeSubtask);
-      }
+      result.snapshot = await this.pageManager.snapshot(activeSubtask);
 
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)

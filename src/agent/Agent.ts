@@ -139,9 +139,7 @@ export class Agent {
     const videoDir = this.options.recordVideo ? this.options.videoDir : undefined;
 
     const session: SessionState = {
-      objective:       task,
       visitedUrls:     [],
-      screenshotPaths: [],
       stepCount:       0,
       outputSchema:    runOptions.outputSchema,
     };
@@ -260,7 +258,7 @@ export class Agent {
               logger.warn(`[Vision] Could not take a screenshot: ${err.message ?? err}`);
             }
           }
-          actions = (await planner.decide(task, snapshot, session, lastResult, vision)).actions ?? [];
+          actions = (await planner.decide(task, snapshot, session, lastResult, vision)).actions;
         } catch (err) {
           if (err instanceof ModelOutputError) {
             // Even the repair attempts failed. Count it as a failed step so the
@@ -304,7 +302,7 @@ export class Agent {
         // The model chose every orbitId in the bundle from this snapshot.
         const decisionSnapshot = snapshot;
 
-        for (const action of actions || []) {
+        for (const action of actions) {
           // Each action re-numbers the page. If an element a later action
           // targets is no longer the one the model saw under that number,
           // stop the bundle and let the model look again, rather than act
@@ -379,11 +377,6 @@ export class Agent {
           // Track visited URLs
           if (result.snapshot?.url && result.snapshot.url !== snapshot.url) {
             session.visitedUrls.push(result.snapshot.url);
-          }
-
-          // Track screenshots
-          if (result.screenshotPath) {
-            session.screenshotPaths.push(result.screenshotPath);
           }
 
           recorder?.action({

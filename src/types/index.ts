@@ -61,9 +61,7 @@ export interface Subtask {
 // ── Session memory (maintained by Agent across steps) ──
 
 export interface SessionState {
-  objective:        string;
   visitedUrls:      string[];
-  screenshotPaths:  string[];
   stepCount:        number;
   /** JSON Schema the finish "data" must match, when the caller wants structured output. */
   outputSchema?:    object;
@@ -73,7 +71,7 @@ export interface SessionState {
 
 export interface LLMResponse {
   subtasks:  Subtask[];
-  actions?:  AgentAction[];
+  actions:   AgentAction[];
 }
 
 // ── Helper: build the Playwright selector for a given orbitId ──

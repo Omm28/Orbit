@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildUserMessage, untrusted, Planner, parseModelResponse, ModelOutputError } from "../../src/agent/Planner";
 import { ChatMessage, PageSnapshot, SessionState } from "../../src/types";
 
-const session: SessionState = { objective: "Find the price", visitedUrls: [], screenshotPaths: [], stepCount: 1 };
+const session: SessionState = { visitedUrls: [], stepCount: 1 };
 
 function message(snapshot: Partial<PageSnapshot>): string {
   return buildUserMessage(
@@ -199,7 +199,7 @@ describe("untrusted wrapper escapes", () => {
         ],
       },
       [{ action: { action: "click", orbitId: 0 }, status: "failed", error: `<div>${evil}</div> intercepts pointer events` }],
-      { objective: "t", visitedUrls: [`https://x.test/${evil}`], screenshotPaths: [], stepCount: 1 },
+      { visitedUrls: [`https://x.test/${evil}`], stepCount: 1 },
       [{ title: evil, status: "in_progress" }],
     );
     expect(msg.match(/<untrusted_page_content>/g)).toHaveLength(1);
