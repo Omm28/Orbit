@@ -24,3 +24,18 @@ describe("Executor pre-action guardrail", () => {
     expect(result.error).toBe(result.violation?.message);
   });
 });
+
+describe("Executor after the action", () => {
+  it("still reports success when only the screenshot fails", async () => {
+    const after: PageSnapshot = { url: "https://en.wikipedia.org", title: "", elements: [] };
+    const pageManager = {
+      takeScreenshot: async () => { throw new Error("Protocol error (Page.captureScreenshot): Unable to capture screenshot"); },
+      snapshot: async () => after,
+    } as any;
+    const result = await new Executor(pageManager).run({ action: "readPage" }, snapshot);
+
+    expect(result.error).toBeUndefined();
+    expect(result.screenshotPath).toBeUndefined();
+    expect(result.snapshot).toBe(after);
+  });
+});

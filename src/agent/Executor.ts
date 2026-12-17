@@ -96,7 +96,7 @@ export class Executor {
       logger.warn(`[NavigationGuard] The page tried to navigate to ${stale.url} on its own; it was blocked.`);
     }
 
-    // Check Safety Guardrails before execution
+
     const safety = checkBefore ? this.guardrails.check(action, currentSnapshot) : { allowed: true } as const;
     if (!safety.allowed) {
       const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
@@ -110,14 +110,18 @@ export class Executor {
       } else {
         await this.dispatch(action);
       }
-      // Take screenshot + fresh snapshot after every action
-      result.screenshotPath = await this.pageManager.takeScreenshot();
+      // The screenshot is only a record: if the browser cannot take one
+      // (it happens under load), the action still worked.
+      result.screenshotPath = await this.pageManager.takeScreenshot().catch((err) => {
+        logger.warn(`Could not take a screenshot: ${err instanceof Error ? err.message : err}`);
+        return undefined;
+      });
       // Same subtask as the planner's snapshot, so elements keep the same
       // ranking and, where the page did not change, the same orbitIds.
       result.snapshot = await this.pageManager.snapshot(activeSubtask);
 
-      // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
-      // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
+      // Look at where the action led: risky outcomes the pre-action check
+      // could not see coming (an icon-only button, a redirect).
       if (result.snapshot && checkAfter) {
         const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl });
         if (!postSafety.allowed) {
