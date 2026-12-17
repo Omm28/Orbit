@@ -11,6 +11,7 @@ Options:
   --headless              Run the browser without a window
   --max-steps <n>         Give up after n steps (default 20)
   --provider <name>       gemini, openai or ollama (default: LLM_PROVIDER, then gemini)
+  --allow <domain>        Let the agent visit this site too (repeatable); subdomains included
   --policy <file>         Safety policy JSON (default: ./orbit.policy.json if present)
   --schema <file>         JSON Schema for a structured result; printed as "data"
   --trace                 Write an HTML + JSON trace of the run
@@ -29,6 +30,7 @@ export interface CliOptions {
   headless:       boolean;
   maxSteps?:      number;
   provider?:      string;
+  allow:          string[];
   policy?:        string;
   schema?:        string;
   trace:          boolean;
@@ -56,6 +58,7 @@ export function parseCli(argv: string[]): CliCommand {
         headless:          { type: "boolean" },
         "max-steps":       { type: "string" },
         provider:          { type: "string" },
+        allow:             { type: "string", multiple: true },
         policy:            { type: "string" },
         schema:            { type: "string" },
         trace:             { type: "boolean" },
@@ -94,6 +97,7 @@ export function parseCli(argv: string[]): CliCommand {
       headless:       values.headless ?? false,
       maxSteps,
       provider:       values.provider?.toLowerCase(),
+      allow:          (values.allow ?? []).map(domainOf),
       policy:         values.policy,
       schema:         values.schema,
       trace:          values.trace ?? false,
@@ -103,6 +107,21 @@ export function parseCli(argv: string[]): CliCommand {
       json:           values.json ?? false,
     },
   };
+}
+
+/** "https://Shop.example.com/x" and "shop.example.com" both give "shop.example.com". */
+function domainOf(value: string): string {
+  const raw = value.trim();
+  let host: string;
+  try {
+    host = new URL(raw.includes("://") ? raw : `https://${raw}`).hostname;
+  } catch {
+    throw new UsageError(`--allow needs a domain such as example.com, got "${value}"`);
+  }
+  if (!host.includes(".") && host !== "localhost") {
+    throw new UsageError(`--allow needs a domain such as example.com, got "${value}"`);
+  }
+  return host.toLowerCase();
 }
 
 /** Exit code for a finished run. */

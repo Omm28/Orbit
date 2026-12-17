@@ -46,6 +46,7 @@ async function run(opts: CliOptions): Promise<number> {
     maxSteps:    opts.maxSteps,
     provider,
     policy:      opts.policy,
+    allowDomains: opts.allow,
     trace:       opts.trace || undefined,
     traceDir:    opts.traceDir,
     recordVideo: opts.record || undefined,

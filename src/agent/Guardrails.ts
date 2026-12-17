@@ -98,7 +98,7 @@ export class Guardrails {
         if (!allowed) {
           return {
             allowed: false,
-            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
+            reason: `${host} is not on the allowlist (blocked by safety policy). Run again with --allow ${host}, or add it to allowedDomains in orbit.policy.json.`,
           };
         }
         break;

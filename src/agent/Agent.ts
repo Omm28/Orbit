@@ -40,6 +40,8 @@ export interface AgentOptions {
   provider?:      string;
   /** Safety policy, or the path of a policy JSON file. Defaults to ORBIT_POLICY, then ./orbit.policy.json, then the built-in defaults. */
   policy?:        SafetyPolicy | string;
+  /** Extra domains the agent may visit on top of the policy's allowlist (the CLI's --allow). */
+  allowDomains?:  string[];
   /** How many times in a row a model request may fail (timeout, outage) before the run ends. */
   providerRetries?:      number;
   /** Wait before the first retry after a failed model request; doubles each time. */
@@ -108,11 +110,12 @@ export function summarizeResult(result: AgentRunResult) {
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains">>;
   private nonInteractive?: boolean;
   private llm?:       LLMClient;
   private provider?:  string;
   private policy?:    SafetyPolicy | string;
+  private allowDomains?: string[];
 
   constructor(options: AgentOptions = {}) {
     this.options = {
@@ -132,6 +135,7 @@ export class Agent {
     this.llm      = options.llm;
     this.provider = options.provider;
     this.policy   = options.policy;
+    this.allowDomains = options.allowDomains;
     this.nonInteractive = options.nonInteractive;
     this.browser = new Browser();
   }
@@ -177,7 +181,10 @@ export class Agent {
     try {
       // Policy and model first, so a bad policy path or a missing API key
       // fails at once instead of after the browser has opened.
-      const policy = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
+      const loaded = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
+      const extra = this.allowDomains ?? [];
+      const policy = extra.length ? { ...loaded, allowedDomains: [...loaded.allowedDomains, ...extra] } : loaded;
+      if (extra.length) logger.info(`Also allowed for this run: ${extra.join(", ")}`);
       const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
       const llm      = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
       await this.browser.launch(this.options.headless, videoDir);

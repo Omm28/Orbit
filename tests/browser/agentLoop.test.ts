@@ -280,6 +280,23 @@ describe("agent loop, end to end", () => {
     expect(Date.now() - started).toBeLessThan(30_000);
   });
 
+  it("lets a run visit a domain passed in allowDomains, and blocks it otherwise", async () => {
+    const run = async (allowDomains?: string[]) => {
+      const llm = scriptedModel([
+        () => act({ action: "navigate", url: "https://shop.example/" }),
+        () => act({ action: "finish" }),
+      ]);
+      return new Agent({ llm, headless: true, maxSteps: 3, allowDomains,
+        screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")) }).run("visit the shop");
+    };
+    const blocked = await run();
+    expect(blocked.violation?.reason).toMatch(/shop\.example is not on the allowlist.*--allow shop\.example/);
+    // Allowed: the guardrail lets it through (the made-up host then fails
+    // to resolve, which is an ordinary failed action, not a block).
+    const allowed = await run(["shop.example"]);
+    expect(allowed.violation).toBeUndefined();
+  });
+
   it("stops at once when the provider rejects the API key, and says how to fix it", async () => {
     let calls = 0;
     const badKey: ScriptStep = () => { calls++; throw new Error("400 API key not valid. Please pass a valid API key."); };

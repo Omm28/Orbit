@@ -14,10 +14,12 @@ describe("parseCli", () => {
   });
 
   it("reads every option", () => {
-    const o = run("task", "--headless", "--max-steps", "15", "--provider", "Ollama", "--policy", "p.json",
+    const o = run("task", "--headless", "--max-steps", "15", "--provider", "Ollama", "--allow", "news.ycombinator.com",
+      "--allow", "https://Docs.Python.org/3/", "--policy", "p.json",
       "--schema", "s.json", "--trace", "--trace-dir", "t", "--record", "--non-interactive", "--json");
     expect(o).toEqual({
-      task: "task", headless: true, maxSteps: 15, provider: "ollama", policy: "p.json", schema: "s.json",
+      task: "task", headless: true, maxSteps: 15, provider: "ollama", allow: ["news.ycombinator.com", "docs.python.org"],
+      policy: "p.json", schema: "s.json",
       trace: true, traceDir: "t", record: true, nonInteractive: true, json: true,
     });
   });
@@ -36,6 +38,8 @@ describe("parseCli", () => {
     [["task", "--max-steps", "ten"], /--max-steps must be a positive integer/],
     [["task", "--provider", "claude"], /--provider must be one of/],
     [["task", "--nope"], /Unknown option/],
+    [["task", "--allow", "not a domain"], /--allow needs a domain/],
+    [["task", "--allow", "intranet"], /--allow needs a domain/],
   ])("rejects %j", (argv, message) => {
     expect(() => parseCli(argv as string[])).toThrow(UsageError);
     expect(() => parseCli(argv as string[])).toThrow(message as RegExp);
