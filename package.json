@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test:browser": "vitest run --config vitest.browser.config.ts",
-    "mcp": "ts-node src/mcp/stdio.ts"
+    "mcp": "ts-node src/mcp/stdio.ts",
+    "demo": "ts-node scripts/demo.ts"
   },
   "keywords": [
     "ai",

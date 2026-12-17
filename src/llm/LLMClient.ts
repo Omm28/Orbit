@@ -18,5 +18,7 @@ export interface ChatOptions {
 }
 
 export interface LLMClient {
+  /** Shown in the run header when the client is passed in directly. */
+  readonly name?: string;
   chat(messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply>;
 }

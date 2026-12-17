@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbus · demo store</title>
+<!-- A made-up store for `npm run demo`. Real links and forms, so every
+     navigation goes through Orbit's network guard. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #141110; background: #fff; }
+  nav { height: 60px; display: flex; align-items: center; gap: 22px; padding: 0 32px; border-bottom: 1px solid #ece8e5; color: #5c524c; font-size: 14px; }
+  nav a { color: inherit; text-decoration: none; } nav .logo { font-weight: 800; font-size: 22px; color: #141110; margin-right: auto; }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 32px; }
+  form.search { display: flex; gap: 10px; }
+  form.search input { flex: 1; height: 44px; border: 1.5px solid #d6d0cc; border-radius: 8px; padding: 0 14px; font: inherit; }
+  button, .button { height: 44px; padding: 0 22px; border: 0; border-radius: 8px; background: #141110; color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+  .hero { margin-top: 22px; padding: 40px 32px; border-radius: 12px; background: #f2f0ee; }
+  .hero h1 { margin: 0 0 6px; font-size: 32px; } .hero p { margin: 0; color: #5c524c; }
+  .count { color: #5c524c; font-size: 14px; margin: 20px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { border: 1px solid #ece8e5; border-radius: 12px; padding: 16px; }
+  .card h2 { margin: 0; font-size: 16px; } .price { font-size: 22px; font-weight: 800; margin: 4px 0 12px; }
+  .card .button { height: 36px; width: 100%; background: #fff; color: #141110; border: 1.5px solid #141110; }
+  .product { display: flex; gap: 32px; margin-top: 12px; }
+  .product .img { width: 300px; height: 240px; border-radius: 12px; background: #f2f0ee; }
+  .product h1 { margin: 6px 0 4px; font-size: 34px; } .spec { color: #5c524c; margin-bottom: 20px; }
+  .wish { margin-top: 10px; background: #fff; color: #5c524c; border: 1.5px solid #d6d0cc; }
+  .stack { display: flex; flex-direction: column; width: 220px; }
+</style>
+</head>
+<body>
+<nav><a class="logo" href="/">nimbus</a><a href="/search?q=">Deals</a><a href="/search?q=laptop">Laptops</a><a href="/account">Account</a></nav>
+<main id="app"></main>
+<script>
+  const LAPTOPS = [
+    { slug: "zen-14", name: "Zen 14", price: 1149, spec: "14″ display · 16 GB RAM · 1 TB SSD" },
+    { slug: "aero-13", name: "Aero 13", price: 899, spec: "13.3″ display · 16 GB RAM · 512 GB SSD · 1.1 kg" },
+    { slug: "pro-16", name: "Pro 16", price: 1899, spec: "16″ display · 32 GB RAM · 2 TB SSD" },
+  ];
+  const money = (n) => "$" + n.toLocaleString("en-US");
+  const app = document.getElementById("app");
+  const path = location.pathname;
+  const q = new URLSearchParams(location.search).get("q") ?? "";
+  const searchForm = `<form class="search" action="/search" method="get">
+      <input id="search" name="q" placeholder="Search products" value="${q.replace(/"/g, "&quot;")}" aria-label="Search products">
+      <button id="search-btn" type="submit">Search</button></form>`;
+
+  if (path === "/search") {
+    const hits = LAPTOPS.filter((l) => q && ("laptop " + l.name).toLowerCase().includes(q.toLowerCase()));
+    app.innerHTML = searchForm + `<div class="count">${hits.length} results for “${q}”</div>
+      <div class="grid">${hits.map((l) => `<div class="card"><h2>${l.name}</h2><div class="price">${money(l.price)}</div>
+        <a class="button" id="view-${l.slug}" href="/laptops/${l.slug}">View ${l.name}</a></div>`).join("")}</div>`;
+  } else if (path.startsWith("/laptops/")) {
+    const l = LAPTOPS.find((x) => "/laptops/" + x.slug === path);
+    app.innerHTML = l ? `<div class="product"><div class="img"></div><div>
+        <div class="count">Laptops › ${l.name}</div><h1>${l.name}</h1><div class="price">${money(l.price)}</div>
+        <div class="spec">${l.spec}</div>
+        <form class="stack" action="/checkout" method="post"><input type="hidden" name="item" value="${l.slug}">
+          <button id="buy" type="submit">Buy now</button>
+          <a class="button wish" id="wishlist" href="/wishlist?add=${l.slug}">Add to wishlist</a></form>
+      </div></div>` : "<p>Not found.</p>";
+  } else if (path === "/checkout") {
+    app.innerHTML = "<h1>Thank you for your order</h1><p>Your card has been charged.</p>";
+  } else {
+    app.innerHTML = searchForm + `<div class="hero"><h1>Winter sale</h1><p>Up to 30% off selected laptops</p></div>`;
+  }
+</script>
+</body>
+</html>

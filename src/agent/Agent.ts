@@ -149,7 +149,7 @@ export class Agent {
     const id = runId(task);
     const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
     const provider = (this.provider ?? process.env.LLM_PROVIDER ?? "gemini").toLowerCase();
-    const model = this.llm ? provider : (PROVIDERS as readonly string[]).includes(provider) ? `${provider} / ${modelFor(provider as Provider)}` : provider;
+    const model = this.llm ? (this.llm.name ?? "custom model") : (PROVIDERS as readonly string[]).includes(provider) ? `${provider} / ${modelFor(provider as Provider)}` : provider;
 
     progress.header(task, model);
     logger.info(`Task: "${task}" (${model})`);
