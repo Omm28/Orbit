@@ -1,41 +1,21 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Safety Guardrails
-// ──────────────────────────────────────────────────
+//  Orbit – Safety guardrails
 //
-//  DESIGN OVERVIEW
-//  ────────────────
-//  Guardrails runs two distinct checks:
+//  The checks every action goes through. Three layers, each a heuristic:
 //
-//  1. PRE-ACTION CHECK  (Guardrails.check)
-//     Inspects the element the LLM wants to interact with before execution.
-//     Scans text, aria-label, id, name, href for risky keyword matches and
-//     validates navigation URLs against the policy domain allowlist.
+//  1. Pre-action (check): before an action runs, the target element's
+//     text, label, id, name and href are matched against riskyKeywords,
+//     and URLs against allowedDomains and riskyUrlPatterns. An icon-only
+//     button with no label has nothing to match; layers 2 and 3 cover it.
+//  2. Network (checkNavigationUrl, used by browser/NavigationGuard): every
+//     main-frame navigation, whatever started it, is checked against the
+//     same URL rules and aborted before the request leaves the browser.
+//  3. Post-action (checkPostAction): after the action, the page it ended
+//     on is checked: its URL (server-side redirects that routing cannot
+//     see) and new text such as "order confirmed".
 //
-//     Limitation: purely text-based. An icon-only button ("🗑" with no
-//     aria-label) or an obfuscated action will slip through.
-//
-//  2. POST-ACTION CHECK  (Guardrails.checkPostAction)
-//     Runs after a click/type executes, against the resulting DOM state.
-//     Checks two things:
-//       a) URL path pattern — does the new URL match known checkout/payment
-//          path signatures (e.g. /checkout, /payment, /order/confirm)?
-//       b) Visible page text — does the visible content contain phrases
-//          that signal a risky transaction completed or is in progress
-//          (e.g. "order confirmed", "payment processed", "account deleted")?
-//
-//     TRADEOFF: This is a heuristic, not a proof. It can:
-//       - False-positive: block a legitimate page that happens to contain
-//         the word "payment" in a neutral context (e.g. a help article).
-//       - False-negative: miss a risky action on a heavily JS-rendered page
-//         that hasn't flushed visible text by the time the check runs.
-//
-//     The choice to implement it as a post-action heuristic rather than
-//     a strict allowlist reflects the agent's use case: it is designed to
-//     operate on open-ended tasks against arbitrary pages, so a hard
-//     allowlist would be too brittle. The heuristic adds a meaningful
-//     second layer of defence against obfuscated risky actions without
-//     requiring every page to be pre-catalogued.
-//
+//  Matching is on words, not substrings ("order" does not match "border").
+//  Heuristics can be wrong both ways; the policy file tunes them.
 // ──────────────────────────────────────────────────
 
 import { AgentAction, PageElement, PageSnapshot } from "../types";

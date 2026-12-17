@@ -255,14 +255,13 @@ export class Planner {
     /** A screenshot to send along, and why (vision fallback). */
     vision?: { image: ChatImage; reason: string },
   ): Promise<LLMResponse> {
-    // Update status of last action in history
     if (lastResult && this.executionHistory.length > 0) {
       const lastEntry = this.executionHistory[this.executionHistory.length - 1];
       lastEntry.status = lastResult.status;
       lastEntry.error = lastResult.error;
     }
 
-    // Print ASCII layout preview to the console for DX visualization
+    // A rough map of where the elements sit, for --verbose.
     const ascii = renderAsciiPreview(snapshot.elements);
     logger.dim(`\nViewport layout:\n${ascii}\n`);
 

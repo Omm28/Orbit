@@ -23,7 +23,6 @@ export class PageManager {
     this.screenshotDir = screenshotDir;
     fs.mkdirSync(screenshotDir, { recursive: true });
 
-    // Track new popups / tabs opened by the page automatically
     this.context.on("page", (newPage) => {
       logger.info(`[PageManager] New tab opened: ${newPage.url() || "(loading…)"}`);
       newPage.once("load", () => {
@@ -47,17 +46,15 @@ export class PageManager {
   }
 
   async getPage(): Promise<Page> {
-    // Use existing active page if still open
     if (this.activePage && !this.activePage.isClosed()) {
       return this.activePage;
     }
-    // Fall back to the most recently opened page in the context
+    // The active tab was closed: use the newest one.
     const pages = this.context.pages();
     if (pages.length > 0) {
       this.activePage = pages[pages.length - 1];
       return this.activePage;
     }
-    // Create a fresh page
     this.activePage = await this.context.newPage();
     return this.activePage;
   }

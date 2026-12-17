@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-v2 is a hardening release: most of it makes existing claims true (the safety layer, the evals, the fallback model) rather than adding features. `ROADMAP.md` lists every item, and `DEVELOPMENT.md` explains the interesting ones.
+v2 is a hardening release: most of it makes existing claims true (the safety layer, the evals, the fallback model) rather than adding features. [docs/v2-plan.md](docs/v2-plan.md) lists every item, and `DEVELOPMENT.md` explains the interesting ones.
 
 ### Safety
 - Guardrails throw a typed `SafetyViolation` with a stage (`pre-action`, `network`, `post-action`) instead of being detected by string matching.

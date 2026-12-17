@@ -84,7 +84,7 @@ This is an honest engineering log of the hardest bugs encountered while building
 
 ## v2: what a proper review found
 
-After the first version "worked", I went back through it as if I were reviewing someone else's code. Most of what I found was not crashes but claims the code didn't actually back up. The full list is in `ROADMAP.md`; these are the ones that taught me something.
+After the first version "worked", I went back through it as if I were reviewing someone else's code. Most of what I found was not crashes but claims the code didn't actually back up. The full list is in [docs/v2-plan.md](docs/v2-plan.md); these are the ones that taught me something.
 
 ### 7. The domain allowlist only applied to one action
 

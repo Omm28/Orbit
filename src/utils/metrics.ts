@@ -33,7 +33,7 @@ export interface MetricsSummary {
   promptTokens:        number;
   completionTokens:    number;
   totalTokens:         number;
-  /** Estimated cost in US dollars, from the token counts and LLM_COST_* rates. */
+  /** Estimated cost in US dollars, from the token counts and ORBIT_COST_* rates. */
   costUsd:             number;
   /** costUsd formatted for display, e.g. "$0.00042". */
   estimatedCostUsd:    string;
