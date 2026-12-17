@@ -227,8 +227,15 @@ export class Guardrails {
   checkPostAction(
     action: AgentAction,
     resultSnapshot: PageSnapshot,
-    /** The page before the action. Phrases it already showed are not the action's doing. */
-    beforeSnapshot?: PageSnapshot,
+    {
+      before: beforeSnapshot,
+      allowedUrl,
+    }: {
+      /** The page before the action. Phrases it already showed are not the action's doing. */
+      before?: PageSnapshot;
+      /** A URL the user approved: landing exactly there is fine, a redirect elsewhere is not. */
+      allowedUrl?: string;
+    } = {},
   ): SafetyCheckResult {
     // Every action that can change what page we are on or what it did.
     // Scrolling, waiting and reading cannot, so they are not re-checked.
@@ -241,7 +248,7 @@ export class Guardrails {
     //    guard should already have stopped these; this catches anything it
     //    cannot see, such as server-side redirects.
     const url = resultSnapshot.url ?? "";
-    const nav = this.checkNavigationUrl(url);
+    const nav = url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
     if (!nav.allowed) {
       const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
       logger.warn(`[Guardrails Post-Action] ${msg}`);

@@ -357,9 +357,9 @@ export class Agent {
               result = { ...result, error: undefined, violation: undefined };
             } else if (violation.stage === "network" && violation.url) {
               // The action already ran; only its navigation was stopped.
-              // Load that one page rather than repeating the action.
-              logger.warn(`[HITL] Approved. Loading ${violation.url} once.`);
-              result = await executor.allowNavigation(violation.url, { activeSubtask });
+              // Let that one navigation through (see allowNavigation).
+              logger.warn(`[HITL] Approved. Allowing ${violation.method ?? "GET"} ${violation.url} once.`);
+              result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask });
             } else {
               logger.warn("[HITL] Approved. Running this action once without guardrails.");
               result = await executor.run(action, snapshot, { approved: true, activeSubtask });

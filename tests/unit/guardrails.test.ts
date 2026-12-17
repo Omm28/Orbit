@@ -87,19 +87,19 @@ describe("Guardrails.checkPostAction", () => {
 
   it("ignores a phrase the page already showed before the action", () => {
     const before = after("https://www.google.com/help", "FAQ: what happens when your order placed email arrives?");
-    const r = guardrails.checkPostAction(click, { ...before }, before);
+    const r = guardrails.checkPostAction(click, { ...before }, { before });
     expect(r.allowed).toBe(true);
   });
 
   it("flags a phrase that appears again after the action, even if the page mentioned it before", () => {
     const before = after("https://www.google.com/help", "FAQ: order placed emails");
-    const r = guardrails.checkPostAction(click, after(before.url, "FAQ: order placed emails. Order placed!"), before);
+    const r = guardrails.checkPostAction(click, after(before.url, "FAQ: order placed emails. Order placed!"), { before });
     expect(r.allowed).toBe(false);
   });
 
   it("compares with the previous page only when the action stayed on the same URL", () => {
     const before = after("https://www.google.com/a", "order placed");
-    const r = guardrails.checkPostAction(click, after("https://www.google.com/b", "order placed"), before);
+    const r = guardrails.checkPostAction(click, after("https://www.google.com/b", "order placed"), { before });
     expect(r.allowed).toBe(false);
   });
 

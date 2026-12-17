@@ -1,4 +1,6 @@
 import fs from "fs";
+import http from "http";
+import type { AddressInfo } from "net";
 import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -49,8 +51,9 @@ describe("approval and the network guard", () => {
     const ctx = await browser.newContext();
     await ctx.route(/^https:\/\/(good|offsite)\.test\//, (route) => {
       const url = route.request().url();
+      const request = route.request();
       const body = url.includes("redirect") ? `<script>location.href = "https://offsite.test/after-redirect"</script>landing`
-        : `<title>${url}</title>page at ${url}`;
+        : `<title>${url}</title>${request.method()} ${url} ${request.postData() ?? ""}`;
       return route.fulfill({ contentType: "text/html", body });
     });
     const guardrails = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["good.test"] });
@@ -78,7 +81,7 @@ describe("approval and the network guard", () => {
     expect(blocked.violation?.url).toBe("https://offsite.test/next");
     expect(saves).toBe(1);
 
-    const allowed = await executor.allowNavigation("https://offsite.test/next");
+    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: snap });
     expect(allowed.violation).toBeUndefined();
     expect(page.url()).toBe("https://offsite.test/next");
     expect(saves).toBe(1);
@@ -106,5 +109,48 @@ describe("approval and the network guard", () => {
     expect(approved.violation?.url).toBe("https://offsite.test/after-redirect");
     expect(page.url()).not.toContain("offsite.test");
     await ctx.close();
+  });
+
+  it("approving a blocked form POST sends the form, not an empty GET", async () => {
+    const { ctx, pm, page, executor } = await setup();
+    await page.setContent(`<form method="post" action="https://offsite.test/submit"><input name="q" value="hello"><button>Send</button></form>`);
+    const snap = await pm.snapshot();
+    const click = { action: "click" as const, orbitId: snap.elements.find((e) => e.tag === "button")!.orbitId };
+
+    const blocked = await executor.run(click, snap);
+    expect(blocked.violation?.stage).toBe("network");
+    expect(blocked.violation?.method).toBe("POST");
+
+    // The error page replaced the form, so the action runs on a fresh copy, as the agent would after approval.
+    await page.goto("https://good.test/start");
+    await page.setContent(`<form method="post" action="https://offsite.test/submit"><input name="q" value="hello"><button>Send</button></form>`);
+    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: await pm.snapshot() });
+    expect(allowed.violation).toBeUndefined();
+    expect(await page.textContent("body")).toContain("POST https://offsite.test/submit q=hello");
+    await ctx.close();
+  });
+
+  it("still checks where an approved navigation ends up: a server redirect elsewhere is flagged", async () => {
+    // A real server: Playwright routing does not see server-side redirects,
+    // which is exactly the gap the post-action check covers.
+    const server = http.createServer((req, res) => {
+      if (req.url === "/server-redirect") { res.writeHead(302, { location: "/landed" }); res.end(); return; }
+      res.writeHead(200, { "content-type": "text/html" }); res.end("<p>landed</p>");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    const { ctx, executor } = await setup();
+    try {
+      const url = `http://127.0.0.1:${port}/server-redirect`;
+      const allowed = await executor.allowNavigation(
+        { url, method: "GET" },
+        { action: { action: "navigate", url }, snapshot: { url: "", title: "", elements: [] } },
+      );
+      expect(allowed.snapshot?.url).toBe(`http://127.0.0.1:${port}/landed`);
+      expect(allowed.violation?.stage).toBe("post-action");
+    } finally {
+      await ctx.close();
+      server.close();
+    }
   });
 });

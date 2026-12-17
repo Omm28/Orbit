@@ -51,25 +51,42 @@ export class Executor {
     opts: { approved?: boolean; activeSubtask?: string } = {},
   ): Promise<StepResult> {
     const approved = !!opts.approved;
-    return this.execute(action, currentSnapshot, { approved, bypassGuard: approved, activeSubtask: opts.activeSubtask });
+    return this.execute(action, currentSnapshot, {
+      checkBefore: !approved, checkAfter: !approved, bypassGuard: approved, activeSubtask: opts.activeSubtask,
+    });
   }
 
   /**
-   * The user approved a navigation the network guard blocked. Loads exactly
-   * that URL instead of repeating the action, which has already run (a
-   * click that saved something and then navigated must not run twice).
+   * The user approved a navigation the network guard blocked. Only that URL
+   * is let through, and the page it ends on is still checked: a server-side
+   * redirect from it (which routing cannot see) is caught there.
+   *
+   * A GET is loaded directly rather than repeating the action, which has
+   * already run (a click that saved something and then navigated must not
+   * run twice). A form POST never reached the server, so the action itself
+   * is repeated to send it; loading the URL with GET would drop the form.
    */
-  async allowNavigation(url: string, opts: { activeSubtask?: string } = {}): Promise<StepResult> {
-    const action: AgentAction = { action: "navigate", url };
+  async allowNavigation(
+    blocked: { url: string; method?: string },
+    original: { action: AgentAction; snapshot: PageSnapshot },
+    opts: { activeSubtask?: string } = {},
+  ): Promise<StepResult> {
+    const isGet = (blocked.method ?? "GET").toUpperCase() === "GET";
+    const action: AgentAction = isGet ? { action: "navigate", url: blocked.url } : original.action;
+    const snapshot = isGet ? { url: "", title: "", elements: [] } : original.snapshot;
     // No general bypass here: only this URL is let through.
-    const run = () => this.execute(action, { url: "", title: "", elements: [] }, { approved: true, bypassGuard: false, activeSubtask: opts.activeSubtask });
-    return this.navigationGuard ? this.navigationGuard.allowingOnly(url, run) : run();
+    const run = () => this.execute(action, snapshot, {
+      checkBefore: !isGet, checkAfter: true, bypassGuard: false, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
+    });
+    return this.navigationGuard ? this.navigationGuard.allowingOnly(blocked.url, run) : run();
   }
 
   private async execute(
     action: AgentAction,
     currentSnapshot: PageSnapshot,
-    { approved, bypassGuard, activeSubtask }: { approved: boolean; bypassGuard: boolean; activeSubtask?: string },
+    { checkBefore, checkAfter, bypassGuard, allowedUrl, activeSubtask }: {
+      checkBefore: boolean; checkAfter: boolean; bypassGuard: boolean; allowedUrl?: string; activeSubtask?: string;
+    },
   ): Promise<StepResult> {
     const result: StepResult = { action };
 
@@ -81,7 +98,7 @@ export class Executor {
     }
 
     // Check Safety Guardrails before execution
-    const safety = approved ? { allowed: true } as const : this.guardrails.check(action, currentSnapshot);
+    const safety = checkBefore ? this.guardrails.check(action, currentSnapshot) : { allowed: true } as const;
     if (!safety.allowed) {
       const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
       logger.warn(`Guardrails: ${violation.reason}`);
@@ -108,8 +125,8 @@ export class Executor {
 
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
-      if (result.snapshot && !approved) {
-        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, currentSnapshot);
+      if (result.snapshot && checkAfter) {
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl });
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
           logger.warn(`[Post-Action Guardrail] ${violation.reason}`);
@@ -134,7 +151,7 @@ export class Executor {
     // also throws net::ERR_BLOCKED_BY_CLIENT).
     const blocked = this.navigationGuard?.takeBlocked() ?? [];
     if (blocked.length > 0) {
-      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`, blocked[0].url);
+      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`, blocked[0].url, blocked[0].method);
       result.violation = violation;
       result.error = violation.message;
     }

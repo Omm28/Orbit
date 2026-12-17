@@ -31,6 +31,7 @@ function fakeRequest(url: string, opts: { navigation?: boolean; mainFrame?: bool
   const { navigation = true, mainFrame = true } = opts;
   return {
     url: () => url,
+    method: () => "GET",
     isNavigationRequest: () => navigation,
     frame: () => ({ parentFrame: () => (mainFrame ? null : {}) }),
   };
