@@ -11,6 +11,7 @@
 //  and the network guard then stops the checkout page itself.
 // ──────────────────────────────────────────────────
 
+import "./demo/free";
 import "dotenv/config";
 import fs from "fs";
 import http from "http";
