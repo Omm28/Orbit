@@ -85,7 +85,8 @@ export interface FallbackOptions {
  */
 export class FallbackClient implements LLMClient {
   private primaryAvailableAt = 0;
-  private primaryDisabled = false;
+  /** Set when the primary rejected our key; reported with every later failure. */
+  private primaryAuthError?: unknown;
   private readonly cooldownMs: number;
   private readonly timeoutMs: number;
   private readonly now: () => number;
@@ -100,25 +101,37 @@ export class FallbackClient implements LLMClient {
     this.now = options.now ?? Date.now;
   }
 
-  /** Builds clients from provider names; a provider that fails to initialise is treated as missing. */
-  static create(primaryProvider: string, backupProvider = "ollama", options?: FallbackOptions): FallbackClient {
-    const tryCreate = (name: string, role: string): LLMClient | null => {
+  /**
+   * Builds clients from provider names. A backup that fails to initialise is
+   * left out with a warning; a primary that fails is an error unless there
+   * is a backup to use instead, so a missing key is reported before the
+   * browser even starts.
+   */
+  static create(primaryProvider: string, backupProvider?: string, options?: FallbackOptions): FallbackClient {
+    let primary: LLMClient | null = null;
+    let primaryError: unknown;
+    try {
+      primary = createClient(primaryProvider);
+    } catch (err) {
+      primaryError = err;
+    }
+    let backup: LLMClient | null = null;
+    if (backupProvider && backupProvider.toLowerCase() !== primaryProvider.toLowerCase()) {
       try {
-        return createClient(name);
+        backup = createClient(backupProvider);
       } catch (err: any) {
-        logger.warn(`Could not initialise ${role} LLM provider "${name}": ${err.message ?? err}`);
-        return null;
+        logger.warn(`Could not start the backup model "${backupProvider}": ${err.message ?? err}`);
       }
-    };
-    const primary = tryCreate(primaryProvider, "primary");
-    const backup = primaryProvider.toLowerCase() === backupProvider.toLowerCase()
-      ? null
-      : tryCreate(backupProvider, "backup");
-    return new FallbackClient({ name: primaryProvider, client: primary }, { name: backupProvider, client: backup }, options);
+    }
+    if (!primary) {
+      if (!backup) throw primaryError;
+      logger.warn(`Could not start "${primaryProvider}" (${(primaryError as Error).message ?? primaryError}); using ${backupProvider}.`);
+    }
+    return new FallbackClient({ name: primaryProvider, client: primary }, { name: backupProvider ?? "none", client: backup }, options);
   }
 
   private primaryUsable(): boolean {
-    if (!this.primary.client || this.primaryDisabled) return false;
+    if (!this.primary.client || this.primaryAuthError) return false;
     // With no backup, a cooldown would only mean failing without trying.
     return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
@@ -128,7 +141,7 @@ export class FallbackClient implements LLMClient {
   }
 
   async chat(messages: ChatMessage[]): Promise<LLMReply> {
-    let primaryError: unknown;
+    let primaryError: unknown = this.primaryAuthError;
 
     if (this.primaryUsable()) {
       try {
@@ -137,7 +150,7 @@ export class FallbackClient implements LLMClient {
         primaryError = err;
         const kind = classifyLlmError(err);
         if (kind === "auth") {
-          this.primaryDisabled = true;
+          this.primaryAuthError = err;
           logger.warn(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
         } else if (kind === "rate_limit" || kind === "network") {
           this.primaryAvailableAt = this.now() + this.cooldownMs;
@@ -154,7 +167,7 @@ export class FallbackClient implements LLMClient {
       } catch (backupError) {
         // The primary was skipped for a cooldown, but the backup is down
         // too: the primary is the only chance left, so try it now.
-        if (!primaryError && this.primary.client && !this.primaryDisabled) {
+        if (!primaryError && this.primary.client) {
           try {
             const reply = await this.ask(this.primary, messages);
             this.primaryAvailableAt = 0;

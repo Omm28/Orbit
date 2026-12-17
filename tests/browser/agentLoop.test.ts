@@ -280,6 +280,17 @@ describe("agent loop, end to end", () => {
     expect(Date.now() - started).toBeLessThan(30_000);
   });
 
+  it("stops at once when the provider rejects the API key, and says how to fix it", async () => {
+    let calls = 0;
+    const badKey: ScriptStep = () => { calls++; throw new Error("400 API key not valid. Please pass a valid API key."); };
+    const { agent } = agentWith([badKey, badKey, badKey]);
+    const result = await agent.run("price");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/rejected the API key.*aistudio\.google\.com\/apikey/);
+    expect(calls).toBe(1);
+  });
+
   it("gives up at the step limit when the model never finishes", async () => {
     const scrolls: ScriptStep[] = Array.from({ length: 4 }, () => () => act({ action: "scroll", direction: "down", amount: 100 }));
     const { agent } = agentWith([() => act({ action: "navigate", url: mock("table.html") }), ...scrolls], 4);

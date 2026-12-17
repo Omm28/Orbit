@@ -5,7 +5,7 @@
 import OpenAI from "openai";
 import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
-import { modelFor } from "./models";
+import { keyHelp, modelFor } from "./models";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 
 /** Plain text, or text plus images as content parts (user messages only). */
@@ -29,7 +29,7 @@ export class OpenAIClient implements LLMClient {
 
   constructor() {
     const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not set in environment variables.");
+    if (!apiKey) throw new Error(`OPENAI_API_KEY is not set. ${keyHelp("openai")}`);
     this.model  = modelFor("openai");
     this.client = new OpenAI({ apiKey });
     logger.info(`LLM: OpenAI / ${this.model}`);

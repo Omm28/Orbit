@@ -5,6 +5,15 @@
 export const PROVIDERS = ["gemini", "openai", "ollama"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
+/** One line telling a user how to get a working key for a provider. */
+export function keyHelp(provider: string): string {
+  switch (provider.toLowerCase()) {
+    case "gemini": return "Get a free key at https://aistudio.google.com/apikey and put it in .env as GEMINI_API_KEY, or set LLM_PROVIDER=ollama to use a local model.";
+    case "openai": return "Create a key at https://platform.openai.com/api-keys and put it in .env as OPENAI_API_KEY, or set LLM_PROVIDER=gemini or ollama.";
+    default:       return "Check the provider settings in .env.";
+  }
+}
+
 /** The model a provider's client will call: its env override, or the default. */
 export function modelFor(provider: Provider): string {
   switch (provider) {

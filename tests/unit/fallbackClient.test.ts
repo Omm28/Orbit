@@ -143,6 +143,26 @@ describe("FallbackClient", () => {
     await expect(ask(client)).rejects.toThrow(/fetch failed/);
     expect(primary.calls).toBe(1);
   });
+
+  it("keeps reporting the rejected key when the backup fails later, not just the backup's error", async () => {
+    const { client, primary, backup } = setup();
+    primary.failNext(new Error("API key not valid"));
+    backup.failNext(new Error("fetch failed"), new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/gemini: API key not valid; ollama: fetch failed/);
+    await expect(ask(client)).rejects.toThrow(/gemini: API key not valid; ollama: fetch failed/);
+  });
+});
+
+describe("FallbackClient.create", () => {
+  it("fails at once, with how to get a key, when the primary has no key and there is no backup", () => {
+    const before = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      expect(() => FallbackClient.create("gemini")).toThrow(/GEMINI_API_KEY is not set\. Get a free key at https:\/\/aistudio/);
+    } finally {
+      if (before !== undefined) process.env.GEMINI_API_KEY = before;
+    }
+  });
 });
 
 describe("timeouts and retry hints", () => {

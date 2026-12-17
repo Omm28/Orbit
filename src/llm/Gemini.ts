@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { ChatMessage } from "../types";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
-import { modelFor } from "./models";
+import { keyHelp, modelFor } from "./models";
 
 export class GeminiClient implements LLMClient {
   private client: GoogleGenAI;
@@ -10,7 +10,7 @@ export class GeminiClient implements LLMClient {
 
   constructor() {
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("GEMINI_API_KEY is not set in environment variables.");
+    if (!apiKey) throw new Error(`GEMINI_API_KEY is not set. ${keyHelp("gemini")}`);
     this.model = modelFor("gemini");
     this.client = new GoogleGenAI({ apiKey });
     logger.info(`LLM: Gemini / ${this.model}`);

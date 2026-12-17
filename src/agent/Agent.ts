@@ -8,7 +8,8 @@ import { BrowserContext, Page } from "playwright";
 import fs   from "fs";
 import { Browser    } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
-import { FallbackClient, retryAfterMs } from "../llm/FallbackClient";
+import { FallbackClient, classifyLlmError, retryAfterMs } from "../llm/FallbackClient";
+import { keyHelp } from "../llm/models";
 import { LLMClient } from "../llm/LLMClient";
 import { Planner, ModelOutputError } from "./Planner";
 import { Executor    } from "./Executor";
@@ -174,8 +175,11 @@ export class Agent {
     let pageManagerRef: PageManager | undefined;
 
     try {
-      // Before the browser starts, so a bad policy path fails at once.
+      // Policy and model first, so a bad policy path or a missing API key
+      // fails at once instead of after the browser has opened.
       const policy = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
+      const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
+      const llm      = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
       await this.browser.launch(this.options.headless, videoDir);
       let context       = this.browser.getContext();
 
@@ -185,8 +189,6 @@ export class Agent {
       const pageManager = new PageManager(context, path.join(this.options.screenshotDir, id));
       pageManagerRef = pageManager;
 
-      const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
-      const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
       const planner  = new Planner(llm, metrics);
       const executor = new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir });
       const checkpointManager = new CheckpointManager();
@@ -283,6 +285,10 @@ export class Agent {
           // provider down). The page is fine, so browser recovery would not
           // help: wait and ask again, and give up only if it keeps failing.
           const message = (err as Error)?.message ?? String(err);
+          // A rejected key will not fix itself: stop now, and say how to fix it.
+          if (classifyLlmError(err) === "auth") {
+            throw new Error(`The model provider rejected the API key. ${message} ${keyHelp(provider)}`);
+          }
           providerFailures++;
           lastError = `Model request failed: ${message}`;
           recorder?.note(`Model request failed: ${message}`);
