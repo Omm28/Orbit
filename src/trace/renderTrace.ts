@@ -4,7 +4,7 @@
 //  Pure: the caller decides how screenshots are turned into image URLs.
 // ──────────────────────────────────────────────────
 
-import type { RunTrace, TraceAction } from "./Trace";
+import type { RunTrace, TraceAction, TraceStep } from "./Trace";
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -13,11 +13,12 @@ const OUTCOME_LABEL: Record<TraceAction["outcome"], string> = {
   ok:       "done",
   failed:   "failed",
   blocked:  "blocked",
-  approved: "approved by user",
+  approved: "approved",
   finish:   "finish",
 };
 
-function describeAction(a: TraceAction["action"]): string {
+/** For traces written before actions had a description. */
+function fallbackDescription(a: TraceAction["action"]): string {
   const { action, ...rest } = a as Record<string, unknown> & { action: string };
   const args = Object.entries(rest)
     .filter(([, v]) => v !== undefined)
@@ -26,49 +27,65 @@ function describeAction(a: TraceAction["action"]): string {
   return args ? `${action}  ${args}` : action;
 }
 
+const seconds = (from: string, to?: string) => (to ? ((Date.parse(to) - Date.parse(from)) / 1000).toFixed(1) + " s" : undefined);
+
+function renderAction(a: TraceAction, imageUrl: (file: string) => string | undefined): string {
+  const img = a.screenshot ? imageUrl(a.screenshot) : undefined;
+  const text = a.description ?? fallbackDescription(a.action);
+  return `<div class="action ${a.outcome}">
+    <div class="action-body">
+      <div class="line"><span class="badge ${a.outcome}">${OUTCOME_LABEL[a.outcome]}</span><code>${escapeHtml(text)}</code></div>
+      ${a.guardrail ? `<div class="detail guard">Guardrail, ${escapeHtml(a.guardrail.stage)}: ${escapeHtml(a.guardrail.message)}</div>` : ""}
+      ${a.error && !a.guardrail ? `<div class="detail">${escapeHtml(a.error)}</div>` : ""}
+      ${a.url ? `<div class="url">→ ${escapeHtml(a.url)}</div>` : ""}
+    </div>
+    ${img ? `<img class="shot" src="${img}" alt="The page after this action" tabindex="0" title="Click to enlarge">` : ""}
+  </div>`;
+}
+
+function renderStep(s: TraceStep, next: TraceStep | undefined, endedAt: string | undefined, imageUrl: (file: string) => string | undefined): string {
+  const took = seconds(s.startedAt, next?.startedAt ?? endedAt);
+  const plan = s.subtasks.length
+    ? `<ol class="plan">${s.subtasks.map((t) => `<li class="${t.status}">${escapeHtml(t.title)}</li>`).join("")}</ol>`
+    : "";
+  const notes = s.notes.map((n) => `<div class="note">${escapeHtml(n)}</div>`).join("");
+  const actions = s.actions.map((a) => renderAction(a, imageUrl)).join("");
+  const seen = s.elements?.length
+    ? `<details class="seen"><summary>What the model saw: ${s.elementCount} numbered elements</summary><pre>${escapeHtml(s.elements.join("\n"))}</pre></details>`
+    : "";
+  const heading = s.step > 0 ? `Step ${s.step}` : "Before the first step";
+  return `<section class="step">
+    <div class="step-head"><h2>${heading}</h2>${took ? `<span class="muted">${took}</span>` : ""}</div>
+    ${s.url ? `<div class="url">${escapeHtml(s.title || "(untitled)")} · ${escapeHtml(s.url)}</div>` : ""}
+    ${s.thought ? `<p class="thought">${escapeHtml(s.thought)}</p>` : ""}
+    ${plan}${notes}${actions || (notes ? "" : `<div class="note">No actions.</div>`)}
+    ${seen}
+  </section>`;
+}
+
 export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => string | undefined = () => undefined): string {
   const status = trace.success ? "Succeeded" : trace.violation ? "Blocked by a guardrail" : trace.endedAt ? "Failed" : "Did not finish";
   const statusClass = trace.success ? "ok" : trace.violation ? "blocked" : "failed";
-  const duration = trace.endedAt ? ((Date.parse(trace.endedAt) - Date.parse(trace.startedAt)) / 1000).toFixed(1) + " s" : "–";
   const actionCount = trace.steps.reduce((n, s) => n + s.actions.length, 0);
 
-  const summaryRows: [string, string][] = [
-    ["Result", `<span class="badge ${statusClass}">${status}</span>`],
-    ["Steps / actions", `${trace.steps.filter((s) => s.step > 0).length} / ${actionCount}`],
-    ["Duration", duration],
+  const facts: [string, string][] = [
+    ["Steps", String(trace.steps.filter((s) => s.step > 0).length)],
+    ["Actions", String(actionCount)],
+    ["Time", seconds(trace.startedAt, trace.endedAt) ?? "–"],
   ];
-  if (trace.answer !== undefined) summaryRows.push(["Answer", escapeHtml(trace.answer)]);
-  if (trace.data !== undefined) summaryRows.push(["Data", `<pre>${escapeHtml(JSON.stringify(trace.data, null, 2))}</pre>`]);
-  if (trace.violation) summaryRows.push(["Guardrail", `${escapeHtml(trace.violation.stage)}: ${escapeHtml(trace.violation.message)}`]);
-  if (trace.error && !trace.violation) summaryRows.push(["Error", escapeHtml(trace.error)]);
   if (trace.metrics) {
     const m = trace.metrics as Record<string, unknown>;
-    if (m.totalTokens !== undefined) summaryRows.push(["Tokens", `${m.totalTokens}${m.tokensEstimated ? " (partly estimated)" : ""}`]);
-    if (m.estimatedCostUsd !== undefined) summaryRows.push(["Cost", escapeHtml(String(m.estimatedCostUsd))]);
+    if (m.totalTokens !== undefined) facts.push(["Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
+    if (m.estimatedCostUsd !== undefined) facts.push(["Cost", String(m.estimatedCostUsd)]);
   }
 
-  const steps = trace.steps.map((s) => {
-    const plan = s.subtasks.length
-      ? `<ul class="plan">${s.subtasks.map((t) => `<li class="${t.status}">${escapeHtml(t.title)}</li>`).join("")}</ul>`
-      : "";
-    const notes = s.notes.map((n) => `<div class="note">${escapeHtml(n)}</div>`).join("");
-    const actions = s.actions.map((a) => {
-      const img = a.screenshot ? imageUrl(a.screenshot) : undefined;
-      return `<div class="action ${a.outcome}">
-        <div><span class="badge ${a.outcome}">${OUTCOME_LABEL[a.outcome]}</span> <code>${escapeHtml(describeAction(a.action))}</code></div>
-        ${a.guardrail ? `<div class="detail">Guardrail (${escapeHtml(a.guardrail.stage)}): ${escapeHtml(a.guardrail.message)}</div>` : ""}
-        ${a.error ? `<div class="detail">${escapeHtml(a.error)}</div>` : ""}
-        ${a.url ? `<div class="url">→ ${escapeHtml(a.url)}</div>` : ""}
-        ${img ? `<details><summary>Screenshot</summary><img src="${img}" alt="Screenshot after the action"></details>` : ""}
-      </div>`;
-    }).join("");
-    const heading = s.step > 0 ? `Step ${s.step}` : "Before the first step";
-    return `<section class="step">
-      <h2>${heading}</h2>
-      ${s.url ? `<div class="url">${escapeHtml(s.title || "(untitled)")} · ${escapeHtml(s.url)} · ${s.elementCount} elements</div>` : ""}
-      ${plan}${notes}${actions || (notes ? "" : `<div class="note">No actions.</div>`)}
-    </section>`;
-  }).join("\n");
+  const outcome: string[] = [];
+  if (trace.answer !== undefined) outcome.push(`<div class="result"><span class="muted">Answer</span><div>${escapeHtml(trace.answer)}</div></div>`);
+  if (trace.data !== undefined) outcome.push(`<div class="result"><span class="muted">Data</span><pre>${escapeHtml(JSON.stringify(trace.data, null, 2))}</pre></div>`);
+  if (trace.violation) outcome.push(`<div class="result guard"><span class="muted">Stopped by the ${escapeHtml(trace.violation.stage)} guardrail</span><div>${escapeHtml(trace.violation.message)}</div></div>`);
+  if (trace.error && !trace.violation) outcome.push(`<div class="result failed"><span class="muted">Error</span><div>${escapeHtml(trace.error)}</div></div>`);
+
+  const steps = trace.steps.map((s, i) => renderStep(s, trace.steps[i + 1], trace.endedAt, imageUrl)).join("\n");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -77,31 +94,63 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbit trace: ${escapeHtml(trace.task.substring(0, 80))}</title>
 <style>
-  :root { color-scheme: light dark; --fg:#1d1d1f; --muted:#6e6e73; --line:#d2d2d7; --bg:#fff; --card:#f5f5f7;
-          --ok:#1a7f37; --failed:#cf222e; --blocked:#9a6700; --approved:#0969da; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#f5f5f7; --muted:#a1a1a6; --line:#3a3a3c; --bg:#111; --card:#1c1c1e; } }
-  body { font: 14px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 920px; margin: 32px auto; padding: 0 16px; }
-  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 0 0 6px; }
-  .task { color: var(--muted); margin-bottom: 16px; }
-  table { border-collapse: collapse; margin-bottom: 24px; } td { padding: 4px 16px 4px 0; vertical-align: top; } td:first-child { color: var(--muted); }
-  .step { border-left: 2px solid var(--line); padding: 4px 0 12px 16px; margin-bottom: 8px; }
+  :root { color-scheme: light dark; --fg:#141110; --muted:#7a6e68; --line:#e6e1de; --bg:#ffffff; --card:#f6f3f1;
+          --accent:#ff4a1c; --ok:#1f7a3a; --failed:#c8261b; --approved:#a15c00; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#f6f1ee; --muted:#a8968c; --line:#33261f; --bg:#120d0b; --card:#1c1512; --ok:#7bd88f; --failed:#ff6b4f; --approved:#f0b35a; } }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); max-width: 980px; margin: 0 auto; padding: 36px 20px 60px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 24px; }
+  .brand { font-weight: 800; font-size: 15px; letter-spacing: .2px; } .brand i { font-style: normal; color: var(--accent); }
+  h1 { font-size: 22px; line-height: 1.3; margin: 10px 0 12px; font-weight: 650; }
+  .status { display: inline-block; font-weight: 650; font-size: 13px; padding: 3px 10px; border-radius: 6px; color: #fff; background: var(--muted); }
+  .status.ok { background: var(--ok); } .status.failed, .status.blocked { background: var(--failed); }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 14px; }
+  .facts div { font-size: 13px; color: var(--muted); } .facts b { display: block; font-size: 17px; color: var(--fg); font-weight: 650; }
+  .result { margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: var(--card); }
+  .result.guard, .result.failed { border-left: 3px solid var(--failed); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .step { position: relative; padding: 0 0 18px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
+  .step::before { content: ""; position: absolute; left: -7px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 2px solid var(--muted); }
+  .step-head { display: flex; align-items: baseline; gap: 10px; } h2 { font-size: 15px; margin: 0; }
   .url { color: var(--muted); font-size: 12px; word-break: break-all; }
-  .plan { margin: 6px 0; padding-left: 20px; color: var(--muted); } .plan .done { text-decoration: line-through; } .plan .in_progress { color: var(--fg); font-weight: 600; }
-  .action { background: var(--card); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
-  .action.blocked { outline: 1px solid var(--blocked); } .action.failed { outline: 1px solid var(--failed); }
-  .detail { font-size: 13px; margin-top: 4px; } .note { font-size: 13px; color: var(--muted); font-style: italic; margin: 4px 0; }
-  code, pre { font: 12px ui-monospace, monospace; } pre { margin: 0; white-space: pre-wrap; }
-  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; color: #fff; background: var(--muted); }
-  .badge.ok, .badge.finish { background: var(--ok); } .badge.failed { background: var(--failed); } .badge.blocked { background: var(--blocked); } .badge.approved { background: var(--approved); }
-  img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
-  summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .thought { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--accent); }
+  .plan { margin: 8px 0; padding-left: 22px; color: var(--muted); font-size: 13px; }
+  .plan .done { text-decoration: line-through; } .plan .in_progress { color: var(--fg); font-weight: 600; }
+  .action { display: flex; gap: 14px; align-items: flex-start; background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .action.blocked, .action.failed { box-shadow: inset 3px 0 0 var(--failed); } .action.approved { box-shadow: inset 3px 0 0 var(--approved); }
+  .action-body { flex: 1; min-width: 0; }
+  .line { display: flex; gap: 8px; align-items: baseline; } .line code { word-break: break-word; }
+  .detail { font-size: 13px; margin-top: 4px; } .detail.guard { color: var(--failed); }
+  .note { font-size: 13px; color: var(--muted); font-style: italic; margin: 4px 0; }
+  code, pre { font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; } pre { margin: 4px 0 0; white-space: pre-wrap; }
+  .badge { flex: none; font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 5px; color: #fff; background: var(--muted); }
+  .badge.ok, .badge.finish { background: var(--ok); } .badge.failed, .badge.blocked { background: var(--failed); } .badge.approved { background: var(--approved); }
+  @media (prefers-color-scheme: dark) { .status, .badge { color: #120d0b; } }
+  .shot { flex: none; width: 168px; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+  .shot.big { position: fixed; inset: 4vh 4vw; width: 92vw; height: 92vh; object-fit: contain; background: rgba(0,0,0,.85); border: 0; z-index: 10; cursor: zoom-out; }
+  .seen summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .seen pre { max-height: 260px; overflow: auto; background: var(--card); padding: 8px 10px; border-radius: 6px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 640px) { .action { flex-direction: column; } .shot { width: 100%; } }
 </style>
 </head>
 <body>
-<h1>Orbit run trace</h1>
-<div class="task">${escapeHtml(trace.task)} · started ${escapeHtml(trace.startedAt.replace("T", " ").substring(0, 19))} UTC</div>
-<table>${summaryRows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>
+<header>
+  <div class="brand">Orbit<i>.</i> <span class="muted">run trace · started ${escapeHtml(trace.startedAt.replace("T", " ").substring(0, 19))} UTC</span></div>
+  <h1>${escapeHtml(trace.task)}</h1>
+  <span class="status ${statusClass}">${status}</span>
+  <div class="facts">${facts.map(([k, v]) => `<div><b>${escapeHtml(v)}</b>${k}</div>`).join("")}</div>
+  ${outcome.join("")}
+</header>
 ${steps}
+<script>
+  // Click a screenshot (or focus it and press Enter) to see it full size.
+  for (const img of document.querySelectorAll(".shot")) {
+    const toggle = () => img.classList.toggle("big");
+    img.addEventListener("click", toggle);
+    img.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") toggle(); });
+  }
+</script>
 </body>
 </html>
 `;

@@ -69,6 +69,8 @@ export interface SessionState {
 // ── Combined LLM response (action + updated plan) ──
 
 export interface LLMResponse {
+  /** The model's one-sentence reason for this step, if it gave one. */
+  thought?:  string;
   subtasks:  Subtask[];
   actions:   AgentAction[];
 }

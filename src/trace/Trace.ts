@@ -9,12 +9,16 @@ import fs from "fs";
 import path from "path";
 import { AgentAction, PageSnapshot, Subtask } from "../types";
 import { renderTraceHtml } from "./renderTrace";
+import { elementLabel } from "../agent/describe";
 import { runId } from "../utils/runId";
 
 export type ActionOutcome = "ok" | "failed" | "blocked" | "approved" | "finish";
 
 export interface TraceAction {
+  /** The action, with text typed into password fields replaced by dots. */
   action:      AgentAction;
+  /** The action in words: click [4] "Buy now". */
+  description?: string;
   outcome:     ActionOutcome;
   error?:      string;
   /** Set when a guardrail stopped the action. */
@@ -30,6 +34,10 @@ export interface TraceStep {
   url:           string;
   title:         string;
   elementCount:  number;
+  /** The numbered elements the model was shown, as [id] tag "label". */
+  elements:      string[];
+  /** The model's one-sentence reason for this step. */
+  thought?:      string;
   subtasks:      Subtask[];
   actions:       TraceAction[];
   /** Recovery, retries and model problems that happened during the step. */
@@ -67,14 +75,17 @@ export class TraceRecorder {
       url:          snapshot.url,
       title:        snapshot.title,
       elementCount: snapshot.elements.length,
+      elements:     snapshot.elements.map((e) => `[${e.orbitId}] ${e.tag}${e.type ? `[${e.type}]` : ""} ${JSON.stringify(elementLabel(snapshot, e.orbitId) ?? "")}`),
       subtasks:     [],
       actions:      [],
       notes:        [],
     });
   }
 
-  plan(subtasks: Subtask[]): void {
-    if (this.current) this.current.subtasks = subtasks.map((s) => ({ ...s }));
+  plan(subtasks: Subtask[], thought?: string): void {
+    if (!this.current) return;
+    this.current.subtasks = subtasks.map((s) => ({ ...s }));
+    this.current.thought = thought;
   }
 
   action(entry: TraceAction): void {
@@ -84,7 +95,7 @@ export class TraceRecorder {
   /** Something worth knowing that is not an action: a retry, a rollback, a model error. */
   note(text: string): void {
     if (this.current) this.current.notes.push(text);
-    else this.trace.steps.push({ step: 0, startedAt: this.now().toISOString(), url: "", title: "", elementCount: 0, subtasks: [], actions: [], notes: [text] });
+    else this.trace.steps.push({ step: 0, startedAt: this.now().toISOString(), url: "", title: "", elementCount: 0, elements: [], subtasks: [], actions: [], notes: [text] });
   }
 
   end(result: Pick<RunTrace, "success" | "answer" | "data" | "error" | "violation" | "metrics">): void {

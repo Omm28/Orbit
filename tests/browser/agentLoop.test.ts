@@ -226,7 +226,8 @@ describe("agent loop, end to end", () => {
     expect(result.tracePath).toBeDefined();
     const html = fs.readFileSync(result.tracePath!, "utf8");
     expect(html).toContain("Blocked by a guardrail");
-    expect(html).toContain("Guardrail (network)");
+    expect(html).toContain("Guardrail, network:");
+    expect(html).toContain("What the model saw");
     expect(html).toContain("data:image/png;base64,");
   });
 

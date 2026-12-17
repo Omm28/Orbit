@@ -19,7 +19,7 @@ import { askYesNo, isNonInteractive, waitForUserEnter } from "../utils/hitl";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
-import { actionPhrase, describeAction } from "./describe";
+import { actionPhrase, describeAction, redact } from "./describe";
 import { Executor } from "./Executor";
 import { ModelOutputError, Planner } from "./Planner";
 
@@ -183,10 +183,11 @@ export class AgentRun {
 
     for (let failures = 1; ; failures++) {
       try {
-        const { actions } = await planner.decide(this.task, this.snapshot, this.session, this.lastResult, vision);
+        const { actions, thought } = await planner.decide(this.task, this.snapshot, this.session, this.lastResult, vision);
         this.lastResult = undefined;
-        recorder?.plan(planner.subtasks);
+        recorder?.plan(planner.subtasks, thought);
         this.showPlan();
+        if (thought) progress.thought(thought);
         return actions;
       } catch (err) {
         const message = (err as Error)?.message ?? String(err);
@@ -283,7 +284,8 @@ export class AgentRun {
         this.session.visitedUrls.push(result.snapshot.url);
       }
       recorder?.action({
-        action,
+        action:     redact(action, before),
+        description: text,
         outcome:    result.error ? "failed" : approved ? "approved" : "ok",
         error:      result.error,
         screenshot: result.screenshotPath,
@@ -337,7 +339,8 @@ export class AgentRun {
       if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       if (round >= 3 || !(await askYesNo(question, { nonInteractive: this.settings.nonInteractive }))) {
         recorder?.action({
-          action, outcome: "blocked", guardrail: { stage: violation.stage, message: violation.reason },
+          action: redact(action, snapshot), description: text,
+          outcome: "blocked", guardrail: { stage: violation.stage, message: violation.reason },
           screenshot: result.screenshotPath, url: result.snapshot?.url,
         });
         throw violation;

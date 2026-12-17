@@ -24,8 +24,9 @@ const SYSTEM_PROMPT = `You are Orbit, an AI browser agent. Your job is to comple
 You control a real browser. Every interactive element on the page is labelled with a unique integer "orbitId".
 You MUST reference elements by their orbitId — do NOT invent CSS selectors.
 
-RESPONSE FORMAT — You MUST return a single valid JSON object with exactly two top-level keys:
+RESPONSE FORMAT — You MUST return a single valid JSON object with these top-level keys:
 {
+  "thought": "One short sentence: what you see on the page and why you chose these actions.",
   "subtasks": [ { "title": "...", "status": "todo" | "in_progress" | "done" } ],
   "actions": [ { ... action object ... } ]
 }
@@ -376,5 +377,10 @@ export function parseModelResponse(raw: string, snapshot: PageSnapshot): LLMResp
       status: (["todo", "in_progress", "done"].includes(String(s.status)) ? s.status : "todo") as Subtask["status"],
     }));
 
-  return { subtasks, actions };
+  // A short note for the trace and the terminal; never required.
+  const thought = typeof obj["thought"] === "string" && obj["thought"].trim()
+    ? obj["thought"].replace(/\s+/g, " ").trim().slice(0, 300)
+    : undefined;
+
+  return { thought, subtasks, actions };
 }

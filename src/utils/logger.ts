@@ -101,6 +101,10 @@ export const progress = {
       : s.status === "in_progress" ? paint(C.bold, `▸ ${s.title}`) : paint(C.gray, s.title)));
     progress.print(`${paint(C.gray, "Plan")}  ${items.join(paint(C.gray, " · "))}`);
   },
+  /** The model's reason for the next actions, dimmed. */
+  thought(text: string): void {
+    progress.print(`      ${paint(C.gray, text)}`);
+  },
   /** `  3  click [4] "Buy now"  ✓` — step is shown on the step's first action only. */
   action(step: number | undefined, text: string, outcome: "ok" | "approved" | "failed" | "blocked"): void {
     const mark = outcome === "ok" ? paint(C.green, "✓")

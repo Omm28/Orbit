@@ -118,6 +118,12 @@ describe("parseModelResponse", () => {
     expect(parseModelResponse("```json\n" + good + "\n```", page).actions).toHaveLength(1);
   });
 
+  it("keeps the model's one-sentence thought when it gives one, and does not need it", () => {
+    const withThought = JSON.stringify({ thought: "  The Go button\n is visible. ", actions: [{ action: "click", orbitId: 4 }] });
+    expect(parseModelResponse(withThought, page).thought).toBe("The Go button is visible.");
+    expect(parseModelResponse(good, page).thought).toBeUndefined();
+  });
+
   it("accepts a single action object under \"action\"", () => {
     expect(parseModelResponse(JSON.stringify({ action: { action: "readPage" } }), page).actions).toEqual([{ action: "readPage" }]);
   });

@@ -27,7 +27,7 @@ describe("trace viewer", () => {
     expect(html).toContain("Step 1");
     expect(html).toContain("Step 2");
     expect(html).toContain("Read the price");
-    expect(html).toContain("Guardrail (pre-action): Risky keyword &quot;buy&quot;");
+    expect(html).toContain("Guardrail, pre-action: Risky keyword &quot;buy&quot;");
     expect(html).toContain("Model request failed: 503");
   });
 
@@ -57,5 +57,24 @@ describe("trace viewer", () => {
     const json = JSON.parse(fs.readFileSync(path.join(path.dirname(htmlPath), "trace.json"), "utf8"));
     expect(json.steps[0].actions[0].outcome).toBe("ok");
     expect(path.basename(path.dirname(htmlPath))).toMatch(/_open_a_page$/);
+  });
+});
+
+describe("trace content", () => {
+  it("shows the model's reason, the elements it saw and each action in words", () => {
+    const rec = new TraceRecorder("Log in");
+    rec.startStep(1, { url: "https://x.test/", title: "Login", elements: [
+      { orbitId: 0, tag: "input", type: "password", placeholder: "Password", enabled: true },
+      { orbitId: 1, tag: "button", text: "Log in", enabled: true },
+    ] });
+    rec.plan([], "The login form is open; filling it in.");
+    rec.action({ action: { action: "click", orbitId: 1 }, description: 'click [1] "Log in"', outcome: "ok" });
+    rec.end({ success: true });
+    const html = renderTraceHtml(rec.trace);
+
+    expect(html).toContain("The login form is open; filling it in.");
+    expect(html).toContain("What the model saw: 2 numbered elements");
+    expect(html).toContain("[0] input[password] &quot;Password&quot;");
+    expect(html).toContain("click [1] &quot;Log in&quot;");
   });
 });

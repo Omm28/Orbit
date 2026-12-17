@@ -29,6 +29,13 @@ function typed(text: string, snapshot: PageSnapshot | undefined, orbitId: number
   return el?.type === "password" ? "••••••" : `"${clip(text)}"`;
 }
 
+/** The action with any text typed into a password field replaced, for logs and traces. */
+export function redact(action: AgentAction, snapshot?: PageSnapshot): AgentAction {
+  if (action.action !== "type") return action;
+  const el = snapshot?.elements.find((e) => e.orbitId === action.orbitId);
+  return el?.type === "password" ? { ...action, text: "••••••" } : action;
+}
+
 /** One line for an action, e.g. `type "laptop" into [0] "Search products"`. */
 export function describeAction(action: AgentAction, snapshot?: PageSnapshot): string {
   switch (action.action) {
