@@ -78,7 +78,7 @@ describe("Guardrails.checkPostAction", () => {
   ])("flags a risky resulting URL: %s", (url) => {
     const r = guardrails.checkPostAction(click, after(url));
     expect(r.allowed).toBe(false);
-    expect(r.reason).toMatch(/risky path pattern/);
+    expect(r.reason).toMatch(/matches the risky URL pattern "/);
   });
 
   it("flags a resulting page on a domain outside the allowlist (e.g. after a redirect)", () => {

@@ -34,12 +34,12 @@ export interface UploadCheckResult extends SafetyCheckResult {
 }
 
 export class Guardrails {
-  private readonly riskyUrlPatterns: RegExp[];
+  private readonly riskyUrlPatterns: { source: string; pattern: RegExp }[];
   private readonly allowedDomains: string[];
   private readonly keywordPatterns: { keyword: string; pattern: RegExp }[];
 
   constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
-    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
+    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((source) => ({ source, pattern: new RegExp(source, "i") }));
     // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
     this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
     // Longest first, so a block names the most specific match ("buy now", not "buy").
@@ -91,11 +91,11 @@ export class Guardrails {
 
     // Servers decode %63heckout to /checkout, so test the decoded form too.
     const forms = [url, decodeRepeatedly(url)];
-    for (const pattern of this.riskyUrlPatterns) {
+    for (const { source, pattern } of this.riskyUrlPatterns) {
       if (forms.some((form) => pattern.test(form))) {
         return {
           allowed: false,
-          reason: `URL "${url}" matches a risky path pattern (${pattern}).`,
+          reason: `${url} matches the risky URL pattern "${source}" (checkout, payment or account deletion).`,
         };
       }
     }
