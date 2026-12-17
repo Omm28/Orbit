@@ -109,7 +109,7 @@ export class Executor {
       // POST-ACTION GUARDRAIL: inspect resulting URL and page text for
       // risky outcomes that slipped past the pre-action check (e.g. obfuscated buttons)
       if (result.snapshot && !approved) {
-        const postSafety = this.guardrails.checkPostAction(action, result.snapshot);
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, currentSnapshot);
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
           logger.warn(`[Post-Action Guardrail] ${violation.reason}`);

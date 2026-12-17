@@ -226,7 +226,9 @@ export class Guardrails {
    */
   checkPostAction(
     action: AgentAction,
-    resultSnapshot: PageSnapshot
+    resultSnapshot: PageSnapshot,
+    /** The page before the action. Phrases it already showed are not the action's doing. */
+    beforeSnapshot?: PageSnapshot,
   ): SafetyCheckResult {
     // Every action that can change what page we are on or what it did.
     // Scrolling, waiting and reading cannot, so they are not re-checked.
@@ -247,10 +249,14 @@ export class Guardrails {
     }
 
     // 2. Confirmation phrases anywhere in the rendered page, not only the
-    //    viewport the model sees.
-    const visibleText = (resultSnapshot.pageText ?? resultSnapshot.textContent ?? "").toLowerCase();
-    for (const phrase of this.policy.riskyConfirmationPhrases) {
-      if (visibleText.includes(phrase)) {
+    //    viewport the model sees, that the action made appear. A help page
+    //    or article that already mentions "order placed" is not a purchase,
+    //    so a phrase only counts if it shows up more often than before.
+    const textOf = (s?: PageSnapshot) => (s?.pageText ?? s?.textContent ?? "").toLowerCase();
+    const afterText = textOf(resultSnapshot);
+    const beforeText = beforeSnapshot && beforeSnapshot.url === resultSnapshot.url ? textOf(beforeSnapshot) : "";
+    for (const phrase of this.policy.riskyConfirmationPhrases.map((p) => p.toLowerCase())) {
+      if (countOccurrences(afterText, phrase) > countOccurrences(beforeText, phrase)) {
         const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;
         logger.warn(`[Guardrails Post-Action] ${msg}`);
         return { allowed: false, reason: msg };
@@ -259,6 +265,12 @@ export class Guardrails {
 
     return { allowed: true };
   }
+}
+
+function countOccurrences(text: string, phrase: string): number {
+  let count = 0;
+  for (let i = text.indexOf(phrase); i !== -1; i = text.indexOf(phrase, i + phrase.length)) count++;
+  return count;
 }
 
 /**
