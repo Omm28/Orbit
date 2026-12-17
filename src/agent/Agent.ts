@@ -174,14 +174,11 @@ export class Agent {
     let pageManagerRef: PageManager | undefined;
 
     try {
+      // Before the browser starts, so a bad policy path fails at once.
+      const policy = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
       await this.browser.launch(this.options.headless, videoDir);
       let context       = this.browser.getContext();
 
-      // A path the caller named must exist; only the default location may be missing.
-      if (typeof this.policy === "string" && !fs.existsSync(this.policy)) {
-        throw new Error(`Safety policy file not found: ${path.resolve(this.policy)}`);
-      }
-      const policy = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
       const guardrails      = new Guardrails(policy);
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);

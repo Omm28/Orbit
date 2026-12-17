@@ -12,8 +12,18 @@ function writeTemp(contents: string): string {
 }
 
 describe("loadPolicy", () => {
-  it("returns the defaults when no policy file exists", () => {
-    expect(loadPolicy(path.join(os.tmpdir(), "does-not-exist.json"))).toEqual(DEFAULT_POLICY);
+  it("returns the defaults when the default policy file does not exist", () => {
+    const before = process.env.ORBIT_POLICY;
+    process.env.ORBIT_POLICY = path.join(os.tmpdir(), "does-not-exist.json");
+    try {
+      expect(loadPolicy()).toEqual(DEFAULT_POLICY);
+    } finally {
+      if (before === undefined) delete process.env.ORBIT_POLICY; else process.env.ORBIT_POLICY = before;
+    }
+  });
+
+  it("fails when a policy file passed in does not exist", () => {
+    expect(() => loadPolicy(path.join(os.tmpdir(), "does-not-exist.json"))).toThrow(/Safety policy file not found/);
   });
 
   it("replaces only the fields the file sets", () => {

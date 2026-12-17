@@ -91,12 +91,17 @@ export const DEFAULT_POLICY: SafetyPolicy = {
 };
 
 /**
- * Loads the safety policy. Looks at ORBIT_POLICY, then ./orbit.policy.json.
- * Fields present in the file replace the defaults; missing fields keep them.
+ * Loads the safety policy. A file passed in must exist; with none, it looks
+ * at ORBIT_POLICY, then ./orbit.policy.json, and uses the defaults if
+ * neither is there. Fields present in the file replace the defaults;
+ * missing fields keep them.
  */
-export function loadPolicy(file = process.env.ORBIT_POLICY ?? "orbit.policy.json"): SafetyPolicy {
-  const resolved = path.resolve(file);
-  if (!fs.existsSync(resolved)) return DEFAULT_POLICY;
+export function loadPolicy(file?: string): SafetyPolicy {
+  const resolved = path.resolve(file ?? process.env.ORBIT_POLICY ?? "orbit.policy.json");
+  if (!fs.existsSync(resolved)) {
+    if (file) throw new Error(`Safety policy file not found: ${resolved}`);
+    return DEFAULT_POLICY;
+  }
 
   let raw: unknown;
   try {
