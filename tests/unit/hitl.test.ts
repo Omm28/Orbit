@@ -39,4 +39,20 @@ describe("askYesNo", () => {
     expect(r.stdout).toBe("ANSWER=false");
     expect(r.stderr).toContain("Allow? [y/N]");
   });
+
+  it("reads each answer in turn when they arrive together, then exits", () => {
+    // Piped answers all arrive before the second question is asked; none may be lost.
+    const script = `require("ts-node/register/transpile-only");
+      const { askYesNo } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      (async () => {
+        const a = await askYesNo("First?");
+        await new Promise((r) => setTimeout(r, 200));
+        const b = await askYesNo("Second?");
+        const c = await askYesNo("Third?");
+        process.stdout.write([a, b, c].join(","));
+      })();`;
+    const r = spawnSync(process.execPath, ["-e", script], { input: "y\nyes\n", encoding: "utf8", timeout: 20_000 });
+    expect(r.stdout).toBe("true,true,false");
+    expect(r.status).toBe(0);
+  });
 });

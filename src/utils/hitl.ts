@@ -13,19 +13,41 @@ export function isNonInteractive(nonInteractive?: boolean): boolean {
   return nonInteractive ?? process.env.NON_INTERACTIVE === "true";
 }
 
-/** Reads one line from stdin; resolves "" if stdin ends without one. */
+// One reader for the whole process. A readline interface per question
+// loses lines: answers typed or piped ahead of the next question arrive
+// while no interface is listening. Lines are queued until asked for, and
+// stdin is paused in between so it never keeps the process alive.
+let reader: readline.Interface | undefined;
+const pendingLines: string[] = [];
+const waiting: ((line: string) => void)[] = [];
+let stdinEnded = false;
+
+function startReader(): readline.Interface {
+  if (reader) return reader;
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const next = waiting.shift();
+    if (next) next(line);
+    else pendingLines.push(line);
+    if (waiting.length === 0) rl.pause();
+  });
+  rl.on("close", () => {
+    stdinEnded = true;
+    for (const next of waiting.splice(0)) next("");
+  });
+  return (reader = rl);
+}
+
+/** Asks on stderr and reads one line from stdin; resolves "" once stdin has ended. */
 export function readLine(question: string): Promise<string> {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  process.stderr.write(question);
+  const queued = pendingLines.shift();
+  if (queued !== undefined) return Promise.resolve(queued);
+  if (stdinEnded) return Promise.resolve("");
+  const rl = startReader();
   return new Promise((resolve) => {
-    let answered = false;
-    rl.question(question, (answer) => {
-      answered = true;
-      rl.close();
-      resolve(answer);
-    });
-    rl.on("close", () => {
-      if (!answered) resolve("");
-    });
+    waiting.push(resolve);
+    rl.resume();
   });
 }
 
