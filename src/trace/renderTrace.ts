@@ -21,7 +21,7 @@ function describeAction(a: TraceAction["action"]): string {
   const { action, ...rest } = a as Record<string, unknown> & { action: string };
   const args = Object.entries(rest)
     .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${k}=${typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v)}`)
+    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
     .join("  ");
   return args ? `${action}  ${args}` : action;
 }

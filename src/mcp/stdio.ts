@@ -11,9 +11,8 @@ import { createOrbitMcpServer } from "./server";
 import { logger, logToStderr } from "../utils/logger";
 
 // stdout carries the MCP protocol: every log line must go to stderr.
+// (Approval prompts are refused by the server itself: see createOrbitMcpServer.)
 logToStderr();
-// There is no one to answer approval prompts, so blocked actions are refused.
-process.env.NON_INTERACTIVE = "true";
 
 async function main(): Promise<void> {
   const server = createOrbitMcpServer();
