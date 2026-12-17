@@ -62,7 +62,10 @@ export class Guardrails {
     this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
     // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
     this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
-    this.keywordPatterns = policy.riskyKeywords.map((keyword) => ({ keyword, pattern: keywordPattern(keyword) }));
+    // Longest first, so a block names the most specific match ("buy now", not "buy").
+    this.keywordPatterns = [...policy.riskyKeywords]
+      .sort((a, b) => b.length - a.length)
+      .map((keyword) => ({ keyword, pattern: keywordPattern(keyword) }));
   }
 
   /**

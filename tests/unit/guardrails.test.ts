@@ -34,6 +34,12 @@ describe("Guardrails.check (pre-action)", () => {
     expect(r.reason).toMatch(/blocked by safety policy/);
   });
 
+  it("names the most specific keyword that matched", () => {
+    const page: PageSnapshot = { url: "https://x.test/", title: "", elements: [{ orbitId: 0, tag: "button", text: "Buy now", enabled: true }] };
+    const r = guardrails.check({ action: "click", orbitId: 0 }, page);
+    expect(r.reason).toContain('the risky keyword "buy now"');
+  });
+
   it("allows file:// URLs only when the policy turns them on", () => {
     const url = "file:///C:/Orbit/tests/evals/mock_pages/signup.html";
     expect(guardrails.check({ action: "navigate", url }, snapshot).allowed).toBe(false);
