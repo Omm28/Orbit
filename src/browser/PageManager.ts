@@ -341,9 +341,10 @@ export class PageManager {
       const inViewport: string[] = [];
       const everywhere: string[] = [];
 
+      // Checks the element and its ancestors: display is not inherited, so a
+      // <p> inside a display:none container has display "block" itself.
       function rendered(el: Element): boolean {
-        const style = el.ownerDocument.defaultView!.getComputedStyle(el);
-        return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+        return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
       }
 
       // offset: position of this document's viewport inside the top page (for iframes)

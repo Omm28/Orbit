@@ -27,6 +27,8 @@ describe("PageManager.snapshot", () => {
       <div style="height: 3000px"></div>
       <p>Far below: payment successful</p>
       <p style="display:none">hidden text</p>
+      <div style="display:none"><p>Order confirmed in a hidden template</p></div>
+      <div style="visibility:hidden"><span>invisible span</span></div>
       <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span>Order confirmed</span>";</script>`);
     await page.frameLocator("#f").getByText("Inside the frame").waitFor();
 
@@ -36,6 +38,8 @@ describe("PageManager.snapshot", () => {
     expect(snap.textContent).not.toContain("Far below");
     expect(snap.pageText).toContain("Far below: payment successful");
     expect(snap.pageText).not.toContain("hidden text");
+    expect(snap.pageText).not.toContain("hidden template");
+    expect(snap.pageText).not.toContain("invisible span");
   });
 
   it("removes ids from the previous snapshot inside shadow roots, so an id can only mean one element", async () => {
