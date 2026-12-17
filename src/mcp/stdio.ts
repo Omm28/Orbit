@@ -10,18 +10,12 @@
 //        "env": { "GEMINI_API_KEY": "..." } } } }
 // ──────────────────────────────────────────────────
 
+import { PACKAGE_ROOT as root } from "../loadEnv";
 import fs from "fs";
 import path from "path";
-import dotenv from "dotenv";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createOrbitMcpServer } from "./server";
 import { logger, logToStderr } from "../utils/logger";
-
-const root = path.resolve(__dirname, "../..");
-// Settings from the client's config win; then .env in the working folder,
-// then .env next to the package (dotenv never overwrites a set variable).
-dotenv.config({ quiet: true });
-dotenv.config({ path: path.join(root, ".env"), quiet: true });
 
 const defaults: Record<string, string> = {
   SCREENSHOTS_DIR: path.join(root, "screenshots"),

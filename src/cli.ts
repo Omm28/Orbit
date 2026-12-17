@@ -5,7 +5,7 @@
 //  See `orbit --help`.
 // ──────────────────────────────────────────────────
 
-import "dotenv/config";
+import "./loadEnv";
 import fs from "fs";
 import path from "path";
 import { Agent, summarizeResult } from "./agent/Agent";
