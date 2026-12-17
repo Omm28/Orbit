@@ -103,6 +103,15 @@ describe("Guardrails.checkPostAction", () => {
     expect(r.allowed).toBe(false);
   });
 
+  it("does not flag Chrome's error page, where a blocked navigation leaves the tab", () => {
+    const r = guardrails.checkPostAction({ action: "goBack" }, after("chrome-error://chromewebdata/"));
+    expect(r.allowed).toBe(true);
+  });
+
+  it("still flags other non-web protocols", () => {
+    expect(guardrails.checkPostAction(click, after("javascript:alert(1)")).allowed).toBe(false);
+  });
+
   it("skips non-interaction actions such as scroll", () => {
     const r = guardrails.checkPostAction(
       { action: "scroll", direction: "down", amount: 300 },

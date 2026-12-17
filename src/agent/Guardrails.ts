@@ -248,7 +248,11 @@ export class Guardrails {
     //    guard should already have stopped these; this catches anything it
     //    cannot see, such as server-side redirects.
     const url = resultSnapshot.url ?? "";
-    const nav = url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
+    // Chrome's error page is where a navigation the guard aborted ends up
+    // (often the page's own redirect, not this action): nothing loaded, so
+    // there is nothing risky to flag.
+    const nothingLoaded = url.startsWith("chrome-error://");
+    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
     if (!nav.allowed) {
       const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
       logger.warn(`[Guardrails Post-Action] ${msg}`);
