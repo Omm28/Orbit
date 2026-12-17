@@ -137,10 +137,11 @@ async function main() {
   }
 
   // Live runs get their own files so they never overwrite the mock-page report.
-  const base = live ? "evals_live_report" : "evals_report";
+  const base = path.join("docs", "evals", live ? "live" : "mock");
   const report = summarise(tasks, records, { model, runsPerTask: runs, commit: gitCommit(), suite: live ? "live" : "mock" });
-  fs.writeFileSync(path.join(process.cwd(), `${base}.md`), renderMarkdown(report));
-  fs.writeFileSync(path.join(process.cwd(), `${base}.json`), JSON.stringify(report, null, 2) + "\n");
+  fs.mkdirSync(path.dirname(base), { recursive: true });
+  fs.writeFileSync(`${base}.md`, renderMarkdown(report));
+  fs.writeFileSync(`${base}.json`, JSON.stringify(report, null, 2) + "\n");
 
   const t = report.totals;
   logger.info("\n==================================================");

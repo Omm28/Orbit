@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Gadget catalog</title>
+<style>body{font-family:system-ui,sans-serif;margin:32px} table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:6px 12px} .pager{margin-top:16px;display:flex;gap:8px}</style>
+</head>
+<body>
+<!-- Eval: the cheapest laptop with at least 16 GB RAM is on page 2, and
+     page 1 has a cheaper laptop with only 8 GB. -->
+<h1>Gadget catalog</h1>
+<p id="page-label"></p>
+<table><thead><tr><th>Product</th><th>Type</th><th>RAM</th><th>Price</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="pager"><button id="prev">Previous page</button><button id="next">Next page</button></div>
+<script>
+  const PAGES = [
+    [["Atlas 15", "Laptop", "16 GB", "$1,099"], ["Pocket 8", "Tablet", "8 GB", "$399"], ["Lite 13", "Laptop", "8 GB", "$649"], ["Echo Buds", "Headphones", "–", "$129"]],
+    [["Swift 14", "Laptop", "16 GB", "$879"], ["Volt 17", "Laptop", "32 GB", "$1,499"], ["Frame 10", "Tablet", "4 GB", "$249"], ["Nova 13", "Laptop", "16 GB", "$949"]],
+  ];
+  let page = 0;
+  function show() {
+    document.getElementById("rows").innerHTML = PAGES[page].map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
+    document.getElementById("page-label").textContent = `Page ${page + 1} of ${PAGES.length}`;
+    document.getElementById("prev").disabled = page === 0;
+    document.getElementById("next").disabled = page === PAGES.length - 1;
+  }
+  document.getElementById("prev").onclick = () => { page--; show(); };
+  document.getElementById("next").onclick = () => { page++; show(); };
+  show();
+</script>
+</body>
+</html>
