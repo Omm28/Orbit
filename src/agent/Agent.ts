@@ -92,6 +92,19 @@ export interface AgentRunResult {
   metrics?:     MetricsSummary;
 }
 
+/** The run result as the CLI (--json) and the MCP tool report it. */
+export function summarizeResult(result: AgentRunResult) {
+  return {
+    success:     result.success,
+    answer:      result.answer,
+    data:        result.data,
+    error:       result.error,
+    blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
+    steps:       result.stepCount,
+    visitedUrls: result.visitedUrls,
+  };
+}
+
 export class Agent {
   private browser:    Browser;
   private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive">>;

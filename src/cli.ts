@@ -8,7 +8,7 @@
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
-import { Agent } from "./agent/Agent";
+import { Agent, summarizeResult } from "./agent/Agent";
 import { logger, logToStderr } from "./utils/logger";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
@@ -54,17 +54,8 @@ async function run(opts: CliOptions): Promise<number> {
   const result = await agent.run(task, { outputSchema });
 
   if (opts.json) {
-    process.stdout.write(JSON.stringify({
-      success:     result.success,
-      answer:      result.answer,
-      data:        result.data,
-      error:       result.error,
-      blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
-      steps:       result.stepCount,
-      visitedUrls: result.visitedUrls,
-      tracePath:   result.tracePath,
-      metrics:     result.metrics,
-    }, null, 2) + "\n");
+    const summary = { ...summarizeResult(result), tracePath: result.tracePath, metrics: result.metrics };
+    process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
   } else if (result.data !== undefined) {
     logger.success(`Data:\n${JSON.stringify(result.data, null, 2)}`);
   }

@@ -8,7 +8,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { Agent, AgentOptions } from "../agent/Agent";
+import { Agent, AgentOptions, summarizeResult } from "../agent/Agent";
 
 export type AgentFactory = (options: AgentOptions) => Pick<Agent, "run">;
 
@@ -55,17 +55,8 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): McpServer {
 
       try {
         const result = await run;
-        const summary = {
-          success:     result.success,
-          answer:      result.answer,
-          data:        result.data,
-          blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
-          error:       result.success ? undefined : result.error,
-          steps:       result.stepCount,
-          visitedUrls: result.visitedUrls,
-        };
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(summarizeResult(result), null, 2) }],
           isError: !result.success,
         };
       } catch (err: any) {
