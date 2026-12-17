@@ -8,20 +8,10 @@
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
-import readline from "readline";
 import { Agent } from "./agent/Agent";
 import { logger, logToStderr } from "./utils/logger";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
-
-function askForTask(output: NodeJS.WritableStream): Promise<string> {
-  const rl = readline.createInterface({ input: process.stdin, output });
-  return new Promise((resolve) => {
-    rl.question("\nEnter your browser task: ", (answer) => {
-      rl.close();
-      resolve(answer.trim());
-    });
-  });
-}
+import { readLine } from "./utils/hitl";
 
 function readSchema(file: string): object {
   const resolved = path.resolve(file);
@@ -46,7 +36,9 @@ async function run(opts: CliOptions): Promise<number> {
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
   if (opts.policy && !fs.existsSync(opts.policy)) throw new UsageError(`Policy file not found: ${path.resolve(opts.policy)}`);
 
-  const task = opts.task || (opts.nonInteractive ? "" : await askForTask(opts.json ? process.stderr : process.stdout));
+  // readLine prompts on stderr and returns "" if stdin is closed, which
+  // ends in the "No task given" usage error instead of a silent exit 0.
+  const task = opts.task || (opts.nonInteractive ? "" : (await readLine("\nEnter your browser task: ")).trim());
   if (!task) throw new UsageError("No task given.");
 
   const agent = new Agent({
