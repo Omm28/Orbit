@@ -5,6 +5,7 @@
 import OpenAI from "openai";
 import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
+import { modelFor } from "./models";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 
 /** Plain text, or text plus images as content parts (user messages only). */
@@ -29,7 +30,7 @@ export class OpenAIClient implements LLMClient {
   constructor() {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) throw new Error("OPENAI_API_KEY is not set in environment variables.");
-    this.model  = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+    this.model  = modelFor("openai");
     this.client = new OpenAI({ apiKey });
     logger.info(`LLM: OpenAI / ${this.model}`);
   }

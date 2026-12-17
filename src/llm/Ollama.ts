@@ -1,6 +1,7 @@
 import { ChatMessage } from "../types";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
+import { modelFor } from "./models";
 
 export class OllamaClient implements LLMClient {
   private baseUrl: string;
@@ -8,7 +9,7 @@ export class OllamaClient implements LLMClient {
 
   constructor() {
     this.baseUrl = process.env.OLLAMA_BASE_URL ?? "http://localhost:11434";
-    this.model = process.env.OLLAMA_MODEL ?? "llama3.1:8b";
+    this.model = modelFor("ollama");
     logger.info(`LLM: Ollama / ${this.model} at ${this.baseUrl}`);
   }
 

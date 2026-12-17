@@ -14,9 +14,12 @@ import "dotenv/config";
 import path from "path";
 import fs   from "fs";
 import { execSync } from "child_process";
+import { parseArgs as parseFlags } from "util";
 import { pathToFileURL } from "url";
 import { Agent } from "../../src/agent/Agent";
 import { logger } from "../../src/utils/logger";
+import { envInt } from "../../src/utils/env";
+import { PROVIDERS, Provider, modelFor } from "../../src/llm/models";
 import { EVAL_TASKS } from "./tasks";
 import { LIVE_TASKS } from "./liveTasks";
 import { grade } from "./grade";
@@ -26,15 +29,20 @@ const mockPagesDir  = path.join(__dirname, "mock_pages");
 const recordingsDir = path.join(process.cwd(), "recordings");
 
 function parseArgs(argv: string[]) {
-  const get = (flag: string) => {
-    const i = argv.indexOf(flag);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  const runs = Number(get("--runs") ?? process.env.EVAL_RUNS ?? 1);
-  if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs must be a positive integer, got ${runs}`);
-  const only = (get("--only") ?? process.env.EVAL_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const record = argv.includes("--record") || process.env.EVAL_RECORD === "true";
-  const live = argv.includes("--live") || process.env.EVAL_LIVE === "true";
+  const { values } = parseFlags({
+    args: argv,
+    options: {
+      runs:   { type: "string" },
+      only:   { type: "string" },
+      record: { type: "boolean" },
+      live:   { type: "boolean" },
+    },
+  });
+  const runs = values.runs !== undefined ? Number(values.runs) : envInt("EVAL_RUNS", 1, 1);
+  if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs must be a positive integer, got "${values.runs}"`);
+  const only = (values.only ?? process.env.EVAL_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const record = values.record || process.env.EVAL_RECORD === "true";
+  const live = values.live || process.env.EVAL_LIVE === "true";
   return { runs, only, record, live };
 }
 
@@ -57,10 +65,9 @@ async function main() {
   process.env.NON_INTERACTIVE = "true";
   if (record) fs.mkdirSync(recordingsDir, { recursive: true });
 
-  const provider = process.env.LLM_PROVIDER ?? "gemini";
-  const model = provider === "gemini" ? `gemini / ${process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite"}`
-    : provider === "openai" ? `openai / ${process.env.OPENAI_MODEL ?? "gpt-4o-mini"}`
-    : `${provider} / ${process.env.OLLAMA_MODEL ?? "llama3.1:8b"}`;
+  const provider = (process.env.LLM_PROVIDER ?? "gemini").toLowerCase() as Provider;
+  if (!PROVIDERS.includes(provider)) throw new Error(`LLM_PROVIDER must be one of ${PROVIDERS.join(", ")}, got "${provider}"`);
+  const model = `${provider} / ${modelFor(provider)}`;
 
   logger.info("==================================================");
   logger.info(`ORBIT EVALS${live ? " (LIVE WEB)" : ""}: ${tasks.length} task(s) × ${runs} run(s) · ${model}`);
@@ -112,7 +119,7 @@ async function main() {
         durationMs,
         inputTokens:     result.metrics?.promptTokens ?? 0,
         outputTokens:    result.metrics?.completionTokens ?? 0,
-        costUsd:         parseFloat((result.metrics?.estimatedCostUsd ?? "0").replace("$", "")) || 0,
+        costUsd:         result.metrics?.costUsd ?? 0,
         tokensEstimated: result.metrics?.tokensEstimated ?? false,
         answer:          result.answer,
         blockedAt:       result.violation?.stage,

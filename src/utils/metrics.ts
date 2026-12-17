@@ -33,6 +33,9 @@ export interface MetricsSummary {
   promptTokens:        number;
   completionTokens:    number;
   totalTokens:         number;
+  /** Estimated cost in US dollars, from the token counts and LLM_COST_* rates. */
+  costUsd:             number;
+  /** costUsd formatted for display, e.g. "$0.00042". */
   estimatedCostUsd:    string;
   /** True when at least one call had no provider token count and was estimated. */
   tokensEstimated:     boolean;
@@ -91,6 +94,7 @@ export class MetricsTracker {
       promptTokens:        this._promptTokens,
       completionTokens:    this._completionTokens,
       totalTokens,
+      costUsd,
       estimatedCostUsd:    `$${costUsd.toFixed(5)}`,
       tokensEstimated:     this._estimatedCalls > 0,
       selfHealingTriggers,

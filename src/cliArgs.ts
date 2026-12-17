@@ -2,6 +2,7 @@
 //  Orbit – CLI argument parsing (pure, so it can be unit-tested)
 // ──────────────────────────────────────────────────
 
+import { PROVIDERS } from "./llm/models";
 import { parseArgs } from "util";
 
 export const USAGE = `Usage: orbit [run] "<task>" [options]
@@ -44,7 +45,6 @@ export type CliCommand =
 
 export class UsageError extends Error {}
 
-const PROVIDERS = ["gemini", "openai", "ollama"];
 
 export function parseCli(argv: string[]): CliCommand {
   let parsed;
@@ -83,7 +83,7 @@ export function parseCli(argv: string[]): CliCommand {
       throw new UsageError(`--max-steps must be a positive integer, got "${values["max-steps"]}"`);
     }
   }
-  if (values.provider !== undefined && !PROVIDERS.includes(values.provider.toLowerCase())) {
+  if (values.provider !== undefined && !(PROVIDERS as readonly string[]).includes(values.provider.toLowerCase())) {
     throw new UsageError(`--provider must be one of ${PROVIDERS.join(", ")}, got "${values.provider}"`);
   }
 
