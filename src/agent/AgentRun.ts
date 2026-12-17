@@ -11,7 +11,7 @@ import { BrowserContext, Page } from "playwright";
 import { Browser } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
 import { NavigationGuard } from "../browser/NavigationGuard";
-import { classifyLlmError, retryAfterMs } from "../llm/FallbackClient";
+import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
 import { keyHelp } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
@@ -190,7 +190,7 @@ export class AgentRun {
         if (thought) progress.thought(thought);
         return actions;
       } catch (err) {
-        const message = (err as Error)?.message ?? String(err);
+        const message = err instanceof ModelOutputError ? err.message : providerMessage(err);
         if (err instanceof ModelOutputError) {
           // Even the repair attempts failed. Count it as a failed step so the
           // usual recovery (checkpoint, then human help) kicks in.

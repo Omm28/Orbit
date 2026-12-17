@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FallbackClient, classifyLlmError, retryAfterMs, withTimeout } from "../../src/llm/FallbackClient";
+import { FallbackClient, classifyLlmError, providerMessage, retryAfterMs, withTimeout } from "../../src/llm/FallbackClient";
 
 /** A fake model: replies with its name, or throws the next queued error. */
 function fakeModel(name: string) {
@@ -185,5 +185,17 @@ describe("timeouts and retry hints", () => {
     ["503 UNAVAILABLE", undefined],
   ])("reads the provider's retry hint from %j", (message, ms) => {
     expect(retryAfterMs(new Error(message))).toBe(ms);
+  });
+});
+
+describe("providerMessage", () => {
+  it("pulls the one useful sentence out of a JSON error body", () => {
+    const body = JSON.stringify({ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details. For more information, see https://ai.google.dev.", details: [{ retryDelay: "17512s" }] } });
+    expect(providerMessage(new Error(body))).toBe("You exceeded your current quota, please check your plan and billing details.");
+  });
+
+  it("keeps a plain message to its first sentence", () => {
+    expect(providerMessage(new Error("401 Incorrect API key provided: sk-..... You can find your API key at https://x.test."))).toBe("401 Incorrect API key provided: sk-.....");
+    expect(providerMessage("fetch failed")).toBe("fetch failed");
   });
 });

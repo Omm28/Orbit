@@ -58,6 +58,24 @@ export function retryAfterMs(err: unknown): number | undefined {
   return Number.isFinite(seconds) ? Math.ceil(seconds * 1000) : undefined;
 }
 
+/**
+ * The provider's own explanation in one sentence. SDK errors often carry
+ * the whole JSON response body ({"error":{"message":…,"details":[…]}}),
+ * which is unreadable in a terminal.
+ */
+export function providerMessage(err: unknown): string {
+  let text = String((err as any)?.message ?? err);
+  const json = text.indexOf("{");
+  if (json >= 0) {
+    try {
+      const inner = JSON.parse(text.slice(json))?.error?.message;
+      if (typeof inner === "string") text = `${text.slice(0, json).trim()} ${inner}`.trim();
+    } catch { /* not JSON after all */ }
+  }
+  const firstSentence = text.split("\n")[0].split(/(?<=\.)\s+(?=[A-Z])/)[0].trim();
+  return firstSentence.length > 200 ? firstSentence.slice(0, 199) + "…" : firstSentence;
+}
+
 export function createClient(provider: string): LLMClient {
   switch (provider.toLowerCase()) {
     case "gemini": return new GeminiClient();
