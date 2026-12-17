@@ -303,4 +303,5 @@ async function renameRecording(rawPath: string, target: string): Promise<string 
   }
 }
 
-export { sameElement, visionReason } from "./AgentRun";
+export { visionReason } from "./AgentRun";
+export { sameElement } from "./describe";

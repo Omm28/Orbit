@@ -125,9 +125,15 @@ describe("approval and the network guard", () => {
     await ctx.close();
   });
 
-  it("approving a blocked form POST sends the form, not an empty GET", async () => {
+  it("approving a blocked form POST goes back to the form and sends it as filled in", async () => {
     const { ctx, pm, page, executor } = await setup();
-    await page.setContent(`<form method="post" action="https://offsite.test/submit"><input name="q" value="hello"><button>Send</button></form>`);
+    // Answered before the guard runs (newest route first); good.test is allowed anyway.
+    await ctx.route("https://good.test/form", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<form method="post" action="https://offsite.test/submit"><input name="q"><button>Send</button></form>`,
+    }));
+    await page.goto("https://good.test/form");
+    await page.fill("input[name=q]", "hello");
     const snap = await pm.snapshot();
     const click = { action: "click" as const, orbitId: snap.elements.find((e) => e.tag === "button")!.orbitId };
 
@@ -135,11 +141,9 @@ describe("approval and the network guard", () => {
     expect(blocked.violation?.stage).toBe("network");
     expect(blocked.violation?.method).toBe("POST");
 
-    // The error page replaced the form, so the action runs on a fresh copy, as the agent would after approval.
-    await page.goto("https://good.test/start");
-    await page.setContent(`<form method="post" action="https://offsite.test/submit"><input name="q" value="hello"><button>Send</button></form>`);
-    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: await pm.snapshot() });
-    expect(allowed.violation).toBeUndefined();
+    // As the agent does after a yes: no reload by hand.
+    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: snap });
+    expect(allowed.error).toBeUndefined();
     expect(await page.textContent("body")).toContain("POST https://offsite.test/submit q=hello");
     await ctx.close();
   });

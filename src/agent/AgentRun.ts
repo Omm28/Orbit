@@ -19,7 +19,7 @@ import { askYesNo, isNonInteractive, waitForUserEnter } from "../utils/hitl";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
-import { actionPhrase, describeAction, redact } from "./describe";
+import { actionPhrase, describeAction, redact, sameElement } from "./describe";
 import { Executor } from "./Executor";
 import { ModelOutputError, Planner } from "./Planner";
 
@@ -294,7 +294,6 @@ export class AgentRun {
       progress.action(stepLabel, text, result.error ? "failed" : approved ? "approved" : "ok");
 
       if (result.error) {
-        logger.warn(`Action failed: ${result.error}`);
         progress.detail(result.error);
         this.lastError = result.error;
         this.snapshot = result.snapshot ?? this.snapshot;
@@ -410,14 +409,4 @@ export function visionReason(snapshot: PageSnapshot, consecutiveFailures: number
   if (snapshot.elements.length === 0) return "no interactive elements were found on the page";
   if (consecutiveFailures >= 2) return `the last ${consecutiveFailures} steps failed`;
   return undefined;
-}
-
-/** True when orbitId refers to the same element (by what the model sees of it) in both snapshots. */
-export function sameElement(before: PageSnapshot, after: PageSnapshot, orbitId: number): boolean {
-  if (before.url !== after.url) return false;
-  const a = before.elements.find((e) => e.orbitId === orbitId);
-  const b = after.elements.find((e) => e.orbitId === orbitId);
-  if (!a || !b) return false;
-  const keys = ["tag", "id", "name", "type", "text", "placeholder", "ariaLabel", "role", "href"] as const;
-  return keys.every((k) => a[k] === b[k]);
 }

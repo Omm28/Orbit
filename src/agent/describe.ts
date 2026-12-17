@@ -74,3 +74,13 @@ export function actionPhrase(action: AgentAction, snapshot?: PageSnapshot): stri
     default:             return describeAction(action, snapshot);
   }
 }
+
+/** True when orbitId refers to the same element (by what the model sees of it) in both snapshots. */
+export function sameElement(before: PageSnapshot, after: PageSnapshot, orbitId: number): boolean {
+  if (before.url !== after.url) return false;
+  const a = before.elements.find((e) => e.orbitId === orbitId);
+  const b = after.elements.find((e) => e.orbitId === orbitId);
+  if (!a || !b) return false;
+  const keys = ["tag", "id", "name", "type", "text", "placeholder", "ariaLabel", "role", "href"] as const;
+  return keys.every((k) => a[k] === b[k]);
+}

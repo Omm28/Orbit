@@ -23,6 +23,7 @@ import { goBack, goForward, refresh } from "../tools/NavigationActions";
 import { waitForElement, waitForText } from "../tools/Wait";
 import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
+import { sameElement        } from "./describe";
 
 export class Executor {
   private readonly downloadDir:      string;
@@ -66,6 +67,9 @@ export class Executor {
    * already run (a click that saved something and then navigated must not
    * run twice). A form POST never reached the server, so the action itself
    * is repeated to send it; loading the URL with GET would drop the form.
+   * The block left Chromium's error page in place of the form, so Orbit
+   * goes back to it first, and sends it only if it is the same form with
+   * the same values the user saw when they approved.
    */
   async allowNavigation(
     blocked: { url: string; method?: string },
@@ -74,13 +78,33 @@ export class Executor {
   ): Promise<StepResult> {
     const isGet = (blocked.method ?? "GET").toUpperCase() === "GET";
     const action: AgentAction = isGet ? { action: "navigate", url: blocked.url } : original.action;
-    const snapshot = isGet ? { url: "", title: "", elements: [] } : original.snapshot;
+    let snapshot: PageSnapshot = { url: "", title: "", elements: [] };
+    if (!isGet) {
+      const restored = await this.backToForm(original.snapshot, original.action, opts.activeSubtask);
+      if (!restored) {
+        return { action, error: "Could not get back to the form after the block, so it was not sent. Ask for this step again." };
+      }
+      snapshot = restored;
+    }
     // Only this URL is let through. A repeated POST skips the pre-action
     // check only if the user already approved that action.
     const run = () => this.execute(action, snapshot, {
       checkBefore: !isGet && !opts.actionApproved, approved: true, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
     });
     return this.navigationGuard ? this.navigationGuard.allowingOnly(blocked.url, run) : run();
+  }
+
+  /** Leaves the error page a blocked POST left behind; returns the form page if it is unchanged. */
+  private async backToForm(before: PageSnapshot, action: AgentAction, activeSubtask?: string): Promise<PageSnapshot | undefined> {
+    const page = await this.pageManager.getPage();
+    if (page.url().startsWith("chrome-error://")) {
+      await page.goBack({ waitUntil: "domcontentloaded", timeout: 10_000 }).catch(() => null);
+    }
+    const now = await this.pageManager.snapshot(activeSubtask);
+    if ("orbitId" in action && !sameElement(before, now, action.orbitId)) return undefined;
+    const valueOf = (s: PageSnapshot, id: number) => s.elements.find((e) => e.orbitId === id)?.value;
+    const sameValues = before.elements.every((e) => e.value === undefined || valueOf(now, e.orbitId) === e.value);
+    return sameValues ? now : undefined;
   }
 
   private async execute(
@@ -132,8 +156,9 @@ export class Executor {
       }
 
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.error(`Executor error: ${message}`);
+      // Playwright appends a multi-line "Call log"; the first line says what happened.
+      const message = (err instanceof Error ? err.message : String(err)).split("\n")[0].trim();
+      logger.info(`Action failed: ${message}`);
       result.error = message;
 
       try {
@@ -147,7 +172,7 @@ export class Executor {
     // also throws net::ERR_BLOCKED_BY_CLIENT).
     const blocked = this.navigationGuard?.takeBlocked() ?? [];
     if (blocked.length > 0) {
-      const violation = new SafetyViolation("network", `Blocked navigation to ${blocked[0].url}. ${blocked[0].reason}`, blocked[0].url, blocked[0].method);
+      const violation = new SafetyViolation("network", `Stopped before loading: ${blocked[0].reason}`, blocked[0].url, blocked[0].method);
       result.violation = violation;
       result.error = violation.message;
     }
