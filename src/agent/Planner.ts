@@ -289,7 +289,7 @@ export class Planner {
       const reply = await this.llm.chat(messages);
       const raw = reply.text;
       this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw, reply.usage);
-      logger.dim(`[Metrics] LLM responded (${raw.length} chars).`);
+      logger.dim(`Model replied (${raw.length} chars).`);
 
       try {
         const parsed = parseModelResponse(raw, snapshot);

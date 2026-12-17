@@ -35,8 +35,6 @@ export class OpenAIClient implements LLMClient {
   }
 
   async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMReply> {
-    logger.dim(`Sending ${messages.length} message(s) to ${this.model} …`);
-
     const response = await this.client.chat.completions.create({
       model: this.model,
       messages: messages.map(toOpenAIMessage),
@@ -45,7 +43,6 @@ export class OpenAIClient implements LLMClient {
     }, { signal: options.signal });
 
     const content = response.choices[0]?.message?.content ?? "";
-    logger.dim(`LLM responded (${content.length} chars).`);
     return {
       text: content,
       usage: response.usage

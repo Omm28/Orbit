@@ -36,7 +36,6 @@ export class GeminiClient implements LLMClient {
     // No retry here: FallbackClient decides what a failure means (cooldown,
     // backup model) and the agent retries with backoff, honouring any
     // "retry in Ns" hint in the error.
-    logger.dim(`Sending ${messages.length} message(s) to Gemini …`);
     const response = await this.client.models.generateContent({
       model: this.model,
       contents,
@@ -49,7 +48,6 @@ export class GeminiClient implements LLMClient {
     });
 
     const content = response.text ?? "";
-    logger.dim(`LLM responded (${content.length} chars).`);
     const meta = response.usageMetadata;
     return {
       text: content,

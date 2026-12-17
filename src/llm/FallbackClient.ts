@@ -123,12 +123,16 @@ export class FallbackClient implements LLMClient {
     return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
 
+  private ask(side: { name: string; client: LLMClient | null }, messages: ChatMessage[]): Promise<LLMReply> {
+    return withTimeout((signal) => side.client!.chat(messages, { signal }), this.timeoutMs, side.name);
+  }
+
   async chat(messages: ChatMessage[]): Promise<LLMReply> {
     let primaryError: unknown;
 
     if (this.primaryUsable()) {
       try {
-        return await withTimeout((signal) => this.primary.client!.chat(messages, { signal }), this.timeoutMs, this.primary.name);
+        return await this.ask(this.primary, messages);
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
@@ -146,13 +150,13 @@ export class FallbackClient implements LLMClient {
 
     if (this.backup.client) {
       try {
-        return await withTimeout((signal) => this.backup.client!.chat(messages, { signal }), this.timeoutMs, this.backup.name);
+        return await this.ask(this.backup, messages);
       } catch (backupError) {
         // The primary was skipped for a cooldown, but the backup is down
         // too: the primary is the only chance left, so try it now.
         if (!primaryError && this.primary.client && !this.primaryDisabled) {
           try {
-            const reply = await withTimeout((signal) => this.primary.client!.chat(messages, { signal }), this.timeoutMs, this.primary.name);
+            const reply = await this.ask(this.primary, messages);
             this.primaryAvailableAt = 0;
             return reply;
           } catch (err) {
