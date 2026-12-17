@@ -6,7 +6,7 @@ import glob, sys
 from PIL import Image, ImageChops
 
 frames_dir, out = sys.argv[1], sys.argv[2]
-fps = int(sys.argv[3]) if len(sys.argv) > 3 else 15
+fps = int(sys.argv[3]) if len(sys.argv) > 3 else 25
 width = int(sys.argv[4]) if len(sys.argv) > 4 else 960
 
 files = sorted(glob.glob(f"{frames_dir}/f*.png"))

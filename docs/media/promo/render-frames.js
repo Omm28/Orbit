@@ -7,12 +7,13 @@ const { chromium } = require("playwright");
 
 (async () => {
   const out = path.resolve(process.argv[2] || "frames");
-  const fps = Number(process.argv[3] || 15);
+  const fps = Number(process.argv[3] || 25);
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 675 } });
   await page.goto(pathToFileURL(path.join(__dirname, "promo.html")).href + "?capture");
-  await page.evaluate(() => document.fonts.ready);
+  // Fonts load from Google Fonts; element positions are measured after.
+  await page.evaluate(() => window.orbitReady);
   const duration = await page.evaluate(() => window.DURATION);
   const stage = page.locator("#stage");
   const total = Math.round(duration * fps);
