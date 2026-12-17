@@ -56,6 +56,8 @@ export interface AgentOptions {
   /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
   trace?:         boolean;
   traceDir?:      string;
+  /** Where downloadFile saves files. Defaults to DOWNLOAD_DIR, then ./downloads. */
+  downloadDir?:   string;
 }
 
 export interface RunOptions {
@@ -111,6 +113,7 @@ export class Agent {
       vision:        options.vision        ?? (process.env.ORBIT_VISION !== "false"),
       trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
       traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
+      downloadDir:   options.downloadDir   ?? (process.env.DOWNLOAD_DIR ?? "./downloads"),
     };
     this.llm      = options.llm;
     this.provider = options.provider;
@@ -177,7 +180,7 @@ export class Agent {
       const provider = this.provider ?? process.env.LLM_PROVIDER ?? "gemini";
       const llm      = this.llm ?? FallbackClient.create(provider, "ollama");
       const planner  = new Planner(llm, metrics);
-      const executor = new Executor(pageManager, { guardrails, navigationGuard });
+      const executor = new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir });
       const checkpointManager = new CheckpointManager();
 
       for (let step = 1; step <= this.options.maxSteps; step++) {
