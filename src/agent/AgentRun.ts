@@ -269,7 +269,7 @@ export class AgentRun {
         recorder?.note(`The page changed during the bundle; skipped the remaining actions from ${action.action} ${action.orbitId}.`);
         return "ok";
       }
-      planner.recordAction(action);
+      planner.recordAction(redact(action, this.snapshot));
       metrics.recordAction();
       logger.action(describeAction(action, this.snapshot));
 

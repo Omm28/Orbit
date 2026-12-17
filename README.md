@@ -97,7 +97,7 @@ Runs are graded on what actually happened, not on the agent saying it's done: th
 
 **Not measured yet:** three longer tasks added since (`paginated-cheapest`, `validation-retry`, `cart-total-no-order`: a constraint across two catalog pages, recovering from a form error, filling a cart without ordering). The free quota ran out while trying them, and the early runs failed: the model finished without an answer, and did not fix a field after a validation error. They are in [`tests/evals/tasks.ts`](tests/evals/tasks.ts) and on the [roadmap](ROADMAP.md).
 
-No API key is needed for the tests: 237 unit tests, and 59 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 237 unit tests, and 60 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 

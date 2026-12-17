@@ -222,9 +222,12 @@ export class PageManager {
           const checked = !isToggle ? undefined
             : tagName === "input" ? inp.checked
             : el.getAttribute("aria-checked") === "true";
-          const val = !isToggle && (tagName === "input" || tagName === "textarea" || tagName === "select")
+          const rawVal = !isToggle && (tagName === "input" || tagName === "textarea" || tagName === "select")
             ? (el as HTMLInputElement).value
             : undefined;
+          // A password never leaves the browser: the model, trace and terminal
+          // only learn that the field is filled.
+          const val = tagName === "input" && inp.type === "password" ? (rawVal ? "••••••" : undefined) : rawVal;
 
           // Calculate absolute coordinates compensating for same-origin iframes
           let rect = el.getBoundingClientRect();

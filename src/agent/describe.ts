@@ -12,7 +12,8 @@ const clip = (s: string, n = 40) => (s.length > n ? s.slice(0, n - 1) + "…" : 
 export function elementLabel(snapshot: PageSnapshot | undefined, orbitId: number): string | undefined {
   const el = snapshot?.elements.find((e) => e.orbitId === orbitId);
   if (!el) return undefined;
-  const text = [el.text, el.ariaLabel, el.value, el.placeholder, el.title, el.name]
+  const value = el.type === "password" ? undefined : el.value;
+  const text = [el.text, el.ariaLabel, value, el.placeholder, el.title, el.name]
     .find((t) => t && t.trim())?.replace(/\s+/g, " ").trim();
   return text ? clip(text) : el.tag;
 }

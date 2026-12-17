@@ -213,6 +213,24 @@ describe("agent loop, end to end", () => {
     expect(status).not.toMatch(/deleted/i);
   });
 
+  it("never lets a typed password reach the model or the trace", async () => {
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-pw-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: mock("login.html") }),
+      (p) => act({ action: "type", orbitId: idOf(p, 'id="password"'), text: "hunter2-secret" }),
+      (p) => act({ action: "press", orbitId: idOf(p, 'id="password"'), key: "Tab" }),
+      () => act({ action: "finish", answer: "done" }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 6, trace: true, traceDir,
+      nonInteractive: true, screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")) });
+    const result = await agent.run("Log in");
+    expect(llm.prompts.slice(2).join("\n")).toContain("••••••");
+    for (const prompt of llm.prompts) expect(prompt).not.toContain("hunter2-secret");
+    const dir = path.dirname(result.tracePath!);
+    expect(fs.readFileSync(path.join(dir, "trace.json"), "utf8")).not.toContain("hunter2-secret");
+    expect(fs.readFileSync(result.tracePath!, "utf8")).not.toContain("hunter2-secret");
+  });
+
   it("writes an HTML trace that records the blocked action", async () => {
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-e2e-"));
     const llm = scriptedModel([
