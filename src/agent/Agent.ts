@@ -498,52 +498,36 @@ export class Agent {
    * then returns the completed MetricsSummary.
    */
   private async finalizeRun(
-    videoPage: import("playwright").Page | null,
+    videoPage: Page | null,
     metrics: MetricsTracker,
     stepCount: number,
     selfHealingCount: number,
     id: string,
   ): Promise<MetricsSummary> {
-    let recordingPath: string | undefined;
-
-    if (videoPage && this.options.recordVideo) {
-      try {
-        const video = videoPage.video();
-        if (video) {
-          const rawPath = await video.path().catch(() => null);
-          if (rawPath) {
-            const targetPath = path.join(path.dirname(rawPath), `orbit_${id}.webm`);
-            
-            // Wait for Playwright to fully release the file handle
-            let renamed = false;
-            for (let attempt = 1; attempt <= 10; attempt++) {
-              try {
-                if (fs.existsSync(rawPath)) {
-                  fs.renameSync(rawPath, targetPath);
-                  recordingPath = targetPath;
-                  renamed = true;
-                  break;
-                }
-              } catch (err: any) {
-                if (attempt === 10) {
-                  logger.warn(`Could not rename video file after 10 attempts: ${err.message}`);
-                  recordingPath = rawPath;
-                } else {
-                  await new Promise((resolve) => setTimeout(resolve, 200));
-                }
-              }
-            }
-            if (renamed) {
-              logger.success(`Screen recording saved: ${recordingPath}`);
-            }
-          }
-        }
-      } catch (err: any) {
-        logger.warn(`Could not finalize recording: ${err.message}`);
-      }
-    }
-
+    const rawPath = this.options.recordVideo ? await videoPage?.video()?.path().catch(() => null) : null;
+    const recordingPath = rawPath ? await renameRecording(rawPath, path.join(path.dirname(rawPath), `orbit_${id}.webm`)) : undefined;
     return metrics.summary(stepCount, selfHealingCount, recordingPath);
+  }
+}
+
+/**
+ * Gives the run's recording its run id as a name. Playwright may still be
+ * writing the file when the browser closes, so the rename is retried for
+ * up to two seconds; if it never works, the recording keeps its own name.
+ */
+async function renameRecording(rawPath: string, target: string): Promise<string | undefined> {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      fs.renameSync(rawPath, target);
+      logger.success(`Screen recording saved: ${target}`);
+      return target;
+    } catch (err: any) {
+      if (attempt === 10) {
+        logger.warn(`Could not rename the recording: ${err.message}`);
+        return fs.existsSync(rawPath) ? rawPath : undefined;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
   }
 }
 

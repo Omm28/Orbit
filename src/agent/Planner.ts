@@ -197,7 +197,7 @@ export function buildUserMessage(
 
     const last = history[history.length - 1];
     if (last.status === "failed") {
-      msg += `⚠ WARNING: Your last action failed. You MUST choose a DIFFERENT action, orbitId, or strategy now.\n\n`;
+      msg += `WARNING: Your last action failed. You MUST choose a DIFFERENT action, orbitId, or strategy now.\n\n`;
     }
   }
 
@@ -205,7 +205,7 @@ export function buildUserMessage(
   if (snapshot.tabs && snapshot.tabs.length > 1) {
     msg += `OPEN TABS (${snapshot.tabs.length} total):\n`;
     snapshot.tabs.forEach((tab) => {
-      const marker = tab.isActive ? " ◀ ACTIVE" : "";
+      const marker = tab.isActive ? " (active)" : "";
       msg += `  [Tab ${tab.tabId}] ${untrusted(tab.title || "Untitled")} | ${untrusted(tab.url)}${marker}\n`;
     });
     msg += `\nTo switch to a different tab: {"action":"switchTab","tabId":N}\n\n`;
@@ -233,19 +233,14 @@ What is the next single action to take? Respond with updated subtasks + next act
 }
 
 export class Planner {
-  private llm:              LLMClient;
   private executionHistory: HistoryEntry[] = [];
   public  subtasks:         Subtask[]      = [];
-  private metrics?:         MetricsTracker;
 
   constructor(
-    llm: LLMClient,
-    metrics?: MetricsTracker,
+    private readonly llm: LLMClient,
+    private readonly metrics?: MetricsTracker,
     private readonly maxRepairAttempts = envInt("MAX_REPAIR_ATTEMPTS", 2),
-  ) {
-    this.llm     = llm;
-    this.metrics = metrics;
-  }
+  ) {}
 
   getActiveSubtask(): string | undefined {
     return this.subtasks.find((s) => s.status === "in_progress")?.title;
@@ -268,7 +263,7 @@ export class Planner {
 
     // Print ASCII layout preview to the console for DX visualization
     const ascii = renderAsciiPreview(snapshot.elements);
-    logger.dim(`\n📄 Viewport Layout Preview:\n${ascii}\n`);
+    logger.dim(`\nViewport layout:\n${ascii}\n`);
 
     let userMessage = buildUserMessage(task, snapshot, this.executionHistory, session, this.subtasks);
     if (vision) {

@@ -75,6 +75,22 @@ describe("agent loop, end to end", () => {
     }
   });
 
+  it("saves the screen recording under the run's id", async () => {
+    const videoDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-video-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: mock("table.html") }),
+      () => act({ action: "finish" }),
+    ]);
+    const result = await new Agent({
+      llm, headless: true, maxSteps: 3, recordVideo: true, videoDir,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")),
+    }).run("record me");
+
+    const recording = result.metrics?.recordingPath;
+    expect(recording).toMatch(/orbit_.*_record_me\.webm$/);
+    expect(fs.statSync(recording!).size).toBeGreaterThan(0);
+  });
+
   describe("action bundles", () => {
     const fixture = pathToFileURL(path.join(__dirname, "fixtures/bundle.html")).href;
     const status = async ({ page }: { page: any }) => page.innerText("#status");
