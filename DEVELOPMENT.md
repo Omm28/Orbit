@@ -149,6 +149,20 @@ When v2 was "done", I had a separate reviewer go through the code cold, looking 
 
 ---
 
+## After v2: a review from the user's side
+
+The first audit read the code. The second one used Orbit the way someone finding it on GitHub would (read the README, clone, run something, read the output) and scored that, strictly. It came back at 6.3/10. Code and tests were fine; the problems were all at the edges:
+
+- **There was nothing to try without an API key**, and with one, the CLI printed a wall of timestamped debug lines. Now `npm run demo` runs a real browser against a local store with a scripted model, and the default output is a short step view with the model's reasons. The README animation is that demo, not a hand-written imitation of it.
+- **Two safety bugs hid in approval.** Saying yes to "Buy now" switched the network guard off while the click ran, so the checkout page it opened needed no second yes. And approving a blocked form POST repeated the click on Chrome's error page, where the button no longer existed. The browser test for that case reloaded the form by hand, which is exactly the step the agent didn't do.
+- **Piped answers were lost.** Each question opened its own readline interface, so an answer that arrived early went to the old one and the next question waited forever. I found it by running the demo with `printf 'y\ny\n' |`, not from a test.
+- **Settings depended on where you ran from.** A linked `orbit` read `.env` only from the current folder, and the MCP server loaded `.env` after the modules that read it.
+- **Errors were for me, not for users**: a Gemini quota error printed the whole JSON body, Playwright errors came with their call log, and a block said `/\/checkout/i`.
+
+**Lesson:** each of these passed its unit tests. They showed up only when I ran the product end to end as a stranger would, with real input, in a different folder, answering the prompts. I now do that before calling something done.
+
+---
+
 ## What I'd Still Improve
 
 - `collectElements` in `PageManager` does a full DOM walk on every snapshot — for pages with very deep shadow hierarchies this could get expensive. A smarter approach would be to cache the element tree and diff it incrementally.

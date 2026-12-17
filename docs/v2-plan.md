@@ -63,11 +63,11 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Audit (`fix/audit-findings`)
 
-- [x] A cold review of the whole v2 codebase; all 16 findings fixed, one commit each (see `DEVELOPMENT.md` §16)
+- [x] A cold review of the whole v2 codebase; all 16 findings fixed, one commit each (see "v2: what a proper review found" in `DEVELOPMENT.md`)
 
 ## Second audit (`fix/audit-2`)
 
-- [x] A strict review of the product as a user sees it (README, demo, terminal output, trace, install), fixed one finding per commit (see `DEVELOPMENT.md` §17)
+- [x] A strict review of the product as a user sees it (README, demo, terminal output, trace, install), fixed one finding per commit (see "After v2: a review from the user's side" in `DEVELOPMENT.md`)
 
 ---
 

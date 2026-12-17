@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+A second, stricter review, this time of Orbit as a user meets it: the README, the demo, the terminal, the trace and the install. `DEVELOPMENT.md` ("After v2: a review from the user's side") has the story.
+
+### For users
+- `npm run demo`: a local store run that needs no API key. The README animation is that run.
+- The terminal shows a step-by-step view: the plan, the model's one-line reason, each action in words (`click [4] "Buy now"`), and a one-line summary. `--verbose` brings back the full log.
+- `--allow <domain>` lets one run visit a site outside the allowlist, and a block says how to use it.
+- The trace viewer shows the model's reason per step, screenshots inline, step times and the element list the model saw. Passwords are masked in traces.
+- A missing or rejected API key says which variable to set and where to get a key. Provider errors are one sentence, not a JSON dump.
+- `orbit` and `orbit-mcp` find `.env` next to the package when run from another folder.
+
+### Safety
+- Approving a risky click no longer approves where it leads: the network guard used to be switched off while the click ran.
+- An approved form POST is sent from the form, with the values the user approved, instead of failing on Chrome's error page.
+- A policy file adds to the default lists instead of replacing them (`"replaceDefaults": true` to replace); `file://` pages are off by default.
+- Confirmation phrases only count when the action made them appear, and text in hidden containers is ignored.
+
+### Fixes
+- A second approval question no longer hangs when answers are piped.
+- A failed screenshot no longer fails an action that worked.
+- A run stops at once when the provider asks to wait hours, instead of retrying.
+
+### Project
+- Eval reports moved to `docs/evals/`; three longer eval tasks added (not yet measured); CI runs evals only by hand.
+- `package.json`: MIT (it said ISC), repository links, Node 20+, a `files` list, and `prepare` so a git install builds.
+- `ROADMAP.md` is now forward-looking; the v2 plan moved to `docs/v2-plan.md`. CONTRIBUTING rewritten.
+
 ## 2.0.0
 
 v2 is a hardening release: most of it makes existing claims true (the safety layer, the evals, the fallback model) rather than adding features. [docs/v2-plan.md](docs/v2-plan.md) lists every item, and `DEVELOPMENT.md` explains the interesting ones.
