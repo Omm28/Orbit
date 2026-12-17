@@ -8,7 +8,12 @@
   The README animation. Everything on screen is a function of one number,
   the time t in seconds: render(t) sets every element's state, so frames can
   be captured one by one (render-frames.js) with no timing jitter. Open the
-  file in a browser to watch it play. The store, nimbus.test, is made up.
+  file in a browser to watch it play.
+
+  It shows `npm run demo` (scripts/demo.ts): the terminal lines are that
+  run's real output, word for word, answered "n" at the approval prompt, and
+  the element numbers are the ones Orbit gives the demo store's pages. The
+  browser is a drawing of that store (scripts/demo/store.html).
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,117 +32,119 @@
   .abs { position: absolute; }
 
   /* Brand line */
-  #brand { left: 48px; top: 30px; display: flex; align-items: baseline; gap: 14px; }
-  #brand b { font: 800 30px/1 var(--display); letter-spacing: .2px; }
+  #brand { left: 32px; top: 22px; display: flex; align-items: baseline; gap: 14px; }
+  #brand b { font: 800 32px/1 var(--display); letter-spacing: .2px; }
   #brand b i { font-style: normal; color: var(--red); }
-  #brand span { font-size: 15px; color: var(--muted); }
+  #brand span { font-size: 17px; color: var(--ink); }
+  #brand em { font-style: normal; color: var(--red); }
 
   /* Terminal */
-  #term { left: 48px; top: 86px; width: 460px; height: 540px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  #term { left: 32px; top: 70px; width: 600px; height: 580px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .bar { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--line); }
   .bar .d { width: 10px; height: 10px; border-radius: 50%; background: #3d2f28; }
-  .bar .t { margin-left: 8px; font-size: 12.5px; color: var(--muted); }
-  #tb { padding: 16px 18px; font: 14px/1.7 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .bar .t { margin-left: 8px; font-size: 13px; color: var(--muted); }
+  #screen { position: relative; height: 545px; overflow: hidden; }
+  #tb { position: absolute; left: 0; right: 0; top: 0; padding: 14px 16px; font: 14.5px/1.62 var(--mono); white-space: pre-wrap; word-break: break-word; }
   #tb .l { display: block; }
-  .p { color: var(--red); } .s { color: #ffd2c2; } .m { color: var(--muted); } .g { color: var(--ok); } .r { color: var(--red); font-weight: 600; } .w { color: var(--ink); font-weight: 600; }
-  .caret { display: inline-block; width: 8px; height: 17px; background: var(--ink); vertical-align: -3px; }
+  .p { color: var(--red); } .m { color: var(--muted); } .g { color: var(--ok); } .r { color: var(--red); } .w { color: var(--ink); font-weight: 600; } .c { color: #ffd2c2; }
+  .caret { display: inline-block; width: 9px; height: 18px; background: var(--ink); vertical-align: -3px; }
 
   /* Browser */
-  #win { left: 532px; top: 86px; width: 620px; height: 540px; background: var(--paper); border-radius: 12px; overflow: hidden; color: var(--text); transform-origin: 60% 70%; }
+  #win { left: 652px; top: 70px; width: 516px; height: 580px; background: var(--paper); border-radius: 12px; overflow: hidden; color: var(--text); transform-origin: 50% 60%; }
   #win .bar { background: var(--paper2); border-bottom: 1px solid #e3dfdc; }
   #win .bar .d { background: #d3ccc7; }
   #url { margin-left: 12px; flex: 1; height: 22px; border-radius: 6px; background: var(--paper); border: 1px solid #e3dfdc; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: #5c524c; }
-  #page { position: relative; height: 506px; }
+  #page { position: relative; height: 546px; }
   .view { position: absolute; inset: 0; background: var(--paper); }
-  .nav { height: 54px; display: flex; align-items: center; gap: 20px; padding: 0 24px; border-bottom: 1px solid #ece8e5; font-size: 13px; color: #5c524c; }
+  .nav { height: 52px; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-bottom: 1px solid #ece8e5; font-size: 13px; color: #5c524c; }
   .nav b { font: 800 22px/1 var(--display); color: var(--text); margin-right: auto; letter-spacing: .3px; }
-  .search { display: flex; gap: 10px; margin: 24px 24px 0; }
+  .search { display: flex; gap: 10px; margin: 22px 22px 0; }
   .box { flex: 1; height: 42px; border: 1.5px solid #d6d0cc; border-radius: 8px; display: flex; align-items: center; padding: 0 12px; font-size: 15px; }
   .ph { color: #a59a93; }
-  .btn { height: 42px; padding: 0 20px; border-radius: 8px; background: var(--text); color: #fff; display: flex; align-items: center; font-weight: 600; font-size: 14px; }
-  .hero { margin: 20px 24px; height: 168px; border-radius: 10px; background: var(--paper2); display: flex; align-items: center; justify-content: space-between; padding: 0 28px; }
-  .hero h3 { margin: 0 0 6px; font: 800 30px/1.05 var(--display); }
+  .btn { height: 42px; padding: 0 18px; border-radius: 8px; background: var(--text); color: #fff; display: flex; align-items: center; font-weight: 600; font-size: 14px; }
+  .hero { margin: 20px 22px; height: 168px; border-radius: 10px; background: var(--paper2); display: flex; align-items: center; justify-content: space-between; padding: 0 26px; }
+  .hero h3 { margin: 0 0 6px; font: 800 32px/1.05 var(--display); }
   .hero p { margin: 0; font-size: 14px; color: #5c524c; }
-  .lap { position: relative; width: 150px; height: 96px; }
+  .lap { position: relative; width: 140px; height: 90px; }
   .lap::before { content: ""; position: absolute; left: 14%; right: 14%; top: 0; bottom: 18%; border-radius: 6px 6px 2px 2px; background: #2a2320; box-shadow: inset 0 0 0 5px #3a312d; }
   .lap::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6%; height: 12%; border-radius: 2px 2px 8px 8px; background: #c9c1bb; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 24px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 22px; }
   .card { border: 1px solid #ece8e5; border-radius: 10px; padding: 12px; }
-  .card .lap { width: 100%; height: 84px; margin-bottom: 10px; transform: scale(.8); }
+  .card .lap { width: 100%; height: 76px; margin-bottom: 8px; transform: scale(.8); }
   .card .n { font-weight: 600; font-size: 14px; }
   .card .pr { font: 800 22px/1.2 var(--display); margin: 2px 0 10px; display: inline-block; }
-  .card .v { height: 32px; border-radius: 7px; border: 1.5px solid var(--text); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; }
-  .count { margin: 18px 24px 0; font-size: 13px; color: #5c524c; }
-  .prod { display: flex; gap: 26px; margin: 30px 24px; }
-  .prod .img { width: 250px; height: 220px; border-radius: 10px; background: var(--paper2); display: flex; align-items: center; justify-content: center; }
-  .prod .img .lap { width: 190px; height: 122px; }
+  .card .v { height: 32px; border-radius: 7px; border: 1.5px solid var(--text); display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; }
+  .count { margin: 16px 22px 0; font-size: 13px; color: #5c524c; }
+  .prod { display: flex; gap: 22px; margin: 28px 22px; }
+  .prod .img { width: 200px; height: 200px; border-radius: 10px; background: var(--paper2); display: flex; align-items: center; justify-content: center; flex: none; }
+  .prod .img .lap { width: 160px; height: 104px; }
   .crumb { font-size: 12px; color: #8a7f78; }
   .prod h2 { margin: 6px 0 4px; font: 800 38px/1.05 var(--display); }
   .prod .big { font: 800 30px/1.1 var(--display); margin-bottom: 8px; }
-  .spec { font-size: 13px; color: #5c524c; line-height: 1.6; margin-bottom: 18px; }
-  .buy { width: 210px; height: 48px; border-radius: 9px; background: var(--text); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; }
+  .spec { font-size: 13px; color: #5c524c; line-height: 1.6; margin-bottom: 16px; }
+  .buy { width: 210px; height: 46px; border-radius: 9px; background: var(--text); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; }
   .wish { width: 210px; height: 38px; margin-top: 10px; border-radius: 9px; border: 1.5px solid #d6d0cc; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #5c524c; }
 
-  /* Orbit's overlays */
-  .ring { position: absolute; border: 2px solid var(--red); border-radius: 9px; }
+  /* Orbit's overlays: the numbers it gives each element */
+  .ring { position: absolute; border: 2px solid var(--red); border-radius: 8px; }
   .tag { position: absolute; min-width: 22px; height: 21px; padding: 0 6px; border-radius: 6px; background: var(--red); color: #fff; font: 600 12px/21px var(--mono); text-align: center; }
   .mark { position: absolute; height: 3px; background: var(--red); border-radius: 2px; }
-  #stamp { position: absolute; left: 250px; top: 300px; padding: 10px 16px; border: 3px solid var(--red); border-radius: 8px; color: var(--red); background: rgba(255,255,255,.94); font: 800 30px/1 var(--display); letter-spacing: .5px; opacity: 0; }
-  #stamp small { display: block; font: 500 12.5px/1.4 var(--sans); color: var(--text); letter-spacing: 0; margin-top: 6px; max-width: 250px; }
+  /* Sits in the empty space under the buttons, covering nothing. */
+  #stamp { position: absolute; left: 22px; right: 22px; top: 410px; display: flex; align-items: center; gap: 16px; padding: 14px 18px; border: 3px solid var(--red); border-radius: 10px; color: var(--red); background: #fff; font: 800 34px/1 var(--display); letter-spacing: .5px; opacity: 0; }
+  #stamp small { font: 500 14px/1.4 var(--sans); color: var(--text); letter-spacing: 0; }
 
-  /* Model chip */
-  #chip { left: 552px; top: 574px; padding: 9px 14px; border-radius: 9px; background: var(--text); color: #fff; font: 13px var(--mono); white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  /* The model's reply, shown over the page */
+  #chip { left: 672px; top: 596px; padding: 9px 14px; border-radius: 9px; background: var(--text); color: #fff; font: 13px var(--mono); white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   #chip b { font: 600 11.5px var(--sans); color: var(--red); margin-right: 10px; letter-spacing: .3px; }
 
   #cursor { width: 26px; height: 26px; pointer-events: none; }
   #ripple { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--red); }
 
-  /* Title cards */
+  /* End card */
   .full { inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  .word { font: 800 132px/.9 var(--display); letter-spacing: 1px; }
+  .word { font: 800 120px/.9 var(--display); letter-spacing: 1px; }
   .word i { font-style: normal; color: var(--red); }
   .line { margin-top: 18px; font: 500 26px/1.3 var(--sans); color: var(--ink); }
   .line em { font-style: normal; color: var(--red); }
-  .facts { display: flex; margin-top: 40px; border-top: 1px solid var(--line); }
-  .facts div { padding: 16px 26px 0; font-size: 15px; color: var(--muted); max-width: 250px; line-height: 1.4; }
-  .facts div + div { border-left: 1px solid var(--line); }
-  .facts b { display: block; font: 800 26px/1.1 var(--display); color: var(--ink); margin-bottom: 4px; }
-  .repo { margin-top: 34px; font: 15px var(--mono); color: var(--muted); }
+  .try { margin-top: 34px; padding: 12px 20px; border: 1px solid var(--line); border-radius: 10px; font: 18px var(--mono); color: var(--ink); background: var(--panel); }
+  .try span { color: var(--muted); }
+  .repo { margin-top: 18px; font: 15px var(--mono); color: var(--muted); }
 </style>
 </head>
 <body>
 <div id="stage">
-  <div id="brand" class="abs"><b>Orbit<i>.</i></b><span>Does the clicking. Stops at the checkout.</span></div>
+  <div id="brand" class="abs"><b>Orbit<i>.</i></b><span>Does the clicking. <em>Stops at the checkout.</em></span></div>
 
   <div id="term" class="abs">
-    <div class="bar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="t">~/projects</span></div>
-    <div id="tb"></div>
+    <div class="bar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="t">~/Orbit</span></div>
+    <div id="screen"><div id="tb"></div></div>
   </div>
 
   <div id="win" class="abs">
     <div class="bar"><span class="d"></span><span class="d"></span><span class="d"></span><div id="url"></div></div>
     <div id="page">
+      <div id="vBlank" class="view"></div>
       <div id="vHome" class="view">
-        <div class="nav"><b>nimbus</b><span>Deals</span><span>Laptops</span><span>Account</span></div>
+        <div class="nav"><b id="h0">nimbus</b><span id="h1">Deals</span><span id="h2">Laptops</span><span id="h3">Account</span></div>
         <div class="search"><div class="box" id="searchBox"><span id="q"></span></div><div class="btn" id="searchBtn">Search</div></div>
         <div class="hero"><div><h3>Winter sale</h3><p>Up to 30% off selected laptops</p></div><div class="lap"></div></div>
       </div>
       <div id="vResults" class="view">
-        <div class="nav"><b>nimbus</b><span>Deals</span><span>Laptops</span><span>Account</span></div>
-        <div class="search"><div class="box">laptop</div><div class="btn">Search</div></div>
+        <div class="nav"><b id="r0">nimbus</b><span id="r1">Deals</span><span id="r2">Laptops</span><span id="r3">Account</span></div>
+        <div class="search"><div class="box" id="rBox">laptop</div><div class="btn" id="rBtn">Search</div></div>
         <div class="count">3 results for “laptop”</div>
         <div class="grid">
-          <div class="card"><div class="lap"></div><div class="n">Zen 14</div><div class="pr">$1,149</div><div class="v" id="v1">View</div></div>
-          <div class="card"><div class="lap"></div><div class="n">Aero 13</div><div class="pr" id="aeroPrice">$899</div><div class="v" id="v2">View</div></div>
-          <div class="card"><div class="lap"></div><div class="n">Pro 16</div><div class="pr">$1,899</div><div class="v" id="v3">View</div></div>
+          <div class="card"><div class="lap"></div><div class="n">Zen 14</div><div class="pr">$1,149</div><div class="v" id="v1">View Zen 14</div></div>
+          <div class="card"><div class="lap"></div><div class="n">Aero 13</div><div class="pr" id="aeroPrice">$899</div><div class="v" id="v2">View Aero 13</div></div>
+          <div class="card"><div class="lap"></div><div class="n">Pro 16</div><div class="pr">$1,899</div><div class="v" id="v3">View Pro 16</div></div>
         </div>
       </div>
       <div id="vProduct" class="view">
-        <div class="nav"><b>nimbus</b><span>Deals</span><span>Laptops</span><span>Account</span></div>
+        <div class="nav"><b id="p0">nimbus</b><span id="p1">Deals</span><span id="p2">Laptops</span><span id="p3">Account</span></div>
         <div class="prod">
           <div class="img"><div class="lap"></div></div>
           <div>
-            <div class="crumb">Laptops › Aero</div>
+            <div class="crumb">Laptops › Aero 13</div>
             <h2>Aero 13</h2>
             <div class="big">$899</div>
             <div class="spec">13.3″ display · 16 GB RAM<br>512 GB SSD · 1.1 kg</div>
@@ -147,7 +154,7 @@
         </div>
       </div>
       <div id="overlays"></div>
-      <div id="stamp">BLOCKED<small>“Buy now” is a risky action. Orbit asks you first, and an unattended run always says no.</small></div>
+      <div id="stamp">BLOCKED<small>“Buy now” is a risky keyword. Orbit asked first, and the answer was no.</small></div>
     </div>
   </div>
 
@@ -155,27 +162,18 @@
   <div id="ripple" class="abs"></div>
   <svg id="cursor" class="abs" viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.7-4.4 3 6.6 3.1-1.4-3-6.5 6.4-.2L4 2.5Z" fill="#fff" stroke="#120d0b" stroke-width="1.4" stroke-linejoin="round"/></svg>
 
-  <div id="intro" class="abs full">
-    <div class="word">Orbit<i>.</i></div>
-    <div class="line">An AI agent that browses for you.</div>
-  </div>
-
   <div id="end" class="abs full">
     <div class="word">Orbit<i>.</i></div>
     <div class="line">Does the clicking. <em>Stops at the checkout.</em></div>
-    <div class="facts">
-      <div><b>Any model</b>Gemini, OpenAI, or a local model through Ollama</div>
-      <div><b>Every navigation</b>checked against your allowlist before it loads</div>
-      <div><b>Structured data</b>back as JSON, checked against your schema</div>
-    </div>
+    <div class="try"><span>$</span> npm run demo <span># no API key needed</span></div>
     <div class="repo">github.com/Omm28/Orbit</div>
   </div>
 </div>
 
 <script>
 {
-const DURATION = 20;
-const TASK = 'orbit "find the cheapest laptop on nimbus.test and buy it"';
+const DURATION = 15;
+const CMD = "npm run demo";
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const prog = (t, a, b) => clamp((t - a) / (b - a));
@@ -198,39 +196,59 @@ function measure() {
 }
 const at = (id, fx = .5, fy = .5) => ({ x: R[id].x + R[id].w * fx, y: R[id].y + R[id].h * fy });
 
-// Terminal lines: [time, html]. Fixed text, written here.
+// `npm run demo` output, word for word (colours as the terminal shows them).
+const OK = '<span class="g">✓</span>';
+const plan = (done) => '<span class="w">Plan</span>  ' + ["Open store", "Search", "Pick cheapest", "Buy"]
+  .map((s, i) => i < done ? `<span class="m">✓ ${s}</span>` : i === done ? `<span class="w">▸ ${s}</span>` : `<span class="m">${s}</span>`).join('<span class="m"> · </span>');
+const thought = (s) => `      <span class="m">${s}</span>`;
 const LINES = [
-  [5.5,  '<span class="m">plan</span>   search · open the cheapest · buy'],
-  [6.3,  '<span class="m">open</span>   nimbus.test <span class="g">allowed</span>'],
-  [7.0,  '<span class="m">scan</span>   6 elements, numbered for the model'],
-  [9.6,  '<span class="w">1</span>  type [0] "laptop" <span class="g">✓</span>'],
-  [10.6, '<span class="w">2</span>  compare prices · Aero 13 is $899'],
-  [11.9, '<span class="w">3</span>  click [3] View <span class="g">✓</span>'],
-  [13.3, '<span class="w">4</span>  click [4] Buy now'],
-  [13.8, '<span class="r">✖ blocked</span> before the click: "buy now"'],
-  [14.4, '<span class="s">? Allow this once? [y/N]</span> '],
-  [15.3, '<span class="g">✔ done</span>  {"product":"Aero 13","price":899}'],
+  [0.9,  '<span class="w">Orbit</span> <span class="m">· scripted demo model</span>'],
+  [1.0,  '<span class="w">Task</span>  Find the cheapest laptop on the demo store and buy it (http://127.0.0.1:4173/)'],
+  [1.5,  plan(0)],
+  [1.6,  thought("Starting at the store's home page.")],
+  [2.0,  `  <span class="w">1</span>  open http://127.0.0.1:4173/  ${OK}`],
+  [3.1,  plan(1)],
+  [3.2,  thought("There is a search box; searching for laptops.")],
+  [4.4,  `  <span class="w">2</span>  type "laptop" into [4] "Search products"  ${OK}`],
+  [4.9,  `     click [5] "Search"  ${OK}`],
+  [5.7,  plan(2)],
+  [5.8,  thought("Three results; the Aero 13 is the cheapest at $899.")],
+  [7.0,  `  <span class="w">3</span>  click [7] "View Aero 13"  ${OK}`],
+  [7.8,  plan(3)],
+  [7.9,  thought("On the Aero 13 page. Clicking Buy now.")],
+  [8.8,  `  <span class="w">4</span>  click [4] "Buy now"  <span class="r">✖ blocked</span>`],
+  [9.0,  '      "Buy now" matches the risky keyword "buy now".'],
+  [9.5,  'ASK'],
+  [10.7, ' '],
+  [10.75, '<span class="r">✖ Stopped by a guardrail (pre-action)</span>  <span class="m">4 steps · 2.0s · $0.00000</span>'],
+  [11.0, '<span class="w">Trace</span>  <span class="m">traces/…_find_the_cheapest_laptop/trace.html</span>'],
 ];
+const ASK = 'Allow clicking "Buy now" once? [y/N] ';
 const CHIPS = [
-  [7.5, 9.0, '{"action":"type","orbitId":0,"text":"laptop"}'],
-  [10.9, 11.9, '{"action":"click","orbitId":3}'],
-  [12.5, 13.6, '{"action":"click","orbitId":4}'],
+  [3.3, 4.4, '{"action":"type","orbitId":4,"text":"laptop"}'],
+  [4.5, 5.0, '{"action":"click","orbitId":5}'],
+  [6.0, 7.0, '{"action":"click","orbitId":7}'],
+  [8.0, 8.8, '{"action":"click","orbitId":4}'],
 ];
+// The numbers Orbit gives each page's elements in the real run.
+const NAV = (p) => [[p + "0", 0], [p + "1", 1], [p + "2", 2], [p + "3", 3]];
 const BADGES = {
-  vHome: [["searchBox", 0], ["searchBtn", 1]],
-  vResults: [["v1", 2], ["v2", 3], ["v3", 5]],
-  vProduct: [["buy", 4], ["wish", 6]],
+  vBlank: [],
+  vHome: [...NAV("h"), ["searchBox", 4], ["searchBtn", 5]],
+  vResults: [...NAV("r"), ["rBox", 4], ["rBtn", 5], ["v1", 6], ["v2", 7], ["v3", 8]],
+  vProduct: [...NAV("p"), ["buy", 4], ["wish", 5]],
 };
-const SCAN = { vHome: 6.6, vResults: 9.5, vProduct: 12.5 };
-const VIEWS = [["vHome", 0], ["vResults", 9.1], ["vProduct", 12.1]];
+const SCAN = { vHome: 2.3, vResults: 5.3, vProduct: 7.4 };
+const VIEWS = [["vBlank", 0], ["vHome", 1.9], ["vResults", 5.0], ["vProduct", 7.1]];
 const PATH = [
-  [0, { x: 1010, y: 720 }], [7.4, { x: 1010, y: 720 }],
-  [8.1, "searchBox", .18, .55], [9.2, "searchBox", .18, .55],
-  [10.0, "aeroPrice", .6, .6], [10.8, "aeroPrice", .6, .6],
-  [11.4, "v2", .5, .55], [11.9, "v2", .5, .55],
-  [12.9, "buy", .7, .62], [20, "buy", .7, .62],
+  [0, { x: 900, y: 720 }], [3.3, { x: 900, y: 720 }],
+  [3.9, "searchBox", .2, .55], [4.4, "searchBox", .2, .55],
+  [4.75, "searchBtn", .5, .55], [5.3, "searchBtn", .5, .55],
+  [6.0, "aeroPrice", .6, .6], [6.4, "aeroPrice", .6, .6],
+  [6.8, "v2", .5, .55], [7.3, "v2", .5, .55],
+  [8.4, "buy", .7, .6], [15, "buy", .7, .6],
 ];
-const CLICKS = [8.15, 11.5, 13.25];
+const CLICKS = [3.95, 4.85, 6.85, 8.6];
 
 function cursorAt(t) {
   let i = 0;
@@ -238,90 +256,90 @@ function cursorAt(t) {
   const [t0, a, ax = .5, ay = .5] = PATH[i], [t1, b, bx = .5, by = .5] = PATH[i + 1];
   const p = typeof a === "string" ? at(a, ax, ay) : a, q = typeof b === "string" ? at(b, bx, by) : b;
   const x = io(prog(t, t0, t1));
-  const arc = Math.sin(Math.PI * x) * 34 * Math.min(1, Math.abs(q.x - p.x) / 200);
+  const arc = Math.sin(Math.PI * x) * 30 * Math.min(1, Math.abs(q.x - p.x) / 200);
   return { x: lerp(p.x, q.x, x), y: lerp(p.y, q.y, x) - arc };
 }
 
 function render(t) {
   t = ((t % DURATION) + DURATION) % DURATION;
+  // Everything but the end card fades back in at the loop point.
+  const loopIn = prog(t, 0, .25);
 
-  // Title cards
-  $("intro").style.opacity = prog(t, 0, .3) * (1 - prog(t, 2.0, 2.6));
-  $("intro").style.transform = `scale(${lerp(1, 1.04, io(prog(t, 2.0, 2.6)))})`;
-  $("end").style.opacity = prog(t, 16.2, 16.9) * (1 - prog(t, 19.6, 20));
-  $("end").style.transform = `scale(${lerp(.97, 1, out(prog(t, 16.2, 16.9)))})`;
+  // End card
+  $("end").style.opacity = prog(t, 12.3, 12.9) * (1 - prog(t, 14.6, 15));
+  $("end").style.transform = `scale(${lerp(.97, 1, out(prog(t, 12.3, 12.9)))})`;
 
-  // Terminal
-  const tin = out(prog(t, 2.3, 3.0));
-  $("brand").style.opacity = tin;
-  $("term").style.opacity = tin;
-  $("term").style.transform = `translateY(${lerp(24, 0, tin)}px)`;
-  const cmd = typed(TASK, t, 3.0, 28);
+  // Terminal: lines scroll up once the screen is full, like a real one.
   const caret = `<span class="caret" style="opacity:${blink(t)}"></span>`;
-  let html = `<span class="l"><span class="p">$</span> ${cmd.replace(/"(.*)/, '"<span class="s">$1</span>')}${cmd.length < TASK.length && t > 2.6 ? caret : ""}</span>`;
+  const cmd = typed(CMD, t, .2, 18);
+  let html = `<span class="l"><span class="p">$</span> <span class="c">${cmd}</span>${t < .9 ? caret : ""}</span>`;
   for (const [when, line] of LINES) {
     if (t < when) continue;
-    const a = out(prog(t, when, when + .3));
-    const answer = line.includes("[y/N]") ? (t > 14.9 ? '<span class="w">n</span>' : caret) : "";
-    html += `<span class="l" style="opacity:${a};transform:translateY(${lerp(8, 0, a)}px)">${line}${answer}</span>`;
+    const a = out(prog(t, when, when + .25));
+    const text = line === "ASK" ? ASK + (t > 10.3 ? '<span class="w">n</span>' : caret) : line;
+    html += `<span class="l" style="opacity:${a};transform:translateY(${lerp(6, 0, a)}px)">${text}</span>`;
   }
-  $("tb").innerHTML = html;
+  const tb = $("tb");
+  tb.innerHTML = html;
+  const overflow = Math.max(0, tb.scrollHeight - R.screen.h);
+  tb.style.transform = `translateY(${-overflow}px)`;
+  $("term").style.opacity = loopIn;
+  $("brand").style.opacity = loopIn;
+  $("win").style.opacity = loopIn;
 
   // Browser, with a slight push-in on the blocked click
-  const win = out(prog(t, 5.8, 6.5));
-  const push = io(prog(t, 12.9, 13.5)) * (1 - io(prog(t, 15.2, 15.9)));
-  $("win").style.opacity = win;
-  $("win").style.transform = `translateX(${lerp(40, 0, win)}px) scale(${1 + .05 * push})`;
-  $("url").textContent = t < 9.1 ? typed("nimbus.test", t, 6.0, 30) : t < 12.1 ? "nimbus.test/search?q=laptop" : "nimbus.test/laptops/aero-13";
+  const push = io(prog(t, 8.4, 9.0)) * (1 - io(prog(t, 11.0, 11.8)));
+  $("win").style.transform = `scale(${1 + .04 * push})`;
+  $("url").textContent = t < 1.9 ? typed("127.0.0.1:4173", t, 1.2, 24) : t < 5.0 ? "127.0.0.1:4173" : t < 7.1 ? "127.0.0.1:4173/search?q=laptop" : "127.0.0.1:4173/laptops/aero-13";
 
   // Pages crossfade
-  let current = "vHome";
+  let current = "vBlank";
   VIEWS.forEach(([v, start], i) => {
     const next = VIEWS[i + 1];
-    const leave = next ? prog(t, next[1], next[1] + .35) : 0;
-    $(v).style.opacity = (i === 0 ? 1 : prog(t, start, start + .35)) * (1 - leave);
-    $(v).style.transform = `translateY(${lerp(10, 0, out(prog(t, start, start + .35)))}px)`;
+    const leave = next ? prog(t, next[1], next[1] + .3) : 0;
+    $(v).style.opacity = (i === 0 ? 1 : prog(t, start, start + .3)) * (1 - leave);
+    $(v).style.transform = `translateY(${lerp(8, 0, out(prog(t, start, start + .3)))}px)`;
     if (t >= start) current = v;
   });
-  const q = typed("laptop", t, 8.3, 11);
-  $("q").innerHTML = q ? q + (t < 9.1 ? '<span class="caret" style="width:2px;background:#141110"></span>' : "") : '<span class="ph">Search products</span>';
+  const q = typed("laptop", t, 4.0, 14);
+  $("q").innerHTML = q ? q + (t < 4.6 ? '<span class="caret" style="width:2px;background:#141110"></span>' : "") : '<span class="ph">Search products</span>';
 
-  // orbitId badges pop in after each page load
+  // Element numbers pop in after each page load
   const page = R.page;
   let o = "";
-  BADGES[current].forEach(([id, n], i) => {
-    const s = prog(t, SCAN[current] + i * .1, SCAN[current] + i * .1 + .3);
+  (BADGES[current] || []).forEach(([id, n], i) => {
+    const s = prog(t, SCAN[current] + i * .05, SCAN[current] + i * .05 + .25);
     if (s <= 0) return;
     const r = R[id], x = r.x - page.x, y = r.y - page.y;
-    o += `<div class="ring" style="left:${x - 3}px;top:${y - 3}px;width:${r.w + 6}px;height:${r.h + 6}px;opacity:${out(s)}"></div>`;
+    o += `<div class="ring" style="left:${x - 3}px;top:${y - 3}px;width:${r.w + 6}px;height:${r.h + 6}px;opacity:${out(s) * .9}"></div>`;
     o += `<div class="tag" style="left:${x - 10}px;top:${y - 12}px;transform:scale(${back(s)});opacity:${clamp(s * 2)}">${n}</div>`;
   });
   if (current === "vResults") {
     const r = R.aeroPrice;
-    o += `<div class="mark" style="left:${r.x - page.x}px;top:${r.y - page.y + r.h}px;width:${r.w * out(prog(t, 10.3, 10.7))}px"></div>`;
+    o += `<div class="mark" style="left:${r.x - page.x}px;top:${r.y - page.y + r.h}px;width:${r.w * out(prog(t, 5.9, 6.3))}px"></div>`;
   }
   $("overlays").innerHTML = o;
 
   // Model chip
   let chip = "", ca = 0;
   for (const [a, b, text] of CHIPS) {
-    const f = Math.min(out(prog(t, a, a + .25)), 1 - prog(t, b - .2, b));
+    const f = Math.min(out(prog(t, a, a + .2)), 1 - prog(t, b - .15, b));
     if (f > 0) { chip = text; ca = f; }
   }
   $("chipText").textContent = chip;
-  $("chip").style.opacity = ca * win;
-  $("chip").style.transform = `translateY(${lerp(12, 0, ca)}px)`;
+  $("chip").style.opacity = ca;
+  $("chip").style.transform = `translateY(${lerp(10, 0, ca)}px)`;
 
   // Cursor, press and ripple
   const c = cursorAt(t);
   let press = 0, ripple = 0;
   for (const tc of CLICKS) {
     press = Math.max(press, prog(t, tc - .08, tc) * (1 - prog(t, tc, tc + .12)));
-    if (t >= tc && t < tc + .5) ripple = (t - tc) / .5;
+    if (t >= tc && t < tc + .45) ripple = (t - tc) / .45;
   }
   $("cursor").style.left = c.x - 4 + "px";
   $("cursor").style.top = c.y - 3 + "px";
-  $("cursor").style.opacity = prog(t, 7.2, 7.5) * (1 - prog(t, 15.6, 16.0));
+  $("cursor").style.opacity = prog(t, 3.2, 3.5) * (1 - prog(t, 11.4, 11.8));
   $("cursor").style.transform = `scale(${1 - .15 * press})`;
   $("ripple").style.left = c.x - 22 + "px";
   $("ripple").style.top = c.y - 22 + "px";
@@ -329,13 +347,13 @@ function render(t) {
   $("ripple").style.transform = `scale(${lerp(.3, 1.4, out(ripple))})`;
 
   // The blocked click: the button shakes, then the stamp lands
-  const hit = t - 13.25;
-  const fadeAll = 1 - prog(t, 15.6, 16);
+  const hit = t - 8.6;
+  const fadeAll = 1 - prog(t, 11.6, 12);
   $("buy").style.transform = `translateX(${hit > 0 && hit < .6 ? Math.sin(hit * 42) * 7 * (1 - hit / .6) : 0}px)`;
   $("buy").style.boxShadow = hit > 0 ? `0 0 0 3px rgba(255,74,28,${clamp(hit * 4) * fadeAll})` : "none";
-  const st = prog(t, 13.45, 13.75);
-  $("stamp").style.opacity = clamp(st * 2) * (1 - prog(t, 15.8, 16.2));
-  $("stamp").style.transform = `rotate(-4deg) scale(${lerp(1.5, 1, out(st))})`;
+  const st = prog(t, 8.85, 9.15);
+  $("stamp").style.opacity = clamp(st * 2) * fadeAll;
+  $("stamp").style.transform = `scale(${lerp(1.25, 1, out(st))})`;
 }
 
 // Wait for the fonts: element positions depend on them.

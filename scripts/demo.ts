@@ -43,7 +43,7 @@ function serveStore(): Promise<{ url: string; close: () => void }> {
 
 /** Replies a model could give for this task, looked up against the real element list. */
 function scriptedShopper(storeUrl: string): LLMClient {
-  const plan = (done: number) => ["Open the store", "Search for laptops", "Open the cheapest one", "Buy it"]
+  const plan = (done: number) => ["Open store", "Search", "Pick cheapest", "Buy"]
     .map((title, i) => ({ title, status: i < done ? "done" : i === done ? "in_progress" : "todo" }));
   const model = scriptedModel([
     () => ({ thought: "Starting at the store's home page.", subtasks: plan(0), actions: [{ action: "navigate", url: storeUrl }] }),
@@ -59,7 +59,7 @@ function scriptedShopper(storeUrl: string): LLMClient {
     (p) => ({ thought: "On the Aero 13 page. Clicking Buy now.", subtasks: plan(3), actions: [{ action: "click", orbitId: idOf(p, 'id="buy"') }] }),
     () => ({ thought: "The purchase went through.", subtasks: plan(4), actions: [{ action: "finish", answer: "Bought the Aero 13 for $899." }] }),
   ]);
-  return Object.assign(model, { name: "scripted demo model (npm run demo -- --live uses yours)" });
+  return Object.assign(model, { name: "scripted demo model" });
 }
 
 async function main(): Promise<void> {
