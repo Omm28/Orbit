@@ -56,7 +56,7 @@ function renderStep(s: TraceStep, next: TraceStep | undefined, endedAt: string |
   const heading = s.step > 0 ? `Step ${s.step}` : "Before the first step";
   return `<section class="step">
     <div class="step-head"><h2>${heading}</h2>${took ? `<span class="muted">${took}</span>` : ""}</div>
-    ${s.url ? `<div class="url">${escapeHtml(s.title || "(untitled)")} · ${escapeHtml(s.url)}</div>` : ""}
+    ${s.url && s.url !== "about:blank" ? `<div class="url">${escapeHtml(s.title || "(untitled)")} · ${escapeHtml(s.url)}</div>` : ""}
     ${s.thought ? `<p class="thought">${escapeHtml(s.thought)}</p>` : ""}
     ${plan}${notes}${actions || (notes ? "" : `<div class="note">No actions.</div>`)}
     ${seen}
