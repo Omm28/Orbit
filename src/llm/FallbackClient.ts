@@ -167,14 +167,16 @@ export class FallbackClient implements LLMClient {
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
+        // With no backup there is nothing to switch to; the caller reports the error.
+        const say = this.backup.client ? (text: string) => logger.warn(text) : () => {};
         if (kind === "auth") {
           this.primaryAuthError = err;
-          logger.warn(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
+          say(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
         } else if (kind === "rate_limit" || kind === "network") {
           this.primaryAvailableAt = this.now() + this.cooldownMs;
-          logger.warn(`Primary LLM (${this.primary.name}) ${kind === "rate_limit" ? "is rate limited" : "is unreachable"}; using ${this.backup.name} for ${Math.round(this.cooldownMs / 1000)}s.`);
+          say(`Primary LLM (${this.primary.name}) ${kind === "rate_limit" ? "is rate limited" : "is unreachable"}; using ${this.backup.name} for ${Math.round(this.cooldownMs / 1000)}s.`);
         } else {
-          logger.warn(`Primary LLM (${this.primary.name}) failed: ${(err as Error).message ?? err}. Trying ${this.backup.name} for this request.`);
+          say(`Primary LLM (${this.primary.name}) failed: ${(err as Error).message ?? err}. Trying ${this.backup.name} for this request.`);
         }
       }
     }
