@@ -100,7 +100,7 @@ export class Executor {
     const safety = checkBefore ? this.guardrails.check(action, currentSnapshot) : { allowed: true } as const;
     if (!safety.allowed) {
       const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
-      logger.warn(`Guardrails: ${violation.reason}`);
+      logger.info(`Guardrail (pre-action): ${violation.reason}`);
       return { action, error: violation.message, violation };
     }
 
@@ -122,7 +122,7 @@ export class Executor {
         const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl });
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
-          logger.warn(`[Post-Action Guardrail] ${violation.reason}`);
+          logger.info(`Guardrail (post-action): ${violation.reason}`);
           result.violation = violation;
           result.error = violation.message;
         }

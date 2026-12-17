@@ -18,7 +18,8 @@ Options:
   --trace-dir <dir>       Where traces go (default ./traces)
   --record                Save a screen recording (.webm)
   --non-interactive       Never ask questions; blocked actions are refused
-  --json                  Print the result as JSON on stdout (logs go to stderr)
+  --json                  Print the result as JSON on stdout (progress goes to stderr)
+  --verbose               Print the full debug log instead of the step-by-step view
   -h, --help              Show this help
   -v, --version           Show the version
 
@@ -38,6 +39,7 @@ export interface CliOptions {
   record:         boolean;
   nonInteractive: boolean;
   json:           boolean;
+  verbose:        boolean;
 }
 
 export type CliCommand =
@@ -66,6 +68,7 @@ export function parseCli(argv: string[]): CliCommand {
         record:            { type: "boolean" },
         "non-interactive": { type: "boolean" },
         json:              { type: "boolean" },
+        verbose:           { type: "boolean" },
         help:              { type: "boolean", short: "h" },
         version:           { type: "boolean", short: "v" },
       },
@@ -105,6 +108,7 @@ export function parseCli(argv: string[]): CliCommand {
       record:         values.record ?? false,
       nonInteractive: values["non-interactive"] ?? false,
       json:           values.json ?? false,
+      verbose:        values.verbose ?? false,
     },
   };
 }

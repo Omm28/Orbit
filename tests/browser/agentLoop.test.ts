@@ -308,13 +308,39 @@ describe("agent loop, end to end", () => {
     expect(calls).toBe(1);
   });
 
+  it("does not use up steps while it waits for the model provider", async () => {
+    const outage: ScriptStep = () => { throw new Error("gemini request timed out after 120s"); };
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("table.html") }),
+      outage,
+      outage,
+      () => act({ action: "finish", answer: "$1,200" }),
+    ], 2);
+    const result = await agent.run("price");
+
+    expect(result.success).toBe(true);
+    expect(result.stepCount).toBe(2);
+  });
+
+  it("ends a non-interactive run that is stuck instead of spending steps until the limit", async () => {
+    const fail: ScriptStep = () => act({ action: "waitForText", text: "never appears", timeout: 50 });
+    const llm = scriptedModel([() => act({ action: "navigate", url: mock("table.html") }), ...Array.from({ length: 20 }, () => fail)]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 20, maxRetries: 2, nonInteractive: true, vision: false,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")) });
+    const result = await agent.run("wait for it");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^Stuck: 4 steps in a row failed/);
+    expect(result.stepCount).toBeLessThan(10);
+  });
+
   it("gives up at the step limit when the model never finishes", async () => {
     const scrolls: ScriptStep[] = Array.from({ length: 4 }, () => () => act({ action: "scroll", direction: "down", amount: 100 }));
     const { agent } = agentWith([() => act({ action: "navigate", url: mock("table.html") }), ...scrolls], 4);
     const result = await agent.run("scroll forever");
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe("Reached maximum step limit");
+    expect(result.error).toBe("Reached the step limit (4) without finishing");
     expect(result.stepCount).toBe(4);
   });
 });

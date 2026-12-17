@@ -16,11 +16,11 @@ describe("parseCli", () => {
   it("reads every option", () => {
     const o = run("task", "--headless", "--max-steps", "15", "--provider", "Ollama", "--allow", "news.ycombinator.com",
       "--allow", "https://Docs.Python.org/3/", "--policy", "p.json",
-      "--schema", "s.json", "--trace", "--trace-dir", "t", "--record", "--non-interactive", "--json");
+      "--schema", "s.json", "--trace", "--trace-dir", "t", "--record", "--non-interactive", "--json", "--verbose");
     expect(o).toEqual({
       task: "task", headless: true, maxSteps: 15, provider: "ollama", allow: ["news.ycombinator.com", "docs.python.org"],
       policy: "p.json", schema: "s.json",
-      trace: true, traceDir: "t", record: true, nonInteractive: true, json: true,
+      trace: true, traceDir: "t", record: true, nonInteractive: true, json: true, verbose: true,
     });
   });
 

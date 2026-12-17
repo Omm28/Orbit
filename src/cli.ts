@@ -9,7 +9,7 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { Agent, summarizeResult } from "./agent/Agent";
-import { logger, logToStderr } from "./utils/logger";
+import { logToStderr, progress, setOutputMode } from "./utils/logger";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
 
@@ -23,15 +23,11 @@ function readSchema(file: string): object {
   }
 }
 
-function banner(provider: string): void {
-  logger.info("Orbit · AI browser agent · model provider: " + provider);
-}
-
 async function run(opts: CliOptions): Promise<number> {
   if (opts.json) logToStderr();
+  setOutputMode(opts.verbose ? "verbose" : "progress");
 
   const provider = opts.provider ?? process.env.LLM_PROVIDER ?? "gemini";
-  banner(provider);
 
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
   if (opts.policy && !fs.existsSync(opts.policy)) throw new UsageError(`Policy file not found: ${path.resolve(opts.policy)}`);
@@ -58,7 +54,8 @@ async function run(opts: CliOptions): Promise<number> {
     const summary = { ...summarizeResult(result), tracePath: result.tracePath, metrics: result.metrics };
     process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
   } else if (result.data !== undefined) {
-    logger.success(`Data:\n${JSON.stringify(result.data, null, 2)}`);
+    // The result itself goes to stdout in every output mode.
+    console.log(JSON.stringify(result.data, null, 2));
   }
   return exitCode(result);
 }
@@ -88,7 +85,7 @@ async function main(): Promise<void> {
       console.error(`${err.message}\n\n${USAGE}`);
       process.exitCode = 2;
     } else {
-      logger.error(err instanceof Error ? err.message : String(err));
+      console.error(`orbit: ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 1;
     }
   }

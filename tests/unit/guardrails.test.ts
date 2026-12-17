@@ -50,7 +50,7 @@ describe("Guardrails.check (pre-action)", () => {
   ])("blocks a click on element %i (keyword %s)", (orbitId, keyword) => {
     const r = guardrails.check({ action: "click", orbitId }, snapshot);
     expect(r.allowed).toBe(false);
-    expect(r.reason).toContain(`matched keyword: "${keyword}"`);
+    expect(r.reason).toContain(`risky keyword "${keyword}"`);
   });
 
   it("lets an icon-only button through (the post-action check covers it)", () => {
@@ -84,7 +84,7 @@ describe("Guardrails.checkPostAction", () => {
   it("flags a confirmation phrase in the page text", () => {
     const r = guardrails.checkPostAction(click, after("https://www.google.com/done", "Order confirmed, thank you."));
     expect(r.allowed).toBe(false);
-    expect(r.reason).toMatch(/risky confirmation phrase/);
+    expect(r.reason).toMatch(/The page now says "order confirmed"/);
   });
 
   it("ignores a phrase the page already showed before the action", () => {

@@ -41,7 +41,6 @@
 import { AgentAction, PageElement, PageSnapshot } from "../types";
 import fs from "fs";
 import path from "path";
-import { logger } from "../utils/logger";
 import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
 export interface SafetyCheckResult {
@@ -201,15 +200,15 @@ export class Guardrails {
       element.name,
       element.href ? decodeRepeatedly(element.href) : undefined,
     ]
-      .filter((t): t is string => typeof t === "string")
-      .map(normalizeWords);
+      .filter((t): t is string => typeof t === "string");
 
     for (const field of fields) {
+      const words = normalizeWords(field);
       for (const { keyword, pattern } of this.keywordPatterns) {
-        if (pattern.test(field)) {
+        if (pattern.test(words)) {
           return {
             allowed: false,
-            reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
+            reason: `"${clip(field)}" matches the risky keyword "${keyword}".`,
           };
         }
       }
@@ -254,9 +253,7 @@ export class Guardrails {
     const nothingLoaded = url.startsWith("chrome-error://");
     const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
     if (!nav.allowed) {
-      const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
-      logger.warn(`[Guardrails Post-Action] ${msg}`);
-      return { allowed: false, reason: msg };
+      return { allowed: false, reason: `After this action the browser is on ${clip(url, 80)}: ${nav.reason}` };
     }
 
     // 2. Confirmation phrases anywhere in the rendered page, not only the
@@ -268,9 +265,7 @@ export class Guardrails {
     const beforeText = beforeSnapshot && beforeSnapshot.url === resultSnapshot.url ? textOf(beforeSnapshot) : "";
     for (const phrase of this.policy.riskyConfirmationPhrases.map((p) => p.toLowerCase())) {
       if (countOccurrences(afterText, phrase) > countOccurrences(beforeText, phrase)) {
-        const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;
-        logger.warn(`[Guardrails Post-Action] ${msg}`);
-        return { allowed: false, reason: msg };
+        return { allowed: false, reason: `The page now says "${phrase}", which looks like a completed transaction.` };
       }
     }
 
@@ -290,6 +285,12 @@ function countOccurrences(text: string, phrase: string): number {
  * "Delete Account" all become "delete account ...", while "border" or
  * "sortOrder" never match "order" as a substring.
  */
+/** Shortens text for a message, on one line. */
+function clip(text: string, max = 60): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? line.slice(0, max - 1) + "…" : line;
+}
+
 export function normalizeWords(text: string): string {
   return text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")

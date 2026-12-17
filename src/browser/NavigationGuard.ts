@@ -74,7 +74,7 @@ export class NavigationGuard {
 
     const reason = verdict.reason ?? "Blocked by safety policy.";
     this.blocked.push({ url: request.url(), reason, method: request.method() });
-    logger.warn(`[NavigationGuard] Blocked navigation to ${request.url()}: ${reason}`);
+    logger.info(`[NavigationGuard] Blocked navigation to ${request.url()}: ${reason}`);
     return route.abort("blockedbyclient");
   }
 }
