@@ -7,7 +7,7 @@
 import path from "path";
 import fs from "fs";
 import { Page, BrowserContext, Frame } from "playwright";
-import { ChatImage, PageElement, PageSnapshot, TabInfo } from "../types";
+import { ChatImage, PageElement, PageSnapshot, TabInfo, orbitSelector } from "../types";
 import { logger } from "../utils/logger";
 
 export class PageManager {
@@ -39,30 +39,9 @@ export class PageManager {
 
   async getFrameForOrbitId(orbitId: number): Promise<Frame> {
     const page = await this.getPage();
+    // Playwright's CSS engine already looks inside open shadow roots.
     for (const frame of page.frames()) {
-      try {
-        const exists = await frame.evaluate((id) => {
-          function findEl(root: Document | ShadowRoot, idVal: string): Element | null {
-            if (!root) return null;
-            const match = root.querySelector(`[data-orbit-id="${idVal}"]`);
-            if (match) return match;
-            
-            const all = root.querySelectorAll("*");
-            for (const el of Array.from(all)) {
-              if (el.shadowRoot) {
-                const m = findEl(el.shadowRoot, idVal);
-                if (m) return m;
-              }
-            }
-            return null;
-          }
-          return !!findEl(document, String(id));
-        }, orbitId);
-
-        if (exists) return frame;
-      } catch {
-        // ignore cross-origin access errors
-      }
+      if (await frame.locator(orbitSelector(orbitId)).count().catch(() => 0)) return frame;
     }
     return page.mainFrame();
   }
@@ -143,29 +122,8 @@ export class PageManager {
     const url   = page.url();
     const title = await page.title();
 
-    // Inject data-orbit-id attributes and collect element metadata in one pass
-    type RawEl = {
-      orbitId:     number;
-      tag:         string;
-      text?:       string;
-      placeholder?: string;
-      ariaLabel?:  string;
-      id?:         string;
-      name?:       string;
-      role?:       string;
-      href?:       string;
-      type?:       string;
-      title?:      string;
-      checked?:    boolean;
-      visible:     boolean;
-      enabled:     boolean;
-      x?:          number;
-      y?:          number;
-      width?:      number;
-      height?:     number;
-    };
-
-    const elements: PageElement[] = await page.evaluate((subtaskText?: string): RawEl[] => {
+    // Number the elements (data-orbit-id) and collect what the model sees, in one pass.
+    const elements: PageElement[] = await page.evaluate((subtaskText?: string): PageElement[] => {
       const SELECTORS =
         "a, button, input, textarea, select, [role='button'], [role='link'], " +
         "[role='menuitem'], [role='option'], [role='tab'], [role='checkbox'], " +
@@ -221,40 +179,26 @@ export class PageManager {
         );
       });
 
-      // Score and sort elements by relevance if a subtask is active
+      // Put the elements that match the active subtask first. Each element
+      // is scored once (innerText forces layout, so not inside the sort).
       if (subtaskText) {
-        const scoreElement = (el: Element, text: string): number => {
-          let score = 0;
-          const keywords = text.toLowerCase().split(/\s+/).filter(k => k.length > 2);
+        const sub = subtaskText.toLowerCase();
+        const keywords = sub.split(/\s+/).filter((k) => k.length > 2);
+        const wantsInput = ["type", "enter", "fill", "search"].some((w) => sub.includes(w));
+        const wantsClick = ["click", "press", "submit", "go"].some((w) => sub.includes(w));
+        const scoreOf = (el: Element): number => {
           if (keywords.length === 0) return 0;
-          
-          const e = el as HTMLElement;
           const inp = el as HTMLInputElement;
-          const targetText = [
-            e.innerText,
-            el.getAttribute("aria-label"),
-            inp.placeholder,
-            el.id,
-            inp.name,
-            el.getAttribute("href")
-          ].filter((t): t is string => typeof t === "string").map(t => t.toLowerCase()).join(" ");
-
-          for (const keyword of keywords) {
-            if (targetText.includes(keyword)) score += 10;
-          }
-
-          const subLower = text.toLowerCase();
-          const isInput = subLower.includes("type") || subLower.includes("enter") || subLower.includes("fill") || subLower.includes("search");
-          const isClick = subLower.includes("click") || subLower.includes("press") || subLower.includes("submit") || subLower.includes("go");
-
-          const tagName = el.tagName.toLowerCase();
-          if (isInput && (tagName === "input" || tagName === "textarea")) score += 5;
-          if (isClick && (tagName === "button" || tagName === "a" || el.getAttribute("role") === "button")) score += 5;
-
+          const haystack = [(el as HTMLElement).innerText, el.getAttribute("aria-label"), inp.placeholder, el.id, inp.name, el.getAttribute("href")]
+            .filter((t): t is string => typeof t === "string").join(" ").toLowerCase();
+          let score = keywords.filter((k) => haystack.includes(k)).length * 10;
+          const tag = el.tagName.toLowerCase();
+          if (wantsInput && (tag === "input" || tag === "textarea")) score += 5;
+          if (wantsClick && (tag === "button" || tag === "a" || el.getAttribute("role") === "button")) score += 5;
           return score;
         };
-
-        visibleNodes.sort((a, b) => scoreElement(b, subtaskText) - scoreElement(a, subtaskText));
+        const score = new Map(visibleNodes.map((el) => [el, scoreOf(el)]));
+        visibleNodes.sort((a, b) => score.get(b)! - score.get(a)!);
       }
 
       let idCounter = 0;
@@ -318,7 +262,6 @@ export class PageManager {
             type:        inp.type || undefined,
             title:       el.getAttribute("title") || undefined,
             checked,
-            visible:     true,
             enabled:     !isDisabled,
             x:           Math.floor(left),
             y:           Math.floor(top),

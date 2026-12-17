@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { visionReason } from "../../src/agent/Agent";
 import { toOpenAIMessage } from "../../src/llm/OpenAI";
 
-const el = { orbitId: 0, tag: "button", visible: true, enabled: true };
+const el = { orbitId: 0, tag: "button", enabled: true };
 const snap = (url: string, n: number) => ({ url, title: "", elements: Array(n).fill(el) });
 
 describe("visionReason", () => {

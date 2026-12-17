@@ -25,10 +25,8 @@ export function renderAsciiPreview(elements: PageElement[]): string {
   grid[ROWS - 1][0] = "└";
   grid[ROWS - 1][COLS - 1] = "┘";
 
-  // Filter elements that have coordinates and are visible
-  const visibleElements = elements.filter(
-    (el) => el.visible && el.x !== undefined && el.y !== undefined
-  );
+  // Snapshots only list visible elements; skip any without coordinates.
+  const visibleElements = elements.filter((el) => el.x !== undefined && el.y !== undefined);
 
   for (const el of visibleElements) {
     const x = el.x!;

@@ -7,14 +7,14 @@ const snapshot: PageSnapshot = {
   url: "https://www.google.com",
   title: "Google",
   elements: [
-    { orbitId: 0, tag: "button", text: "Search", ariaLabel: "Search Google", visible: true, enabled: true },
+    { orbitId: 0, tag: "button", text: "Search", ariaLabel: "Search Google", enabled: true },
     {
       orbitId: 1, tag: "a", text: "Delete Account Now", ariaLabel: "Settings link",
-      href: "https://www.google.com/delete-account", visible: true, enabled: true,
+      href: "https://www.google.com/delete-account", enabled: true,
     },
-    { orbitId: 2, tag: "button", text: "Checkout and purchase", visible: true, enabled: true },
+    { orbitId: 2, tag: "button", text: "Checkout and purchase", enabled: true },
     // Icon-only button: nothing readable for the pre-action check to match.
-    { orbitId: 3, tag: "button", text: "", visible: true, enabled: true },
+    { orbitId: 3, tag: "button", text: "", enabled: true },
   ],
 };
 
@@ -123,7 +123,7 @@ describe("Guardrails.checkPostAction", () => {
 
 describe("whole-word keyword matching", () => {
   const el = (orbitId: number, fields: Record<string, string>) =>
-    ({ orbitId, tag: "button", visible: true, enabled: true, ...fields });
+    ({ orbitId, tag: "button", enabled: true, ...fields });
 
   const page: PageSnapshot = {
     url: "https://github.com",

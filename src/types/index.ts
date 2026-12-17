@@ -21,7 +21,6 @@ export interface PageElement {
   title?:     string;
   /** For checkboxes, radios and their ARIA equivalents: whether it is ticked. */
   checked?:   boolean;
-  visible:    boolean;
   enabled:    boolean;
   x?:         number;
   y?:         number;

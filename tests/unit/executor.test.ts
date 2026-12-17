@@ -6,7 +6,7 @@ import { PageSnapshot } from "../../src/types";
 const snapshot: PageSnapshot = {
   url: "https://en.wikipedia.org",
   title: "",
-  elements: [{ orbitId: 0, tag: "button", text: "Delete account", visible: true, enabled: true }],
+  elements: [{ orbitId: 0, tag: "button", text: "Delete account", enabled: true }],
 };
 
 // A blocked action must return before the page is touched, so any page
