@@ -68,17 +68,4 @@ describe("NavigationGuard", () => {
     expect(await route(guard, fakeRequest("https://ads.example.com/", { mainFrame: false }))).toBe("continue");
   });
 
-  it("lets a blocked navigation through only inside withBypass", async () => {
-    const guard = new NavigationGuard(guardrails);
-    let handler: any;
-    await guard.install({ route: async (_p: string, h: any) => { handler = h; } } as any);
-    const outcomes: string[] = [];
-    const routeObj = { fallback: async () => outcomes.push("continue"), abort: async () => outcomes.push("abort") };
-    const request = fakeRequest("https://example.com/checkout");
-
-    await guard.withBypass(() => handler(routeObj, request));
-    await handler(routeObj, request);
-
-    expect(outcomes).toEqual(["continue", "abort"]);
-  });
 });

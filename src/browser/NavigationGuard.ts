@@ -18,7 +18,6 @@ export interface BlockedNavigation {
 
 export class NavigationGuard {
   private blocked: BlockedNavigation[] = [];
-  private bypass = false;
   private allowedOnce?: string;
 
   constructor(private readonly guardrails: Guardrails) {}
@@ -26,20 +25,6 @@ export class NavigationGuard {
   /** Call once per browser context, including contexts recreated by checkpoint restore. */
   async install(context: BrowserContext): Promise<void> {
     await context.route("**/*", (route, request) => this.handle(route, request));
-  }
-
-  /**
-   * Runs fn with the guard switched off. Used only while an action the user
-   * explicitly approved is being dispatched; callers keep fn as short as
-   * possible, so pages loaded afterwards are guarded again.
-   */
-  async withBypass<T>(fn: () => Promise<T>): Promise<T> {
-    this.bypass = true;
-    try {
-      return await fn();
-    } finally {
-      this.bypass = false;
-    }
   }
 
   /** Lets exactly this URL through while fn runs (an approved, blocked navigation). Redirects elsewhere are still checked. */
@@ -60,7 +45,7 @@ export class NavigationGuard {
   }
 
   private async handle(route: Route, request: Request): Promise<void> {
-    if (this.bypass || !request.isNavigationRequest() || !isMainFrame(request)) {
+    if (!request.isNavigationRequest() || !isMainFrame(request)) {
       return route.fallback();
     }
     if (this.allowedOnce !== undefined && request.url() === this.allowedOnce) {

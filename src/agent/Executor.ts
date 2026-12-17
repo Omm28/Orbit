@@ -40,9 +40,11 @@ export class Executor {
 
   /**
    * Runs one action. With approved=true (the user said yes to an action the
-   * pre-action check blocked) the guardrails are skipped while the action
-   * itself is dispatched, and for the post-action check. Navigations after
-   * that (a redirect from the page it opened) are guarded again.
+   * pre-action check blocked) only that check is skipped. Where the action
+   * leads is still guarded: a navigation it starts goes through the network
+   * guard (a checkout page or another site needs its own yes), and the page
+   * it ends on is checked, except for confirmation phrases, which an
+   * approved purchase is expected to show.
    */
   async run(
     action: AgentAction,
@@ -51,7 +53,7 @@ export class Executor {
   ): Promise<StepResult> {
     const approved = !!opts.approved;
     return this.execute(action, currentSnapshot, {
-      checkBefore: !approved, checkAfter: !approved, bypassGuard: approved, activeSubtask: opts.activeSubtask,
+      checkBefore: !approved, approved, activeSubtask: opts.activeSubtask,
     });
   }
 
@@ -68,14 +70,15 @@ export class Executor {
   async allowNavigation(
     blocked: { url: string; method?: string },
     original: { action: AgentAction; snapshot: PageSnapshot },
-    opts: { activeSubtask?: string } = {},
+    opts: { activeSubtask?: string; actionApproved?: boolean } = {},
   ): Promise<StepResult> {
     const isGet = (blocked.method ?? "GET").toUpperCase() === "GET";
     const action: AgentAction = isGet ? { action: "navigate", url: blocked.url } : original.action;
     const snapshot = isGet ? { url: "", title: "", elements: [] } : original.snapshot;
-    // No general bypass here: only this URL is let through.
+    // Only this URL is let through. A repeated POST skips the pre-action
+    // check only if the user already approved that action.
     const run = () => this.execute(action, snapshot, {
-      checkBefore: !isGet, checkAfter: true, bypassGuard: false, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
+      checkBefore: !isGet && !opts.actionApproved, approved: true, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
     });
     return this.navigationGuard ? this.navigationGuard.allowingOnly(blocked.url, run) : run();
   }
@@ -83,8 +86,8 @@ export class Executor {
   private async execute(
     action: AgentAction,
     currentSnapshot: PageSnapshot,
-    { checkBefore, checkAfter, bypassGuard, allowedUrl, activeSubtask }: {
-      checkBefore: boolean; checkAfter: boolean; bypassGuard: boolean; allowedUrl?: string; activeSubtask?: string;
+    { checkBefore, approved, allowedUrl, activeSubtask }: {
+      checkBefore: boolean; approved: boolean; allowedUrl?: string; activeSubtask?: string;
     },
   ): Promise<StepResult> {
     const result: StepResult = { action };
@@ -105,11 +108,7 @@ export class Executor {
     }
 
     try {
-      if (bypassGuard && this.navigationGuard) {
-        await this.navigationGuard.withBypass(() => this.dispatch(action));
-      } else {
-        await this.dispatch(action);
-      }
+      await this.dispatch(action);
       // The screenshot is only a record: if the browser cannot take one
       // (it happens under load), the action still worked.
       result.screenshotPath = await this.pageManager.takeScreenshot().catch((err) => {
@@ -122,8 +121,8 @@ export class Executor {
 
       // Look at where the action led: risky outcomes the pre-action check
       // could not see coming (an icon-only button, a redirect).
-      if (result.snapshot && checkAfter) {
-        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl });
+      if (result.snapshot) {
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl, approved });
         if (!postSafety.allowed) {
           const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
           logger.info(`Guardrail (post-action): ${violation.reason}`);

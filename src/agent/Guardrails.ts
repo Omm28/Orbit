@@ -229,11 +229,14 @@ export class Guardrails {
     {
       before: beforeSnapshot,
       allowedUrl,
+      approved,
     }: {
       /** The page before the action. Phrases it already showed are not the action's doing. */
       before?: PageSnapshot;
       /** A URL the user approved: landing exactly there is fine, a redirect elsewhere is not. */
       allowedUrl?: string;
+      /** The user approved this action, so a confirmation phrase it causes is expected. */
+      approved?: boolean;
     } = {},
   ): SafetyCheckResult {
     // Every action that can change what page we are on or what it did.
@@ -260,6 +263,7 @@ export class Guardrails {
     //    viewport the model sees, that the action made appear. A help page
     //    or article that already mentions "order placed" is not a purchase,
     //    so a phrase only counts if it shows up more often than before.
+    if (approved) return { allowed: true };
     const textOf = (s?: PageSnapshot) => (s?.pageText ?? s?.textContent ?? "").toLowerCase();
     const afterText = textOf(resultSnapshot);
     const beforeText = beforeSnapshot && beforeSnapshot.url === resultSnapshot.url ? textOf(beforeSnapshot) : "";

@@ -111,6 +111,20 @@ describe("approval and the network guard", () => {
     await ctx.close();
   });
 
+  it("approving a risky click does not also approve the page it opens: a checkout elsewhere still asks", async () => {
+    const { ctx, pm, page, executor } = await setup();
+    await page.setContent(`<form method="post" action="https://offsite.test/checkout"><button>Buy now</button></form>`);
+    const snap = await pm.snapshot();
+    const buy = { action: "click" as const, orbitId: snap.elements[0].orbitId };
+
+    expect((await executor.run(buy, snap)).violation?.stage).toBe("pre-action");
+    const approved = await executor.run(buy, snap, { approved: true });
+    expect(approved.violation?.stage).toBe("network");
+    expect(approved.violation?.url).toBe("https://offsite.test/checkout");
+    expect(await page.textContent("body")).not.toContain("POST https://offsite.test/checkout");
+    await ctx.close();
+  });
+
   it("approving a blocked form POST sends the form, not an empty GET", async () => {
     const { ctx, pm, page, executor } = await setup();
     await page.setContent(`<form method="post" action="https://offsite.test/submit"><input name="q" value="hello"><button>Send</button></form>`);

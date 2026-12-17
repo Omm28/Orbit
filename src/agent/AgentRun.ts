@@ -350,7 +350,7 @@ export class AgentRun {
       } else if (violation.stage === "network" && violation.url) {
         // The action already ran; only its navigation was stopped. Let that
         // one navigation through (see Executor.allowNavigation).
-        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask });
+        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask, actionApproved: approved });
       } else {
         result = await executor.run(action, snapshot, { approved: true, activeSubtask });
       }
