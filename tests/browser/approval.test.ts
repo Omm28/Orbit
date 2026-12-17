@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, Browser, BrowserContext } from "playwright";
 import { Executor } from "../../src/agent/Executor";
 import { Guardrails } from "../../src/agent/Guardrails";
-import { DEFAULT_POLICY } from "../../src/agent/Policy";
+import { TEST_POLICY } from "../support/policy";
 import { PageManager } from "../../src/browser/PageManager";
 import { NavigationGuard } from "../../src/browser/NavigationGuard";
 
@@ -21,7 +21,7 @@ afterAll(async () => { await browser.close(); });
 
 describe("approving a blocked action", () => {
   it("blocks the click first, then runs it exactly once when approved", async () => {
-    const guardrails = new Guardrails(DEFAULT_POLICY);
+    const guardrails = new Guardrails(TEST_POLICY);
     const navigationGuard = new NavigationGuard(guardrails);
     await navigationGuard.install(context);
 
@@ -56,7 +56,7 @@ describe("approval and the network guard", () => {
         : `<title>${url}</title>${request.method()} ${url} ${request.postData() ?? ""}`;
       return route.fulfill({ contentType: "text/html", body });
     });
-    const guardrails = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["good.test"] });
+    const guardrails = new Guardrails({ ...TEST_POLICY, allowedDomains: ["good.test"] });
     const navigationGuard = new NavigationGuard(guardrails);
     await navigationGuard.install(ctx);
     const pm = new PageManager(ctx, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")));

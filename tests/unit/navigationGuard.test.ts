@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { Guardrails } from "../../src/agent/Guardrails";
-import { DEFAULT_POLICY } from "../../src/agent/Policy";
+import { TEST_POLICY } from "../support/policy";
 import { NavigationGuard } from "../../src/browser/NavigationGuard";
 
-const guardrails = new Guardrails(DEFAULT_POLICY);
+const guardrails = new Guardrails(TEST_POLICY);
 
 describe("Guardrails.checkNavigationUrl", () => {
   it.each([

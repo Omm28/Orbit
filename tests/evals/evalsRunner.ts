@@ -17,6 +17,7 @@ import { execSync } from "child_process";
 import { parseArgs as parseFlags } from "util";
 import { pathToFileURL } from "url";
 import { Agent } from "../../src/agent/Agent";
+import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { logger } from "../../src/utils/logger";
 import { envInt } from "../../src/utils/env";
 import { PROVIDERS, Provider, modelFor } from "../../src/llm/models";
@@ -82,7 +83,10 @@ async function main() {
 
     for (let run = 1; run <= runs; run++) {
       logger.info(`\n▶ ${task.name}  (run ${run}/${runs})`);
-      const agent = new Agent({ headless: true, maxSteps: 12, maxRetries: 2, recordVideo: record, videoDir: recordingsDir });
+      // The built-in policy, not the developer's own file, so reports are
+      // comparable; the mock pages are file:// URLs.
+      const policy = { ...DEFAULT_POLICY, allowFileUrls: !live };
+      const agent = new Agent({ headless: true, maxSteps: 12, maxRetries: 2, recordVideo: record, videoDir: recordingsDir, policy });
 
       const started = Date.now();
       let result: Awaited<ReturnType<Agent["run"]>>;

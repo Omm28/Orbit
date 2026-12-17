@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, Browser, Page } from "playwright";
 import { click } from "../../src/tools/Click";
 import { Guardrails } from "../../src/agent/Guardrails";
-import { DEFAULT_POLICY } from "../../src/agent/Policy";
+import { TEST_POLICY } from "../support/policy";
 
 let browser: Browser;
 beforeAll(async () => { browser = await chromium.launch(); });
 afterAll(async () => { await browser.close(); });
 
-const guardrails = new Guardrails(DEFAULT_POLICY);
+const guardrails = new Guardrails(TEST_POLICY);
 
 async function pageWith(body: string): Promise<{ page: Page; pm: any; clicks: () => Promise<string[]> }> {
   const page = await browser.newPage();

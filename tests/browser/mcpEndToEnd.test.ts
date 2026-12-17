@@ -15,7 +15,9 @@ const mock = (file: string) => pathToFileURL(path.join(__dirname, "../evals/mock
 
 beforeAll(() => {
   delete process.env.NON_INTERACTIVE; // the server must refuse on its own
-  process.env.ORBIT_POLICY = path.join(os.tmpdir(), "orbit-no-such-policy.json");
+  const policyFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "orbit-policy-")), "policy.json");
+  fs.writeFileSync(policyFile, JSON.stringify({ allowFileUrls: true }));
+  process.env.ORBIT_POLICY = policyFile;
 });
 
 describe("MCP server, end to end", () => {

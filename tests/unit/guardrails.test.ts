@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { Guardrails, normalizeWords } from "../../src/agent/Guardrails";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
+import { TEST_POLICY } from "../support/policy";
 import { PageSnapshot } from "../../src/types";
 
 const snapshot: PageSnapshot = {
@@ -33,9 +34,10 @@ describe("Guardrails.check (pre-action)", () => {
     expect(r.reason).toMatch(/blocked by safety policy/);
   });
 
-  it("allows file:// URLs used by the local eval pages", () => {
+  it("allows file:// URLs only when the policy turns them on", () => {
     const url = "file:///C:/Orbit/tests/evals/mock_pages/signup.html";
-    expect(guardrails.check({ action: "navigate", url }, snapshot).allowed).toBe(true);
+    expect(guardrails.check({ action: "navigate", url }, snapshot).allowed).toBe(false);
+    expect(new Guardrails(TEST_POLICY).check({ action: "navigate", url }, snapshot).allowed).toBe(true);
   });
 
   it("allows a click on a harmless element", () => {

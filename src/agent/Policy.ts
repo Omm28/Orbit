@@ -1,8 +1,7 @@
 // ──────────────────────────────────────────────────
 //  Orbit – Safety policy
-//  What the guardrails allow and block. Defaults live here; a user can
-//  override any field with an orbit.policy.json file (or ORBIT_POLICY=path)
-//  instead of editing source.
+//  What the guardrails allow and block. Defaults live here; a user adds to
+//  them with an orbit.policy.json file (or ORBIT_POLICY=path).
 // ──────────────────────────────────────────────────
 
 import fs from "fs";
@@ -13,7 +12,7 @@ import { logger } from "../utils/logger";
 export const SafetyPolicySchema = z.object({
   /** Hostnames the agent may visit. Subdomains are included ("github.com" allows "gist.github.com"). */
   allowedDomains: z.array(z.string().min(1)),
-  /** Allow file:// pages (used by the local eval suite). */
+  /** Allow file:// pages. Off by default: a file:// page can be any file on the machine. The mock-page evals turn it on. */
   allowFileUrls: z.boolean(),
   /** Words or phrases that block an interaction when found, as whole words, on the target element. */
   riskyKeywords: z.array(z.string().min(1)),
@@ -38,7 +37,7 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "github.com",
     "the-internet.herokuapp.com",
   ],
-  allowFileUrls: true,
+  allowFileUrls: false,
   // Matched as whole words (see normalizeWords in Guardrails.ts), so list
   // the forms you mean: "pay" does not match "payment".
   riskyKeywords: [
@@ -90,16 +89,34 @@ export const DEFAULT_POLICY: SafetyPolicy = {
   uploadDir: "./uploads",
 };
 
+/** The policy file's shape: every field optional, lists added to the defaults. */
+const PolicyFileSchema = SafetyPolicySchema.partial().extend({
+  /** Use the file's lists instead of adding them to the defaults. */
+  replaceDefaults: z.boolean().optional(),
+}).strict();
+
+const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases"] as const;
+
 /**
- * Loads the safety policy. A file passed in must exist; with none, it looks
- * at ORBIT_POLICY, then ./orbit.policy.json, and uses the defaults if
- * neither is there. Fields present in the file replace the defaults;
- * missing fields keep them.
+ * Loads the safety policy and logs where it came from.
+ *
+ * Which file: the one passed in, else ORBIT_POLICY, else ./orbit.policy.json.
+ * A file passed in or named by ORBIT_POLICY must exist; only the default
+ * location may be missing, and then the built-in defaults apply.
+ *
+ * Lists in the file are added to the defaults, so a policy that allows one
+ * more site cannot quietly drop the default risky keywords. Set
+ * "replaceDefaults": true to use only the file's lists.
  */
-export function loadPolicy(file?: string): SafetyPolicy {
-  const resolved = path.resolve(file ?? process.env.ORBIT_POLICY ?? "orbit.policy.json");
+export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): SafetyPolicy {
+  const named = file ?? process.env.ORBIT_POLICY;
+  const resolved = path.resolve(named ?? defaultFile);
   if (!fs.existsSync(resolved)) {
-    if (file) throw new Error(`Safety policy file not found: ${resolved}`);
+    if (named) {
+      const from = file ? "" : " (from ORBIT_POLICY)";
+      throw new Error(`Safety policy file not found: ${resolved}${from}`);
+    }
+    logger.info(`Policy: built-in defaults (no ${defaultFile} in ${process.cwd()})`);
     return DEFAULT_POLICY;
   }
 
@@ -110,11 +127,18 @@ export function loadPolicy(file?: string): SafetyPolicy {
     throw new Error(`Could not parse safety policy ${resolved}: ${(err as Error).message}`);
   }
 
-  const parsed = SafetyPolicySchema.partial().safeParse(raw);
+  const parsed = PolicyFileSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(`Invalid safety policy ${resolved}: ${parsed.error.message}`);
   }
 
-  logger.info(`Safety policy loaded from ${resolved}`);
-  return { ...DEFAULT_POLICY, ...parsed.data };
+  const { replaceDefaults, ...fields } = parsed.data;
+  const policy: SafetyPolicy = { ...DEFAULT_POLICY, ...fields };
+  if (!replaceDefaults) {
+    for (const key of LIST_FIELDS) {
+      if (fields[key]) policy[key] = [...new Set([...DEFAULT_POLICY[key], ...fields[key]!])];
+    }
+  }
+  logger.info(`Policy: ${resolved}${replaceDefaults ? " (replaces the defaults)" : " (added to the defaults)"}`);
+  return policy;
 }

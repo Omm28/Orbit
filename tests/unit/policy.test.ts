@@ -12,13 +12,13 @@ function writeTemp(contents: string): string {
 }
 
 describe("loadPolicy", () => {
-  it("returns the defaults when the default policy file does not exist", () => {
+  it("returns the defaults when there is no policy file at the default location", () => {
     const before = process.env.ORBIT_POLICY;
-    process.env.ORBIT_POLICY = path.join(os.tmpdir(), "does-not-exist.json");
+    delete process.env.ORBIT_POLICY;
     try {
-      expect(loadPolicy()).toEqual(DEFAULT_POLICY);
+      expect(loadPolicy(undefined, path.join(os.tmpdir(), "does-not-exist.json"))).toEqual(DEFAULT_POLICY);
     } finally {
-      if (before === undefined) delete process.env.ORBIT_POLICY; else process.env.ORBIT_POLICY = before;
+      if (before !== undefined) process.env.ORBIT_POLICY = before;
     }
   });
 
@@ -26,10 +26,34 @@ describe("loadPolicy", () => {
     expect(() => loadPolicy(path.join(os.tmpdir(), "does-not-exist.json"))).toThrow(/Safety policy file not found/);
   });
 
-  it("replaces only the fields the file sets", () => {
-    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"] })));
+  it("fails when ORBIT_POLICY names a file that does not exist, instead of falling back to the defaults", () => {
+    const before = process.env.ORBIT_POLICY;
+    process.env.ORBIT_POLICY = path.join(os.tmpdir(), "does-not-exist.json");
+    try {
+      expect(() => loadPolicy()).toThrow(/not found: .*does-not-exist\.json \(from ORBIT_POLICY\)/);
+    } finally {
+      if (before === undefined) delete process.env.ORBIT_POLICY; else process.env.ORBIT_POLICY = before;
+    }
+  });
+
+  it("adds the file's lists to the defaults, so allowing a site keeps every default risky keyword", () => {
+    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"], riskyKeywords: ["transfer"] })));
+    expect(policy.allowedDomains).toEqual([...DEFAULT_POLICY.allowedDomains, "instagram.com"]);
+    expect(policy.riskyKeywords).toEqual([...DEFAULT_POLICY.riskyKeywords, "transfer"]);
+  });
+
+  it("uses only the file's lists with replaceDefaults", () => {
+    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"], replaceDefaults: true })));
     expect(policy.allowedDomains).toEqual(["instagram.com"]);
     expect(policy.riskyKeywords).toEqual(DEFAULT_POLICY.riskyKeywords);
+  });
+
+  it("rejects unknown fields, so a typo cannot silently do nothing", () => {
+    expect(() => loadPolicy(writeTemp(JSON.stringify({ allowDomains: ["x.com"] })))).toThrow(/Invalid safety policy/);
+  });
+
+  it("does not allow file:// pages by default", () => {
+    expect(DEFAULT_POLICY.allowFileUrls).toBe(false);
   });
 
   it("rejects a file with the wrong shape", () => {

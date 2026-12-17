@@ -16,8 +16,11 @@ const mock = (file: string) => pathToFileURL(path.join(__dirname, "../evals/mock
 
 beforeAll(() => {
   process.env.NON_INTERACTIVE = "true";
-  // Use the built-in default policy, not a developer's local orbit.policy.json.
-  process.env.ORBIT_POLICY = path.join(os.tmpdir(), "orbit-no-such-policy.json");
+  // The built-in defaults plus file:// (the fixtures are local pages), not a
+  // developer's own orbit.policy.json.
+  const policyFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "orbit-policy-")), "policy.json");
+  fs.writeFileSync(policyFile, JSON.stringify({ allowFileUrls: true }));
+  process.env.ORBIT_POLICY = policyFile;
 });
 
 function agentWith(steps: ScriptStep[], maxSteps = 10) {

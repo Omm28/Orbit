@@ -1,9 +1,5 @@
 {
-  "allowedDomains": [
-    "wikipedia.org",
-    "github.com",
-    "localhost"
-  ],
-  "riskyKeywords": ["buy", "purchase", "checkout", "delete account", "subscribe"],
+  "allowedDomains": ["news.ycombinator.com", "docs.python.org"],
+  "riskyKeywords": ["transfer funds"],
   "uploadDir": "./uploads"
 }
