@@ -278,9 +278,16 @@ export class Agent {
           if (providerFailures > this.options.providerRetries) {
             throw new Error(`Model unavailable after ${providerFailures} attempts: ${message}`);
           }
-          // Back off, but wait at least as long as a rate limit asked (capped at 2 min).
+          // A provider that asks for a longer wait than we are willing to
+          // sleep (a daily quota says "retry in 13h") will not recover
+          // within this run: stop now instead of sleeping and failing anyway.
+          const hint = retryAfterMs(err);
+          if (hint !== undefined && hint > MAX_PROVIDER_WAIT_MS) {
+            throw new Error(`Model unavailable: the provider asks to retry in ${formatWait(hint)}. ${message}`);
+          }
+          // Back off, but wait at least as long as a rate limit asked.
           const backoff = this.options.providerRetryDelayMs * 2 ** (providerFailures - 1);
-          const delay = Math.max(backoff, Math.min(retryAfterMs(err) ?? 0, 120_000));
+          const delay = Math.max(backoff, hint ?? 0);
           logger.warn(`[LLM] Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${providerFailures}/${this.options.providerRetries})…`);
           await new Promise((resolve) => setTimeout(resolve, delay));
           continue;
@@ -532,6 +539,14 @@ export class Agent {
 
     return metrics.summary(stepCount, selfHealingCount, recordingPath);
   }
+}
+
+/** The longest a provider's "retry in N s" hint is honoured; longer means give up. */
+const MAX_PROVIDER_WAIT_MS = 120_000;
+
+function formatWait(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`;
 }
 
 /**

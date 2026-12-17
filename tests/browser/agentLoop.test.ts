@@ -245,6 +245,22 @@ describe("agent loop, end to end", () => {
     expect(result.error).toMatch(/Model unavailable after 3 attempts: fetch failed/);
   });
 
+  it("stops at once when the provider asks for a wait longer than it would ever sleep (daily quota)", async () => {
+    let calls = 0;
+    const quota: ScriptStep = () => {
+      calls++;
+      throw new Error('429 RESOURCE_EXHAUSTED quota exceeded {"retryDelay":"46397s"}');
+    };
+    const { agent } = agentWith([quota, quota, quota]);
+    const started = Date.now();
+    const result = await agent.run("price");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/asks to retry in 13 h/);
+    expect(calls).toBe(1);
+    expect(Date.now() - started).toBeLessThan(30_000);
+  });
+
   it("gives up at the step limit when the model never finishes", async () => {
     const scrolls: ScriptStep[] = Array.from({ length: 4 }, () => () => act({ action: "scroll", direction: "down", amount: 100 }));
     const { agent } = agentWith([() => act({ action: "navigate", url: mock("table.html") }), ...scrolls], 4);
