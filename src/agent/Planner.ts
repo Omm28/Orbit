@@ -111,6 +111,8 @@ RULES:
 
 export interface HistoryEntry {
   action: AgentAction;
+  /** The action in words, naming the element as it was when the action ran. */
+  description?: string;
   status: "success" | "failed";
   error?: string;
 }
@@ -184,7 +186,9 @@ export function buildUserMessage(
     // Only the most recent actions are listed in full; older ones are
     // summarised, so the prompt stops growing with every step.
     const omitted = Math.max(0, history.length - maxHistory);
-    msg += `HISTORY OF ACTIONS TAKEN SO FAR:\n`;
+    // Element numbers are re-assigned every step, so the history names each
+    // element by its label: "click [0]" alone would point at whatever holds 0 now.
+    msg += `HISTORY OF ACTIONS TAKEN SO FAR (numbers in brackets were the element's number at that step; they may differ now, so go by the label):\n`;
     if (omitted > 0) {
       const failed = history.slice(0, omitted).filter((e) => e.status === "failed").length;
       msg += `(${omitted} earlier action(s) not shown: ${omitted - failed} succeeded, ${failed} failed. The subtask list above reflects their progress.)\n`;
@@ -192,7 +196,7 @@ export function buildUserMessage(
     history.slice(omitted).forEach((entry, i) => {
       const statusText = entry.status === "success" ? "SUCCESS" : `FAILED (${entry.error})`;
       // Errors can quote page HTML (Playwright's "<div …> intercepts pointer events").
-      msg += untrusted(`Step ${omitted + i + 1}: ${JSON.stringify(entry.action)} -> ${statusText}`) + "\n";
+      msg += untrusted(`Step ${omitted + i + 1}: ${entry.description ?? JSON.stringify(entry.action)} -> ${statusText}`) + "\n";
     });
     msg += `\n`;
 
@@ -302,8 +306,8 @@ export class Planner {
     }
   }
 
-  recordAction(action: AgentAction): void {
-    this.executionHistory.push({ action, status: "success" });
+  recordAction(action: AgentAction, description?: string): void {
+    this.executionHistory.push({ action, description, status: "success" });
   }
 }
 

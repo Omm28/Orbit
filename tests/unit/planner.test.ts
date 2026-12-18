@@ -64,6 +64,12 @@ describe("action history in the prompt", () => {
   const snap: PageSnapshot = { url: "https://github.com", title: "", elements: [] };
   const build = (h: typeof history, max: number) => buildUserMessage("t", snap, h, session, [], max);
 
+  it("names each element by its label, since numbers change between steps", () => {
+    const msg = buildUserMessage("t", snap, [{ action: { action: "click", orbitId: 0 }, description: 'click [0] "Add Notebook to cart"', status: "success" }], session, [], 15);
+    expect(msg).toContain('Step 1: click [0] "Add Notebook to cart" -> SUCCESS');
+    expect(msg).toMatch(/they may differ now, so go by the label/);
+  });
+
   it("lists every action when the history is short", () => {
     const msg = build(history.slice(0, 5), 15);
     expect(msg).not.toMatch(/not shown/);
