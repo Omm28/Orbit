@@ -47,15 +47,19 @@ function parseArgs(argv: string[]) {
   return { runs, only, record, live };
 }
 
+/** The commit being measured, with "+changes" when tracked files differ from it. */
 function gitCommit(): string | undefined {
+  const git = (args: string) => execSync(`git ${args}`, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
   try {
-    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    return git("rev-parse --short HEAD") + (git("status --porcelain --untracked-files=no") ? "+changes" : "");
   } catch {
     return undefined;
   }
 }
 
 async function main() {
+  // Read before the runs: a commit made while they run was not what they measured.
+  const commit = gitCommit();
   const { runs, only, record, live } = parseArgs(process.argv.slice(2));
   const suite = live ? LIVE_TASKS : EVAL_TASKS;
   const tasks = only.length ? suite.filter((t) => only.includes(t.id)) : suite;
@@ -138,7 +142,7 @@ async function main() {
 
   // Live runs get their own files so they never overwrite the mock-page report.
   const base = path.join("docs", "evals", live ? "live" : "mock");
-  const report = summarise(tasks, records, { model, runsPerTask: runs, commit: gitCommit(), suite: live ? "live" : "mock" });
+  const report = summarise(tasks, records, { model, runsPerTask: runs, commit, suite: live ? "live" : "mock" });
   fs.mkdirSync(path.dirname(base), { recursive: true });
   fs.writeFileSync(`${base}.md`, renderMarkdown(report));
   fs.writeFileSync(`${base}.json`, JSON.stringify(report, null, 2) + "\n");
