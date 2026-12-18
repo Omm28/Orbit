@@ -104,6 +104,13 @@ async function main() {
         result = { success: false, stepCount: 0, visitedUrls: [], error: err.message ?? String(err) };
       }
       const durationMs = Date.now() - started;
+      // An outage or a spent quota measures the provider, not the model: stop
+      // without a report rather than publish those runs as failures.
+      if (result.error?.startsWith("Model unavailable")) {
+        logger.error(`Stopped at ${task.id} run ${run}: ${result.error}`);
+        logger.error("No report written: the runs so far would mix model failures with provider outages.");
+        process.exit(1);
+      }
       const { passed, failures } = grade(result, task.expect);
 
       let recording = result.metrics?.recordingPath;
