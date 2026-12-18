@@ -93,7 +93,8 @@ AVAILABLE ACTIONS (for the "action" key):
     {"action":"switchTab","tabId":1}
 
 17. Finish when the task is fully complete (all subtasks done). If the task asks for information
-    (a price, a name, a date…), put exactly that in "answer", copied from the page:
+    (a price, a name, a date…), put exactly that in "answer", copied from the page. The answer is only
+    the final result: no working, no first guesses, no corrections (those go in "thought"):
     {"action":"finish","answer":"$1,299.00","reason":"Read the Laptop price from the catalog table."}
     Only if the message has an OUTPUT SCHEMA, also put the result in "data" as JSON that matches it exactly
     (with no OUTPUT SCHEMA, do not use "data"; everything the user asked for goes in "answer"):
@@ -108,7 +109,16 @@ RULES:
 - ALWAYS use orbitId from the INTERACTIVE ELEMENTS list. Never guess or hallucinate orbitIds.
 - If the element you want is not listed, use readPage or scroll to reveal it first.
 - If an action just failed, the error will be shown — pick a DIFFERENT strategy.
-- Prefer the simplest reliable action. Avoid unnecessary steps.
+- Prefer the simplest reliable action. Avoid unnecessary steps, but never skip a check the task depends on.
+
+CHECK BEFORE YOU COMMIT:
+- Before you change, close, delete, submit or reply to a specific item (a ticket, an order, a message, a record),
+  read its contents, not only its title, and confirm it is the one the OBJECTIVE means. If it is not, go back
+  and keep looking: titles can be vague or misleading, and the right item may be on a later page of a list.
+- Before you answer from what a page says, open what is hidden: collapsed messages ("Show more", a thread with
+  a count like "(2)"), other tabs or toggles that change the figures (monthly vs yearly), later pages. A later
+  message can correct an earlier one; the most recent word from the right sender counts.
+- Work out any sum or comparison in "thought" first, then put only the result in "answer".
 - If multiple browser tabs are open, check OPEN TABS to decide if you need to switchTab before acting.
 `;
 
