@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { Agent, summarizeResult } from "./agent/Agent";
 import { logToStderr, progress, setOutputMode } from "./utils/logger";
-import { missingKey } from "./llm/models";
+import { PROVIDERS, missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
 
@@ -28,7 +28,14 @@ async function run(opts: CliOptions): Promise<number> {
   if (opts.json) logToStderr();
   setOutputMode(opts.verbose ? "verbose" : "progress");
 
-  const provider = opts.provider ?? process.env.LLM_PROVIDER ?? "gemini";
+  const provider = (opts.provider ?? process.env.LLM_PROVIDER ?? "gemini").toLowerCase();
+  // Setup problems are checked before the task prompt and before the browser
+  // opens: they are usage errors (exit 2), not failed runs.
+  if (!(PROVIDERS as readonly string[]).includes(provider)) {
+    throw new UsageError(`LLM_PROVIDER must be one of ${PROVIDERS.join(", ")}, got "${provider}".`);
+  }
+  const missing = missingKey(provider);
+  if (missing) throw new UsageError(missing);
 
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
   if (opts.policy && !fs.existsSync(opts.policy)) throw new UsageError(`Policy file not found: ${path.resolve(opts.policy)}`);
@@ -37,21 +44,25 @@ async function run(opts: CliOptions): Promise<number> {
   const ask = !opts.nonInteractive && process.stdin.isTTY;
   const task = opts.task || (ask ? (await readLine("\nEnter your browser task: ")).trim() : "");
   if (!task) throw new UsageError('No task given. Usage: orbit "<task>"');
-  // Checked before the browser opens: a missing key is a setup problem, not a failed run.
-  const missing = missingKey(provider);
-  if (missing) throw new UsageError(missing);
 
-  const agent = new Agent({
-    headless:    opts.headless || process.env.HEADLESS === "true",
-    maxSteps:    opts.maxSteps,
-    provider,
-    policy:      opts.policy,
-    allowDomains: opts.allow,
-    trace:       opts.trace || undefined,
-    traceDir:    opts.traceDir,
-    recordVideo: opts.record || undefined,
-    nonInteractive: opts.nonInteractive || undefined,
-  });
+  // The constructor reads the numeric settings (MAX_STEPS and the like) and
+  // throws only when one is invalid.
+  let agent: Agent;
+  try {
+    agent = new Agent({
+      headless:    opts.headless || process.env.HEADLESS === "true",
+      maxSteps:    opts.maxSteps,
+      provider,
+      policy:      opts.policy,
+      allowDomains: opts.allow,
+      trace:       opts.trace || undefined,
+      traceDir:    opts.traceDir,
+      recordVideo: opts.record || undefined,
+      nonInteractive: opts.nonInteractive || undefined,
+    });
+  } catch (err: any) {
+    throw new UsageError(err.message ?? String(err));
+  }
   const result = await agent.run(task, { outputSchema });
 
   if (opts.json) {
