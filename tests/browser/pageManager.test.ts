@@ -179,7 +179,7 @@ describe("secrets in URLs, as Chromium really writes them", () => {
     // A fixed seed: the same "random" values every run, so a failure can be reproduced.
     let seed = 7;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const alphabet = `abcXYZ0129 !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~é€`;
+    const alphabet = [...`abcXYZ0129 !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~é€🎉`]; // code points, so 🎉 stays whole
     const random = Array.from({ length: 40 }, () => "Pw" + Array.from({ length: 10 }, () => alphabet[Math.floor(rand() * alphabet.length)]).join(""));
     const named = [`Ada's(pw)12`, `x'y!z(1)abc`, `p'a;s(s)w0rd`, `it's,secret1`, `pass{word} 1`, `a b[c]d'ef`, `Kq7"zW:x9L'm!`, `pa ss/word'1`];
     const encodings: Array<(v: string) => string> = [
@@ -197,7 +197,7 @@ describe("secrets in URLs, as Chromium really writes them", () => {
       const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_URL_PW}}");
       for (const encode of encodings) {
         const v = encode(value);
-        const url = await page.evaluate((v) => { history.replaceState(null, "", `?a=1&q=${v}&b=2#${v}`); return location.href; }, v);
+        const url = await page.evaluate((v) => { history.replaceState(null, "", `?e=🍕🎉&a=1&q=${v}&b=2#${v}`); return location.href; }, v);
         const masked = secrets.mask(`opened ${url}`);
         let decoded = masked;
         try { decoded = decodeURIComponent(masked); } catch { /* compare the raw text only */ }

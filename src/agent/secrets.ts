@@ -48,8 +48,10 @@ const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/y;
  */
 function percentDecode(text: string, plusIsSpace: boolean): Decoded {
   const out: Decoded = { text: "", from: [], to: [] };
+  // One map entry per UTF-16 unit, as indexOf counts: an emoji is two.
   const emit = (chars: string, from: number, to: number) => {
-    for (const ch of chars) { out.text += ch; out.from.push(from); out.to.push(to); }
+    out.text += chars;
+    for (let k = 0; k < chars.length; k++) { out.from.push(from); out.to.push(to); }
   };
   let i = 0;
   while (i < text.length) {
@@ -70,6 +72,29 @@ function percentDecode(text: string, plusIsSpace: boolean): Decoded {
   }
   return out;
 }
+
+/**
+ * The text decoded once, then again while escapes remain (a URL inside a
+ * URL's query is encoded twice), each layer mapped back to the original.
+ */
+function decodeLayers(text: string, plusIsSpace: boolean): Decoded[] {
+  const layers: Decoded[] = [];
+  let current = percentDecode(text, plusIsSpace);
+  layers.push(current);
+  while (layers.length < 3 && /%[0-9A-Fa-f]{2}/.test(current.text)) {
+    const next = percentDecode(current.text, plusIsSpace);
+    const prev = current;
+    current = {
+      text: next.text,
+      from: next.from.map((f) => prev.from[f]),
+      to:   next.to.map((t) => prev.to[t - 1]),
+    };
+    layers.push(current);
+  }
+  return layers;
+}
+
+const tolerantDecode = (value: string) => percentDecode(value, false).text;
 
 /** The secrets of the runs going on now, for output that has no run at hand (the logger). */
 const active = new Set<Secrets>();
@@ -139,16 +164,20 @@ export class Secrets {
    * in the decoded text, and the original span it came from is masked.
    */
   mask(text: string): string {
+    if (!this.forms.length) return text;
     let out = text;
     for (const form of this.forms) out = out.split(form).join(MASK);
     if (!/[%+]/.test(out)) return out;
 
+    // A value that itself holds an escape ("pw%2Fx") is looked for decoded as well.
+    const targets = [...new Set(this.values().flatMap((v) => [v, tolerantDecode(v)]))];
     const spans: Array<[number, number]> = [];
     for (const plusIsSpace of [false, true]) {
-      const decoded = percentDecode(out, plusIsSpace);
-      for (const value of this.values()) {
-        for (let at = decoded.text.indexOf(value); at !== -1; at = decoded.text.indexOf(value, at + value.length)) {
-          spans.push([decoded.from[at], decoded.to[at + value.length - 1]]);
+      for (const decoded of decodeLayers(out, plusIsSpace)) {
+        for (const value of targets) {
+          for (let at = decoded.text.indexOf(value); at !== -1; at = decoded.text.indexOf(value, at + value.length)) {
+            spans.push([decoded.from[at], decoded.to[at + value.length - 1]]);
+          }
         }
       }
     }

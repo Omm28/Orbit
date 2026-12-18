@@ -95,4 +95,30 @@ describe("Secrets", () => {
     expect(secrets.mask("https://a.test/s?discount=50%&caf%E9=1&q=it%27s!pass1&n=2"))
       .toBe("https://a.test/s?discount=50%&caf%E9=1&q=••••••&n=2");
   });
+
+  it.each([1, 3, 8])("masks exactly the secret after %i encoded emoji earlier in the text", (n) => {
+    process.env.ORBIT_TEST_PW = "it's!pass1";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    const emoji = "%F0%9F%8E%89".repeat(n);
+    expect(secrets.mask(`opened https://shop.test/${emoji}/login?pw=it%27s!pass1&n=2`))
+      .toBe(`opened https://shop.test/${emoji}/login?pw=••••••&n=2`);
+  });
+
+  it("masks a secret inside a URL that is itself inside a URL's query", () => {
+    process.env.ORBIT_TEST_PW = "it's!pass1";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    expect(secrets.mask("https://a.test/sso?next=%2Flogin%3Fpw%3Dit%2527s%2521pass1&x=1"))
+      .toBe("https://a.test/sso?next=%2Flogin%3Fpw%3D••••••&x=1");
+  });
+
+  it("masks a value that itself contains an escape", () => {
+    process.env.ORBIT_TEST_PW = "pw%2Fx's1";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    expect(secrets.mask("https://a.test/?q=pw%2Fx%27s1&n=2")).toBe("https://a.test/?q=••••••&n=2");
+  });
+
+  it("does nothing, quickly, when there are no secrets", () => {
+    const text = "a+b%20c ".repeat(20000);
+    expect(Secrets.none().mask(text)).toBe(text);
+  });
 });
