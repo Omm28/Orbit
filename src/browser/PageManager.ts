@@ -403,6 +403,16 @@ function hideSecretsInPage(values: string[]): void {
     for (const el of Array.from(root.querySelectorAll("*"))) if (el.shadowRoot) visit(el.shadowRoot);
   };
   visit(document);
+  // A value split across elements (<b>abc</b>def) is in no single text node:
+  // blur the smallest element whose text still holds it whole.
+  const all = Array.from(document.querySelectorAll<HTMLElement>("body *"));
+  for (const el of all) {
+    if (!holds(el.innerText) || Array.from(el.children).some((c) => holds((c as HTMLElement).innerText))) continue;
+    const before = el.style.getPropertyValue("filter");
+    const priority = el.style.getPropertyPriority("filter");
+    el.style.setProperty("filter", "blur(6px)", "important");
+    undo.push(() => el.style.setProperty("filter", before, priority));
+  }
 }
 
 function restoreSecretsInPage(): void {

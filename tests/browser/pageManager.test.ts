@@ -142,7 +142,7 @@ describe("PageManager with a {{secret}}", () => {
     const pm = new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")), secrets);
     const page = await pm.getPage();
     // The page's own !important rule must not undo the hiding.
-    await page.goto(`data:text/html,<style>input{-webkit-text-security:none !important}</style><title>Token ${SECRET}</title><input id="t" value="${SECRET}"><p id="p">Your token is ${SECRET}</p><div id="h"></div>`
+    await page.goto(`data:text/html,<style>input{-webkit-text-security:none !important}</style><title>Token ${SECRET}</title><input id="t" value="${SECRET}"><p id="p">Your token is ${SECRET}</p><p id="split"><b>${SECRET.slice(0, 7)}</b>${SECRET.slice(7)}</p><div id="h"></div>`
       + `<script>document.getElementById("h").attachShadow({mode:"open"}).innerHTML="<b>${SECRET}</b>"</script>`);
     await page.evaluate((s) => history.replaceState(null, "", "#token=" + s), SECRET);
 
@@ -158,12 +158,13 @@ describe("PageManager with a {{secret}}", () => {
         field: getComputedStyle(document.getElementById("t")!).getPropertyValue("-webkit-text-security"),
         text: document.getElementById("p")!.textContent,
         shadow: document.getElementById("h")!.shadowRoot!.textContent,
+        split: getComputedStyle(document.getElementById("split")!).filter,
       })));
       return real(options);
     };
     await pm.takeScreenshot();
     await pm.screenshotForModel();
-    for (const seen of atShot) expect(seen).toEqual({ field: "disc", text: "Your token is ••••••", shadow: "••••••" });
+    for (const seen of atShot) expect(seen).toEqual({ field: "disc", text: "Your token is ••••••", shadow: "••••••", split: "blur(6px)" });
 
     // And put back afterwards: the page itself is not changed.
     expect(await page.evaluate(() => [(document.getElementById("t") as HTMLInputElement).value, document.getElementById("p")!.textContent,
