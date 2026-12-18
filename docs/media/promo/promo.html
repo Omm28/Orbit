@@ -44,7 +44,7 @@
   .bar .d { width: 10px; height: 10px; border-radius: 50%; background: #3d2f28; }
   .bar .t { margin-left: 8px; font-size: 13px; color: var(--muted); }
   #screen { position: relative; height: 545px; overflow: hidden; }
-  #tb { position: absolute; left: 0; right: 0; top: 0; padding: 14px 16px; font: 14.5px/1.62 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  #tb { position: absolute; left: 0; right: 0; top: 0; padding: 14px 16px; font: 16.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
   #tb .l { display: block; }
   .p { color: var(--red); } .m { color: var(--muted); } .g { color: var(--ok); } .r { color: var(--red); } .w { color: var(--ink); font-weight: 600; } .c { color: #ffd2c2; }
   .caret { display: inline-block; width: 9px; height: 18px; background: var(--ink); vertical-align: -3px; }
@@ -87,7 +87,7 @@
 
   /* Orbit's overlays: the numbers it gives each element */
   .ring { position: absolute; border: 2px solid var(--red); border-radius: 8px; }
-  .tag { position: absolute; min-width: 22px; height: 21px; padding: 0 6px; border-radius: 6px; background: var(--red); color: #fff; font: 600 12px/21px var(--mono); text-align: center; }
+  .tag { position: absolute; min-width: 19px; height: 18px; padding: 0 5px; border-radius: 5px; background: var(--red); color: #fff; font: 600 11px/18px var(--mono); text-align: center; box-shadow: 0 0 0 2px var(--paper); }
   .mark { position: absolute; height: 3px; background: var(--red); border-radius: 2px; }
   /* Sits in the empty space under the buttons, covering nothing. */
   #stamp { position: absolute; left: 22px; right: 22px; top: 410px; display: flex; align-items: center; gap: 16px; padding: 14px 18px; border: 3px solid var(--red); border-radius: 10px; color: var(--red); background: #fff; font: 800 34px/1 var(--display); letter-spacing: .5px; opacity: 0; }
@@ -173,6 +173,10 @@
 <script>
 {
 const DURATION = 15;
+// The loop opens on the store already loaded, numbers about to appear:
+// the blank browser and the typed command before that are skipped.
+const START = 2.2;
+const LOOP = DURATION - START;
 const CMD = "npm run demo";
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -261,9 +265,9 @@ function cursorAt(t) {
 }
 
 function render(t) {
-  t = ((t % DURATION) + DURATION) % DURATION;
+  t = START + ((t % LOOP) + LOOP) % LOOP;
   // Everything but the end card fades back in at the loop point.
-  const loopIn = prog(t, 0, .25);
+  const loopIn = prog(t, START, START + .25);
 
   // End card
   $("end").style.opacity = prog(t, 12.3, 12.9) * (1 - prog(t, 14.6, 15));
@@ -312,7 +316,7 @@ function render(t) {
     if (s <= 0) return;
     const r = R[id], x = r.x - page.x, y = r.y - page.y;
     o += `<div class="ring" style="left:${x - 3}px;top:${y - 3}px;width:${r.w + 6}px;height:${r.h + 6}px;opacity:${out(s) * .9}"></div>`;
-    o += `<div class="tag" style="left:${x - 10}px;top:${y - 12}px;transform:scale(${back(s)});opacity:${clamp(s * 2)}">${n}</div>`;
+    o += `<div class="tag" style="left:${x - 12}px;top:${y - 15}px;transform:scale(${back(s)});opacity:${clamp(s * 2)}">${n}</div>`;
   });
   if (current === "vResults") {
     const r = R.aeroPrice;
@@ -357,7 +361,7 @@ function render(t) {
 }
 
 // Wait for the fonts: element positions depend on them.
-window.orbitReady = document.fonts.ready.then(() => { measure(); window.render = render; window.DURATION = DURATION; });
+window.orbitReady = document.fonts.ready.then(() => { measure(); window.render = render; window.DURATION = LOOP; window.POSTER = .3; });
 
 if (!location.search.includes("capture")) {
   window.orbitReady.then(() => {

@@ -8,7 +8,7 @@
   <img src="docs/media/orbit-promo.gif" alt="npm run demo: Orbit numbers the store's elements, searches for laptops, picks the cheapest, and is blocked at Buy now; it asks, the answer is no, and the run stops" width="100%">
 </p>
 
-The animation is `npm run demo`. The terminal text is that run's real output, word for word, and the numbers on the page are the ones Orbit really gives each element. The browser is a drawing of the demo's store ([source](docs/media/promo)).
+The animation is `npm run demo`. The terminal text is that run's real output, word for word, and the numbers on the page are the ones Orbit really gives each element (the real browser doesn't show them; you see them in the terminal and the trace). The browser is a drawing of the demo's store ([source](docs/media/promo)).
 
 ## Try it (no API key needed)
 

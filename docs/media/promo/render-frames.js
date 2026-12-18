@@ -15,10 +15,13 @@ const { chromium } = require("playwright");
   // Fonts load from Google Fonts; element positions are measured after.
   await page.evaluate(() => window.orbitReady);
   const duration = await page.evaluate(() => window.DURATION);
+  // The GIF's first frame is the one GitHub shows before it plays: start
+  // just after the loop's fade-in, so that frame is the store, not a blank.
+  const poster = await page.evaluate(() => window.POSTER ?? 0);
   const stage = page.locator("#stage");
   const total = Math.round(duration * fps);
   for (let i = 0; i < total; i++) {
-    await page.evaluate((t) => window.render(t), i / fps);
+    await page.evaluate((t) => window.render(t), (i / fps + poster) % duration);
     await stage.screenshot({ path: path.join(out, `f${String(i).padStart(4, "0")}.png`) });
   }
   await browser.close();
