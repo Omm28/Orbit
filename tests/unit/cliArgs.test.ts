@@ -18,16 +18,16 @@ describe("parseCli", () => {
   it("reads every option", () => {
     const o = run("task", "--headless", "--max-steps", "15", "--provider", "Ollama", "--allow", "news.ycombinator.com",
       "--allow", "https://Docs.Python.org/3/", "--policy", "p.json",
-      "--schema", "s.json", "--trace", "--trace-dir", "t", "--record", "--non-interactive", "--json", "--verbose");
+      "--schema", "s.json", "--trace", "--trace-dir", "t", "--record", "--non-interactive", "--voice", "--json", "--verbose");
     expect(o).toEqual({
       task: "task", headless: true, maxSteps: 15, provider: "ollama", allow: ["news.ycombinator.com", "docs.python.org"],
       policy: "p.json", schema: "s.json",
-      trace: true, traceDir: "t", record: true, nonInteractive: true, json: true, verbose: true,
+      trace: true, traceDir: "t", record: true, nonInteractive: true, voice: true, json: true, verbose: true,
     });
   });
 
   it("defaults the switches to off and leaves the rest to the environment", () => {
-    expect(run("task")).toMatchObject({ headless: false, trace: false, json: false, maxSteps: undefined, provider: undefined });
+    expect(run("task")).toMatchObject({ headless: false, trace: false, voice: false, json: false, maxSteps: undefined, provider: undefined });
   });
 
   it("recognises help and version", () => {

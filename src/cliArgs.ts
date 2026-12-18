@@ -17,6 +17,8 @@ Options:
   --trace                 Write an HTML + JSON trace of the run
   --trace-dir <dir>       Where traces go (default ./traces)
   --record                Save a screen recording (.webm)
+  --voice                 Say the task, and answer Orbit's questions, out loud
+                          (opens a small window; needs GEMINI_API_KEY for speech to text)
   --non-interactive       Never ask questions; blocked actions are refused
   --json                  Print the result as JSON on stdout (progress goes to stderr)
   --verbose               Print the full debug log instead of the step-by-step view
@@ -39,6 +41,7 @@ export interface CliOptions {
   traceDir?:      string;
   record:         boolean;
   nonInteractive: boolean;
+  voice:          boolean;
   json:           boolean;
   verbose:        boolean;
 }
@@ -68,6 +71,7 @@ export function parseCli(argv: string[]): CliCommand {
         "trace-dir":       { type: "string" },
         record:            { type: "boolean" },
         "non-interactive": { type: "boolean" },
+        voice:             { type: "boolean" },
         json:              { type: "boolean" },
         verbose:           { type: "boolean" },
         help:              { type: "boolean", short: "h" },
@@ -110,6 +114,7 @@ export function parseCli(argv: string[]): CliCommand {
       traceDir:       values["trace-dir"],
       record:         values.record ?? false,
       nonInteractive: values["non-interactive"] ?? false,
+      voice:          values.voice ?? false,
       json:           values.json ?? false,
       verbose:        values.verbose ?? false,
     },

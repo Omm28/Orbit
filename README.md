@@ -123,7 +123,7 @@ The Llama run also found a real bug: a text-only Ollama model rejected the scree
 
 The three longest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 282 unit tests, and 77 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 307 unit tests, and 86 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 
@@ -152,6 +152,8 @@ Options:
   --trace                 Write an HTML + JSON trace of the run
   --trace-dir <dir>       Where traces go (default ./traces)
   --record                Save a screen recording (.webm)
+  --voice                 Say the task, and answer Orbit's questions, out loud
+                          (opens a small window; needs GEMINI_API_KEY for speech to text)
   --non-interactive       Never ask questions; blocked actions are refused
   --json                  Print the result as JSON on stdout (progress goes to stderr)
   --verbose               Print the full debug log instead of the step-by-step view
@@ -166,6 +168,22 @@ Exit codes: 0 success, 1 task failed, 2 bad usage or missing API key,
 The API key is checked before the browser opens, so a missing one is a one-line error (exit 2), not a failed run.
 
 Orbit reads `.env` from the folder you run it in, then from its own folder. Settings worth knowing (all in [`.env.example`](.env.example)): `LLM_PROVIDER`; `LLM_BACKUP_PROVIDER`, a second provider to use when the first is rate limited or down (off by default); `NON_INTERACTIVE=true`, the same as the flag; `ORBIT_TRACE=true`, the same as `--trace`.
+
+### By voice
+
+```bash
+orbit --voice
+```
+
+`--voice` opens a small window beside the browser. Tap the button (or press Space) and say the task; it appears in a box you can correct before you press **Run**, so Orbit never acts on a word it misheard. When a guardrail stops a risky action, the question moves to that window and you answer out loud. Only a clear yes approves: "yes" or "go ahead" does, while "no", "yes, wait", silence or anything unclear counts as no, the same default as the terminal. The window shows what it heard next to the answer, and the terminal logs it (`Voice: heard "Yes, go ahead" → allowed once`). The Yes and No buttons work too.
+
+<p align="center">
+  <img src="docs/media/voice-task.png" alt="The voice window after speaking: the task as heard, in an editable box, with a Run this task button" width="45%">
+  &nbsp;
+  <img src="docs/media/voice-approve.png" alt="The voice window during an approval: the question in red, and the answer heard, Yes, go ahead, read as yes" width="45%">
+</p>
+
+Speech is turned into text by Gemini (`VOICE_MODEL`, default `gemini-3.1-flash-lite`), whichever model runs the task, so `--voice` needs `GEMINI_API_KEY`. What leaves the machine is the recording of what you said, and only between a tap to start and a tap to stop. Orbit listens; it doesn't talk back. The question on screen is the record of what you approved.
 
 ### As a library
 
@@ -214,6 +232,7 @@ The server works from the package's folder, wherever the client starts it: `.env
 - **Secrets are masked by matching the value** as typed, escaped or URL-encoded. A page that shows it changed (cut short, upper-cased, base64-encoded, drawn in an image) is not caught. Values shorter than 6 characters are refused, since masking them would hide unrelated text.
 - **`--record` videos are not masked.** A secret typed into an ordinary text field is visible in the recording; don't record runs that use one.
 - **Cross-origin iframes can't be scanned** (the browser forbids it); only the screenshot fallback sees them.
+- **Voice needs a Gemini key** for speech to text, even when another model runs the task. Answers are read in English: a yes in another language counts as no. A word misheard in the task can be corrected before Run; an approval misheard as anything but a clear yes is refused.
 - **The evals are small.** They show the mechanics work and catch regressions; they are not a benchmark against other agents.
 
 ## Development
