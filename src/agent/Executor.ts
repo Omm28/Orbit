@@ -39,7 +39,8 @@ export class Executor {
   ) {
     this.secrets         = options.secrets ?? Secrets.none();
     this.downloadDir     = options.downloadDir ?? "./downloads";
-    this.guardrails      = options.guardrails ?? new Guardrails(loadPolicy());
+    // Built here only when none is passed in: it masks this executor's secrets like the run's own.
+    this.guardrails      = options.guardrails ?? new Guardrails(loadPolicy(), (text) => this.secrets.mask(text));
     this.navigationGuard = options.navigationGuard;
   }
 
