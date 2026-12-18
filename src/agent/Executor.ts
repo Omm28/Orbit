@@ -135,6 +135,16 @@ export class Executor {
       return { action, error: violation.message, violation };
     }
 
+    const checkWhereItLed = () => {
+      if (!result.snapshot) return;
+      const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl, approved });
+      if (postSafety.allowed) return;
+      const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
+      logger.info(`Guardrail (post-action): ${violation.reason}`);
+      result.violation = violation;
+      result.error = violation.message;
+    };
+
     try {
       await this.dispatch(action);
       // The screenshot is only a record: if the browser cannot take one
@@ -149,15 +159,7 @@ export class Executor {
 
       // Look at where the action led: risky outcomes the pre-action check
       // could not see coming (an icon-only button, a redirect).
-      if (result.snapshot) {
-        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl, approved });
-        if (!postSafety.allowed) {
-          const violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
-          logger.info(`Guardrail (post-action): ${violation.reason}`);
-          result.violation = violation;
-          result.error = violation.message;
-        }
-      }
+      checkWhereItLed();
 
     } catch (err: unknown) {
       // Playwright appends a multi-line "Call log"; the first line says what happened.
@@ -171,13 +173,7 @@ export class Executor {
       } catch { /* ignore secondary failures */ }
       // A failed action can still have changed the page (a click that timed
       // out while its navigation went ahead): check where it led all the same.
-      if (result.snapshot) {
-        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl, approved });
-        if (!postSafety.allowed) {
-          result.violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
-          result.error = result.violation.message;
-        }
-      }
+      checkWhereItLed();
     }
 
     // NETWORK GUARD: navigations this action triggered that were blocked
