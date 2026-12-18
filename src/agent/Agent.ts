@@ -310,5 +310,3 @@ async function renameRecording(rawPath: string, target: string): Promise<string 
   }
 }
 
-export { visionReason } from "./AgentRun";
-export { sameElement } from "./describe";

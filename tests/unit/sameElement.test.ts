@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sameElement } from "../../src/agent/Agent";
+import { sameElement } from "../../src/agent/describe";
 
 const el = (orbitId: number, text: string) => ({ orbitId, tag: "button", text, enabled: true });
 const snap = (url: string, ...elements: ReturnType<typeof el>[]) => ({ url, title: "", elements });

@@ -15,13 +15,16 @@ import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/Fallback
 import { keyHelp } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
-import { askYesNo, isNonInteractive, waitForUserEnter } from "../utils/hitl";
+import { askYesNo, isNonInteractive, readLine } from "../utils/hitl";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
 import { actionPhrase, describeAction, redact, sameElement } from "./describe";
 import { Executor } from "./Executor";
 import { ModelOutputError, Planner } from "./Planner";
+
+/** How many guardrails one action may be approved past before Orbit stops asking. */
+const MAX_APPROVALS = 3;
 
 export interface RunSettings {
   maxSteps:             number;
@@ -124,10 +127,7 @@ export class AgentRun {
         throw new Error(`Stuck: ${failures} steps in a row failed. Last error: ${this.lastError ?? "unknown"}`);
       }
       logger.warn(`${failures} steps in a row failed. Waiting for the user to fix the page.`);
-      await waitForUserEnter(
-        "Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...",
-        { nonInteractive },
-      );
+      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...");
       recorder?.note("Stuck: paused for the user to fix the page by hand.");
       this.consecutiveFailures = 0;
       this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
@@ -335,8 +335,10 @@ export class AgentRun {
         : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
         : `Allow ${actionPhrase(action, snapshot)} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
-      if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
-      if (round >= 3 || !(await askYesNo(question, { nonInteractive: this.settings.nonInteractive }))) {
+      const tooMany = round >= MAX_APPROVALS;
+      if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
+      else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
+      if (tooMany || !(await askYesNo(question, { nonInteractive: this.settings.nonInteractive }))) {
         // A pre-action block stops before anything ran, so there is no picture yet:
         // take one, with the element the model wanted outlined.
         const screenshot = result.screenshotPath ?? (recorder

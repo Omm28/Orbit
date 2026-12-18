@@ -52,17 +52,6 @@ export function readLine(question: string): Promise<string> {
 }
 
 /** Pauses until the user presses Enter (or stdin ends). Returns at once when non-interactive. */
-export async function waitForUserEnter(
-  promptMessage: string,
-  { nonInteractive, readAnswer = readLine }: { nonInteractive?: boolean; readAnswer?: (q: string) => Promise<string> } = {},
-): Promise<void> {
-  if (isNonInteractive(nonInteractive)) {
-    logger.info("[HITL] Non-interactive mode; not waiting for the user.");
-    return;
-  }
-  await readAnswer(promptMessage);
-}
-
 /**
  * Asks a yes/no question. Defaults to "no": an empty answer, anything other
  * than y/yes, a closed stdin, or non-interactive mode all return false, so

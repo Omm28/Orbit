@@ -284,7 +284,6 @@ export class PageManager {
         });
     }, activeSubtask);
 
-    // Extract a cleaned representation of text visible in the viewport
     // Text for the model (what is in the viewport) and for the post-action
     // guardrail (all rendered text, so a confirmation further down the page,
     // in a web component or in an iframe is still seen). Both include open

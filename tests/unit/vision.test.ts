@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visionReason } from "../../src/agent/Agent";
+import { visionReason } from "../../src/agent/AgentRun";
 import { toOpenAIMessage } from "../../src/llm/OpenAI";
 
 const el = { orbitId: 0, tag: "button", enabled: true };
