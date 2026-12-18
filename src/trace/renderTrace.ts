@@ -132,11 +132,9 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .thought { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--accent); }
   .plan { margin: 8px 0; color: var(--muted); font-size: 13px; }
   .plan .in_progress { color: var(--fg); font-weight: 600; }
-  .action { display: flex; gap: 14px; align-items: flex-start; background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .action { display: flex; flex-direction: column; gap: 10px; background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
   .action.blocked, .action.failed { box-shadow: inset 3px 0 0 var(--failed); } .action.approved { box-shadow: inset 3px 0 0 var(--approved); }
   .action-body { flex: 1; min-width: 0; }
-  /* The moment a guardrail stopped the run is the one to read: full width. */
-  .action.blocked { flex-direction: column; } .action.blocked .shot { width: 100%; max-width: none; }
   .line { display: flex; gap: 8px; align-items: baseline; } .line code { word-break: break-word; }
   .detail { font-size: 13px; margin-top: 4px; } .detail.guard { color: var(--failed); }
   .note { font-size: 13px; color: var(--muted); font-style: italic; margin: 4px 0; }
@@ -144,12 +142,12 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .badge { flex: none; font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 5px; color: #fff; background: var(--muted); }
   .badge.ok, .badge.finish { background: var(--ok); } .badge.failed, .badge.blocked { background: var(--failed); } .badge.approved { background: var(--approved); }
   @media (prefers-color-scheme: dark) { .status, .badge { color: #120d0b; } }
-  .shot { flex: none; width: 44%; max-width: 420px; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+  /* Full width under the action: a thumbnail of a 1280 px page is too small to read. */
+  .shot { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
   .shot.big { position: fixed; inset: 4vh 4vw; width: 92vw; height: 92vh; object-fit: contain; background: rgba(0,0,0,.85); border: 0; z-index: 10; cursor: zoom-out; }
   .seen summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .seen pre { max-height: 260px; overflow: auto; background: var(--card); padding: 8px 10px; border-radius: 6px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  @media (max-width: 760px) { .action { flex-direction: column; } .shot { width: 100%; } }
 </style>
 </head>
 <body>
