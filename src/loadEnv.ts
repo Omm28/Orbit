@@ -2,8 +2,8 @@
 //  Orbit – Settings from .env
 //  Import this first in an entry point: some modules read settings when
 //  they load. Variables already set win; then .env in the working folder;
-//  then .env next to the package, so a linked `orbit` or an MCP client
-//  started from another folder still finds the API key.
+//  then .env next to the package, so a linked `orbit` started from another
+//  folder still finds the API key. The MCP server uses mcp/loadEnv instead.
 // ──────────────────────────────────────────────────
 
 import path from "path";

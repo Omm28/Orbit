@@ -11,12 +11,10 @@
 //        "env": { "GEMINI_API_KEY": "..." } } } }
 // ──────────────────────────────────────────────────
 
-import { PACKAGE_ROOT as root } from "../loadEnv";
+import { PACKAGE_ROOT as root } from "./loadEnv";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createOrbitMcpServer } from "./server";
 import { logger, logToStderr } from "../utils/logger";
-
-process.chdir(root);
 
 // stdout carries the MCP protocol: every log line must go to stderr.
 // (Approval prompts are refused by the server itself: see createOrbitMcpServer.)
