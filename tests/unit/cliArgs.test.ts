@@ -1,5 +1,7 @@
+import fs from "fs";
+import path from "path";
 import { describe, expect, it } from "vitest";
-import { UsageError, exitCode, parseCli } from "../../src/cliArgs";
+import { USAGE, UsageError, exitCode, parseCli } from "../../src/cliArgs";
 
 const run = (...argv: string[]) => {
   const c = parseCli(argv);
@@ -51,5 +53,12 @@ describe("exitCode", () => {
     expect(exitCode({ success: true })).toBe(0);
     expect(exitCode({ success: false })).toBe(1);
     expect(exitCode({ success: false, violation: {} })).toBe(3);
+  });
+});
+
+describe("USAGE", () => {
+  it("is what the README shows for orbit --help, word for word", () => {
+    const readme = fs.readFileSync(path.join(__dirname, "../../README.md"), "utf8").replace(/\r\n/g, "\n");
+    expect(readme).toContain("$ orbit --help\n" + USAGE + "\n```");
   });
 });

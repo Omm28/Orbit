@@ -60,7 +60,7 @@ Each step shows the plan, the model's one-line reason, and each action in words.
 ## How it works
 
 1. **Look.** Before each step Orbit scans the page, including shadow DOM and same-origin iframes, and numbers every element a person could use: `[4] input "Search products"`, `[5] button "Search"`.
-2. **Decide.** The model gets the task, that list, the visible text and its earlier actions, and answers with JSON actions that point at numbers (`{"action":"click","orbitId":5}`), never CSS selectors. A reply that doesn't parse, or names a number that isn't on the page, goes back to the model to fix.
+2. **Decide.** The model gets the task, that list, the visible text and its earlier actions, and answers with JSON actions that point at numbers (`{"action":"click","orbitId":5}`), not CSS selectors (only "wait for an element" takes one). A reply that doesn't parse, or names a number that isn't on the page, goes back to the model to fix.
 3. **Check.** Every action goes through the guardrails below before it runs.
 4. **Act.** Playwright does it, and the loop repeats until the model finishes with an answer.
 
@@ -112,21 +112,31 @@ orbit "Get the license and main language of github.com/microsoft/playwright" --s
 ```
 
 ```
-orbit [run] "<task>" [options]
-  --headless           no browser window
-  --max-steps <n>      give up after n steps (default 20)
-  --provider <name>    gemini, openai or ollama
-  --allow <domain>     allow one more site for this run (repeatable)
-  --policy <file>      safety policy JSON
-  --schema <file>      JSON Schema for a structured result, returned as "data"
-  --trace              write an HTML + JSON trace (--trace-dir to choose where)
-  --record             save a screen recording (.webm)
-  --non-interactive    never ask; blocked actions are refused
-  --json               result as JSON on stdout, progress on stderr
-  --verbose            full debug log instead of the step view
+$ orbit --help
+Usage: orbit [run] "<task>" [options]
+
+Options:
+  --headless              Run the browser without a window
+  --max-steps <n>         Give up after n steps (default 20)
+  --provider <name>       gemini, openai or ollama (default: LLM_PROVIDER, then gemini)
+  --allow <domain>        Let the agent visit this site too (repeatable); subdomains included
+  --policy <file>         Safety policy JSON (default: ./orbit.policy.json if present)
+  --schema <file>         JSON Schema for a structured result; printed as "data"
+  --trace                 Write an HTML + JSON trace of the run
+  --trace-dir <dir>       Where traces go (default ./traces)
+  --record                Save a screen recording (.webm)
+  --non-interactive       Never ask questions; blocked actions are refused
+  --json                  Print the result as JSON on stdout (progress goes to stderr)
+  --verbose               Print the full debug log instead of the step-by-step view
+  -h, --help              Show this help
+  -v, --version           Show the version
+
+In a terminal, with no task given, Orbit asks for one.
+Exit codes: 0 success, 1 task failed, 2 bad usage or missing API key,
+3 stopped by a guardrail.
 ```
 
-Exit codes: `0` done, `1` failed, `2` bad usage or a missing API key (checked before the browser opens), `3` stopped by a guardrail. With no task, Orbit asks for one when run in a terminal.
+The API key is checked before the browser opens, so a missing one is a one-line error (exit 2), not a failed run.
 
 Orbit reads `.env` from the folder you run it in, then from its own folder. Settings worth knowing (all in [`.env.example`](.env.example)): `LLM_PROVIDER`; `LLM_BACKUP_PROVIDER`, a second provider to use when the first is rate limited or down (off by default); `NON_INTERACTIVE=true`, the same as the flag; `ORBIT_TRACE=true`, the same as `--trace`.
 
@@ -170,7 +180,7 @@ The server finds `.env`, `orbit.policy.json` and its output folders next to the 
 - **Guardrails are word and URL heuristics.** They can block a harmless page that says "payment", and miss a risky button with no readable label (the network and after-action checks are the backstop there).
 - **Server-side redirects aren't seen by the network check.** A redirect to a blocked site is caught by the after-action check, once the page has loaded.
 - **Long pages are read one screen at a time**, so finding something deep in a long table takes scrolling steps.
-- **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout.
+- **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout. It prefers "Reject" or "Close", but when a cookie wall offers nothing but "Accept", Orbit clicks it, consenting on your behalf.
 - **Cross-origin iframes can't be scanned** (the browser forbids it); only the screenshot fallback sees them.
 - **The evals are small.** They show the mechanics work and catch regressions; they are not a benchmark against other agents.
 

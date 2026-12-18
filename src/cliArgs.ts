@@ -23,8 +23,9 @@ Options:
   -h, --help              Show this help
   -v, --version           Show the version
 
-With no task, Orbit asks for one.
-Exit codes: 0 success, 1 task failed, 2 bad usage, 3 stopped by a guardrail.`;
+In a terminal, with no task given, Orbit asks for one.
+Exit codes: 0 success, 1 task failed, 2 bad usage or missing API key,
+3 stopped by a guardrail.`;
 
 export interface CliOptions {
   task:           string;
