@@ -128,6 +128,8 @@ export interface HistoryEntry {
   description?: string;
   status: "success" | "failed";
   error?: string;
+  /** What the model was thinking when it chose this action: what it had found and ruled out. */
+  note?: string;
 }
 
 /**
@@ -201,7 +203,9 @@ export function buildUserMessage(
     const omitted = Math.max(0, history.length - maxHistory);
     // Element numbers are re-assigned every step, so the history names each
     // element by its label: "click [0]" alone would point at whatever holds 0 now.
-    msg += `HISTORY OF ACTIONS TAKEN SO FAR (numbers in brackets were the element's number at that step; they may differ now, so go by the label):\n`;
+    // Each step carries what the model concluded then ("#1043 is a mug, not the lamp"): the actions
+    // alone ("click Open ticket") don't say what was learned, and the model would check it again.
+    msg += `HISTORY OF ACTIONS TAKEN SO FAR, with what you noted at the time (numbers in brackets were the element's number at that step; they may differ now, so go by the label):\n`;
     if (omitted > 0) {
       const failed = history.slice(0, omitted).filter((e) => e.status === "failed").length;
       msg += `(${omitted} earlier action(s) not shown: ${omitted - failed} succeeded, ${failed} failed. The subtask list above reflects their progress.)\n`;
@@ -209,7 +213,8 @@ export function buildUserMessage(
     history.slice(omitted).forEach((entry, i) => {
       const statusText = entry.status === "success" ? "SUCCESS" : `FAILED (${entry.error})`;
       // Errors can quote page HTML (Playwright's "<div …> intercepts pointer events").
-      msg += untrusted(`Step ${omitted + i + 1}: ${entry.description ?? JSON.stringify(entry.action)} -> ${statusText}`) + "\n";
+      const note = entry.note ? `  (you noted: ${JSON.stringify(entry.note.substring(0, 240))})` : "";
+      msg += untrusted(`Step ${omitted + i + 1}: ${entry.description ?? JSON.stringify(entry.action)} -> ${statusText}${note}`) + "\n";
     });
     msg += `\n`;
 
@@ -252,6 +257,7 @@ What is the next single action to take? Respond with updated subtasks + next act
 
 export class Planner {
   private executionHistory: HistoryEntry[] = [];
+  private pendingNote?: string;
   public  subtasks:         Subtask[]      = [];
 
   constructor(
@@ -306,6 +312,7 @@ export class Planner {
       try {
         const parsed = parseModelResponse(raw, snapshot);
         this.subtasks = parsed.subtasks;
+        this.pendingNote = parsed.thought;
         logger.plan(this.subtasks);
         return parsed;
       } catch (err) {
@@ -320,7 +327,9 @@ export class Planner {
   }
 
   recordAction(action: AgentAction, description?: string): void {
-    this.executionHistory.push({ action, description, status: "success" });
+    // The step's thought goes with its first action only.
+    this.executionHistory.push({ action, description, status: "success", note: this.pendingNote });
+    this.pendingNote = undefined;
   }
 }
 

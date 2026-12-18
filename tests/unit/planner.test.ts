@@ -70,6 +70,13 @@ describe("action history in the prompt", () => {
     expect(msg).toMatch(/they may differ now, so go by the label/);
   });
 
+  it("keeps what the model noted at each step, so it doesn't check the same thing again", () => {
+    const msg = buildUserMessage("t", snap, [
+      { action: { action: "click", orbitId: 0 }, description: 'click [0] "← All tickets"', status: "success", note: "Ticket #1043 is about a mug, not a lamp." },
+    ], session, [], 15);
+    expect(msg).toContain('Step 1: click [0] "← All tickets" -> SUCCESS  (you noted: "Ticket #1043 is about a mug, not a lamp.")');
+  });
+
   it("lists every action when the history is short", () => {
     const msg = build(history.slice(0, 5), 15);
     expect(msg).not.toMatch(/not shown/);
