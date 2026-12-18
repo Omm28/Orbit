@@ -20,7 +20,7 @@ import { Agent } from "../../src/agent/Agent";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { logger } from "../../src/utils/logger";
 import { envInt } from "../../src/utils/env";
-import { PROVIDERS, Provider, modelFor } from "../../src/llm/models";
+import { DEFAULT_MODELS, PROVIDERS, Provider, modelFor } from "../../src/llm/models";
 import { EVAL_TASKS } from "./tasks";
 import { LIVE_TASKS } from "./liveTasks";
 import { grade } from "./grade";
@@ -150,9 +150,11 @@ async function main() {
     }
   }
 
-  // Live runs and other providers get their own files, so no run overwrites another's
-  // report: mock.md (Gemini), mock-ollama.md, live.md, live-openai.md...
-  const base = path.join("docs", "evals", (live ? "live" : "mock") + (provider === "gemini" ? "" : `-${provider}`));
+  // Live runs, other providers and other models get their own files, so no run overwrites
+  // another's report: mock.md (default Gemini), mock-ollama.md, mock-gemini-3.8-flash.md, live.md...
+  const own = modelFor(provider) === DEFAULT_MODELS[provider] ? (provider === "gemini" ? "" : `-${provider}`)
+    : `-${modelFor(provider).replace(/[^A-Za-z0-9.-]+/g, "-")}`;
+  const base = path.join("docs", "evals", (live ? "live" : "mock") + own);
   const report = summarise(tasks, records, {
     model, runsPerTask: runs, commit, suite: live ? "live" : "mock", maxSteps: MAX_STEPS, dataFile: `${path.basename(base)}.json`,
   });

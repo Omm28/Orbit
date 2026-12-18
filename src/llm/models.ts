@@ -43,11 +43,15 @@ export function priceFor(provider: Provider, model: string): TokenPrice | undefi
   return LIST_PRICES[model];
 }
 
+/** The model each provider uses when none is set. */
+export const DEFAULT_MODELS: Record<Provider, string> = {
+  gemini: "gemini-3.1-flash-lite",
+  openai: "gpt-4o-mini",
+  ollama: "llama3.1:8b",
+};
+
 /** The model a provider's client will call: its env override, or the default. */
 export function modelFor(provider: Provider): string {
-  switch (provider) {
-    case "gemini": return process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
-    case "openai": return process.env.OPENAI_MODEL ?? "gpt-4o-mini";
-    case "ollama": return process.env.OLLAMA_MODEL ?? "llama3.1:8b";
-  }
+  const override = { gemini: process.env.GEMINI_MODEL, openai: process.env.OPENAI_MODEL, ollama: process.env.OLLAMA_MODEL }[provider];
+  return override ?? DEFAULT_MODELS[provider];
 }
