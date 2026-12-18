@@ -89,7 +89,7 @@ export function parseCli(argv: string[]): CliCommand {
   if (values["max-steps"] !== undefined) {
     maxSteps = Number(values["max-steps"]);
     if (!Number.isInteger(maxSteps) || maxSteps < 1) {
-      throw new UsageError(`--max-steps must be a positive integer, got "${values["max-steps"]}"`);
+      throw new UsageError(`--max-steps must be a positive integer, got "${values["max-steps"]}".`);
     }
   }
   if (values.provider !== undefined && !(PROVIDERS as readonly string[]).includes(values.provider.toLowerCase())) {

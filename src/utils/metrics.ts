@@ -36,8 +36,7 @@ export interface MetricsSummary {
   promptTokens:        number;
   completionTokens:    number;
   totalTokens:         number;
-  /** Estimated cost in US dollars, from the token counts and ORBIT_COST_* rates. */
-  /** From each model's price; undefined when a model's price is not known. */
+  /** In US dollars, from each model's price; undefined when a model's price is not known. */
   costUsd?:            number;
   /** True when at least one call had no provider token count and was estimated. */
   tokensEstimated:     boolean;
@@ -101,8 +100,7 @@ export class MetricsTracker {
   }
 
   /**
-   * Logs a formatted metrics card to the console.
-   * Accepts a logger instance with a .dim() or .info() method.
+   * Logs a formatted metrics card through the given logger.
    */
   logCard(
     summary: MetricsSummary,

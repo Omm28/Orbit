@@ -51,7 +51,6 @@ export function readLine(question: string): Promise<string> {
   });
 }
 
-/** Pauses until the user presses Enter (or stdin ends). Returns at once when non-interactive. */
 /**
  * Asks a yes/no question. Defaults to "no": an empty answer, anything other
  * than y/yes, a closed stdin, or non-interactive mode all return false, so
