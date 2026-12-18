@@ -25,9 +25,9 @@ export class PageManager {
     fs.mkdirSync(screenshotDir, { recursive: true });
 
     this.context.on("page", (newPage) => {
-      logger.info(`[PageManager] New tab opened: ${this.secrets.mask(newPage.url()) || "(loading…)"}`);
+      logger.info(`[PageManager] New tab opened: ${newPage.url() || "(loading…)"}`);
       newPage.once("load", () => {
-        logger.info(`[PageManager] New tab loaded: ${this.secrets.mask(newPage.url())}`);
+        logger.info(`[PageManager] New tab loaded: ${newPage.url()}`);
       });
     });
   }
@@ -73,7 +73,7 @@ export class PageManager {
     }
     this.activePage = pages[tabId];
     await this.activePage.bringToFront();
-    logger.info(`[PageManager] Switched to tab ${tabId}: ${this.secrets.mask(this.activePage.url())}`);
+    logger.info(`[PageManager] Switched to tab ${tabId}: ${this.activePage.url()}`);
   }
 
   // ── Stability ──────────────────────────────────
@@ -371,16 +371,7 @@ export class PageManager {
       }))
     );
 
-    // A secret the page shows back (a field's value, a "Logged in as" line, the URL) is masked here,
-    // before the model, the trace or the terminal can see it.
-    const mask = (text: string | undefined) => this.secrets.mask(text);
-    return {
-      url: this.secrets.mask(url), title: this.secrets.mask(title),
-      tabs: tabs.map((t) => ({ ...t, url: this.secrets.mask(t.url), title: this.secrets.mask(t.title) })),
-      elements: elements.map((el) => ({ ...el, text: mask(el.text), value: mask(el.value), ariaLabel: mask(el.ariaLabel), title: mask(el.title) })),
-      textContent: mask(textContent),
-      pageText: mask(pageText),
-    };
+    return { url, title, elements, textContent, pageText, tabs };
   }
 }
 

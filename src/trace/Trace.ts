@@ -11,6 +11,7 @@ import { AgentAction, PageSnapshot, Subtask } from "../types";
 import { renderTraceHtml } from "./renderTrace";
 import { elementLabel } from "../agent/describe";
 import { runId } from "../utils/runId";
+import { Secrets } from "../agent/secrets";
 
 export type ActionOutcome = "ok" | "failed" | "blocked" | "approved" | "finish";
 
@@ -107,13 +108,14 @@ export class TraceRecorder {
    * returns the HTML path. Screenshots are embedded, so the HTML file can be
    * opened or shared on its own.
    */
-  write(dir: string, name = runId(this.trace.task, new Date(this.trace.startedAt))): string {
+  write(dir: string, name = runId(this.trace.task, new Date(this.trace.startedAt)), secrets = Secrets.none()): string {
     const outDir = path.join(dir, name);
     fs.mkdirSync(outDir, { recursive: true });
 
-    fs.writeFileSync(path.join(outDir, "trace.json"), JSON.stringify(this.trace, null, 2) + "\n");
+    const trace = secrets.maskDeep(this.trace);
+    fs.writeFileSync(path.join(outDir, "trace.json"), JSON.stringify(trace, null, 2) + "\n");
     const htmlPath = path.join(outDir, "trace.html");
-    fs.writeFileSync(htmlPath, renderTraceHtml(this.trace, embedImage));
+    fs.writeFileSync(htmlPath, renderTraceHtml(trace, embedImage));
     return htmlPath;
   }
 }

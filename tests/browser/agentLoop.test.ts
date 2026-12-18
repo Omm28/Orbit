@@ -289,6 +289,49 @@ describe("agent loop, end to end", () => {
     expect(llm.prompts.at(-1)).toContain('value="••••••"'); // the echoed username field, masked
   });
 
+  it("keeps a {{secret}} out of a blocked URL, even URL-encoded", async () => {
+    // A GET form puts the value in the URL it opens; the network guard stops that URL
+    // and reports it. The secret has a space and a "!", so the URL carries it encoded.
+    process.env.ORBIT_TEST_PW = "Super Secret Pass!";
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-secret-url-"));
+    const page = path.join(dir, "form.html");
+    fs.writeFileSync(page, `<form method="get" action="https://shop.example.com/checkout"><input id="code" name="code"><button>Go</button></form>`);
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-secret-url-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: pathToFileURL(page).href }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="code"'), text: "{{secret:ORBIT_TEST_PW}}" },
+        { action: "press", orbitId: idOf(p, 'id="code"'), key: "Enter" },
+      ] }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 4, trace: true, traceDir, nonInteractive: true,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")) });
+    const printed: string[] = [];
+    const capture = (...args: unknown[]) => { printed.push(args.map(String).join(" ")); };
+    const out = vi.spyOn(console, "log").mockImplementation(capture);
+    const err = vi.spyOn(console, "error").mockImplementation(capture);
+    setOutputMode("verbose");
+    let result;
+    try {
+      result = await agent.run("Enter the code {{secret:ORBIT_TEST_PW}} and submit it");
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      delete process.env.ORBIT_TEST_PW;
+    }
+
+    expect(result.violation?.stage).toBe("network");
+    expect(result.violation?.url).toContain("code=••••••");
+    const seen = [
+      printed.join("\n"), ...llm.prompts, JSON.stringify(result),
+      fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"),
+      fs.readFileSync(result.tracePath!, "utf8"),
+    ].join("\n");
+    for (const form of ["Super Secret Pass!", "Super+Secret+Pass%21", "Super%20Secret%20Pass!", "Secret"]) {
+      expect(seen, `leaked as ${form}`).not.toContain(form);
+    }
+  });
+
   it("writes an HTML trace that records the blocked action", async () => {
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-e2e-"));
     const llm = scriptedModel([

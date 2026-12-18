@@ -135,7 +135,7 @@ describe("PageManager.snapshot", () => {
 describe("PageManager with a {{secret}}", () => {
   const SECRET = "tok-hunter2-secret";
 
-  it("masks it in the snapshot's URL, title, tabs and text, and hides it in screenshots", async () => {
+  it("hides it in screenshots, and keeps the snapshot as the page is (the output layers mask it)", async () => {
     process.env.ORBIT_TEST_TOKEN = SECRET;
     const secrets = Secrets.fromTask("Paste {{secret:ORBIT_TEST_TOKEN}}");
     delete process.env.ORBIT_TEST_TOKEN;
@@ -146,8 +146,8 @@ describe("PageManager with a {{secret}}", () => {
     await page.evaluate((s) => history.replaceState(null, "", "#token=" + s), SECRET);
 
     const snap = await pm.snapshot();
-    expect(JSON.stringify(snap)).not.toContain(SECRET);
-    expect(snap.title).toBe("Token ••••••");
+    // Checkpoints and the guardrails need the real URL; masking happens where text leaves Orbit.
+    expect(snap.url).toContain(SECRET);
 
     // What the page looked like at the moment each picture was taken.
     const atShot: unknown[] = [];

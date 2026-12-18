@@ -167,13 +167,16 @@ export class Agent {
     let error: string | undefined;
     let violation: SafetyViolation | undefined;
     let finalState: unknown;
+    let secrets = Secrets.none();
+    let deactivate = () => {};
 
     try {
       // Policy and model first, so a bad policy path or a missing API key
       // fails at once instead of after the browser has opened.
       const policy = this.resolvePolicy();
-      const secrets = Secrets.fromTask(task);
-      const llm = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
+      secrets = Secrets.fromTask(task);
+      deactivate = secrets.activate();
+      const llm = secrets.maskingClient(this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined));
       await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
       const context = this.browser.getContext();
 
@@ -238,7 +241,7 @@ export class Agent {
       });
       try {
         // Absolute, so the path printed at the end can be clicked or pasted from anywhere.
-        tracePath = path.resolve(recorder.write(this.options.traceDir, id));
+        tracePath = path.resolve(recorder.write(this.options.traceDir, id, secrets));
         logger.success(`Run trace saved: ${tracePath}`);
       } catch (err: any) {
         logger.warn(`Could not write the run trace: ${err.message ?? err}`);
@@ -251,15 +254,19 @@ export class Agent {
     progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
     if (tracePath) progress.print(`Trace  ${tracePath}`);
     if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
+    deactivate();
 
+    // The caller (the CLI's --json, an MCP client) gets no secret either. finalState
+    // is left as read: it is the caller's own inspection of the page.
     return {
       success,
       stepCount,
-      visitedUrls: run?.session.visitedUrls ?? [],
-      error,
-      violation,
-      answer: run?.answer,
-      data: run?.data,
+      visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
+      error:       error === undefined ? undefined : secrets.mask(error),
+      violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
+        violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),
+      answer:      run?.answer === undefined ? undefined : secrets.mask(run.answer),
+      data:        secrets.maskDeep(run?.data),
       finalState,
       tracePath,
       metrics: metricsSummary,

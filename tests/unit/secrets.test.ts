@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Secrets } from "../../src/agent/secrets";
+import { Secrets, maskActive } from "../../src/agent/secrets";
 
 describe("Secrets", () => {
   afterEach(() => { delete process.env.ORBIT_TEST_PW; });
@@ -29,7 +29,36 @@ describe("Secrets", () => {
   });
 
   it("refuses a value too short to mask without wrecking the page text", () => {
-    process.env.ORBIT_TEST_PW = "123";
-    expect(() => Secrets.fromTask("{{secret:ORBIT_TEST_PW}}")).toThrow(/shorter than 4/);
+    for (const value of ["admin", "\t\t\t\t\t\t\t"]) {
+      process.env.ORBIT_TEST_PW = value;
+      expect(() => Secrets.fromTask("{{secret:ORBIT_TEST_PW}}")).toThrow(/shorter than 6/);
+    }
+  });
+
+  it("masks the value as a URL carries it, too", () => {
+    process.env.ORBIT_TEST_PW = "Super Secret!";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    for (const url of ["https://a.test/?p=Super+Secret%21", "https://a.test/?p=Super%20Secret!", "https://a.test/?p=Super%20Secret%21"]) {
+      expect(secrets.mask(url)).toBe("https://a.test/?p=••••••");
+    }
+  });
+
+  it("masks every string in a result, and what the model is sent", async () => {
+    process.env.ORBIT_TEST_PW = "hunter2-secret";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    expect(secrets.maskDeep({ a: ["x hunter2-secret"], b: { c: "hunter2-secret" }, n: 1 })).toEqual({ a: ["x ••••••"], b: { c: "••••••" }, n: 1 });
+
+    const sent: string[] = [];
+    const client = secrets.maskingClient({ chat: async (messages) => { sent.push(...messages.map((m) => m.content)); return { text: "" }; } });
+    await client.chat([{ role: "user", content: "the page says hunter2-secret" }]);
+    expect(sent).toEqual(["the page says ••••••"]);
+  });
+
+  it("masks the terminal only while its run is going", () => {
+    process.env.ORBIT_TEST_PW = "hunter2-secret";
+    const deactivate = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}").activate();
+    expect(maskActive("blocked: /checkout?p=hunter2-secret")).toBe("blocked: /checkout?p=••••••");
+    deactivate();
+    expect(maskActive("hunter2-secret")).toBe("hunter2-secret");
   });
 });

@@ -12,6 +12,7 @@
 // ──────────────────────────────────────────────────
 
 import { Subtask } from "../types";
+import { maskActive } from "../agent/secrets";
 
 export type OutputMode = "verbose" | "progress" | "silent";
 
@@ -23,7 +24,9 @@ const C = {
 let mode: OutputMode = "verbose";
 // stdout by default; --json and MCP move everything to stderr so stdout
 // carries only the result.
-let write: (line: string) => void = (line) => console.log(line);
+let sink: (line: string) => void = (line) => console.log(line);
+// Every line goes out through here, with the running tasks' secrets masked.
+const write = (line: string) => sink(maskActive(line));
 // NO_COLOR (https://no-color.org) and output that is not a terminal get plain text.
 let color = !process.env.NO_COLOR && !!process.stdout.isTTY;
 
@@ -32,7 +35,7 @@ export function setOutputMode(next: OutputMode): void {
 }
 
 export function logToStderr(): void {
-  write = (line) => console.error(line);
+  sink = (line) => console.error(line);
   color = !process.env.NO_COLOR && !!process.stderr.isTTY;
 }
 

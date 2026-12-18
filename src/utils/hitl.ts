@@ -8,6 +8,7 @@
 import readline from "readline";
 import { logger } from "./logger";
 import { envFlag } from "./env";
+import { maskActive } from "../agent/secrets";
 
 /** Explicit setting wins; otherwise the NON_INTERACTIVE environment variable decides. */
 export function isNonInteractive(nonInteractive?: boolean): boolean {
@@ -41,7 +42,7 @@ function startReader(): readline.Interface {
 
 /** Asks on stderr and reads one line from stdin; resolves "" once stdin has ended. */
 export function readLine(question: string): Promise<string> {
-  process.stderr.write(question);
+  process.stderr.write(maskActive(question));
   const queued = pendingLines.shift();
   if (queued !== undefined) return Promise.resolve(queued);
   if (stdinEnded) return Promise.resolve("");
