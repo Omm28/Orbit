@@ -129,7 +129,8 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
 
   const parsed = PolicyFileSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(`Invalid safety policy ${resolved}: ${parsed.error.message}`);
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
+    throw new Error(`Invalid safety policy ${resolved}: ${issues}`);
   }
 
   const { replaceDefaults, ...fields } = parsed.data;

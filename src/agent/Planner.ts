@@ -17,7 +17,7 @@ import {
 import { logger } from "../utils/logger";
 import { renderAsciiPreview } from "../utils/asciiPreview";
 import { MetricsTracker } from "../utils/metrics";
-import { envInt } from "../utils/env";
+import { setting } from "../utils/env";
 
 const SYSTEM_PROMPT = `You are Orbit, an AI browser agent. Your job is to complete a user-provided browser task step by step.
 
@@ -137,7 +137,7 @@ export function buildUserMessage(
   history: HistoryEntry[],
   session: SessionState,
   lastSubtasks: Subtask[],
-  maxHistory = envInt("MAX_HISTORY_IN_PROMPT", 15, 1),
+  maxHistory = setting("MAX_HISTORY_IN_PROMPT"),
 ): string {
   const elementsText = snapshot.elements
     .map((el) => {
@@ -245,7 +245,7 @@ export class Planner {
   constructor(
     private readonly llm: LLMClient,
     private readonly metrics?: MetricsTracker,
-    private readonly maxRepairAttempts = envInt("MAX_REPAIR_ATTEMPTS", 2),
+    private readonly maxRepairAttempts = setting("MAX_REPAIR_ATTEMPTS"),
   ) {}
 
   getActiveSubtask(): string | undefined {

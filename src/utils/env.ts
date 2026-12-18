@@ -21,6 +21,36 @@ export function envInt(name: string, fallback: number, min = 0): number {
   return value;
 }
 
+/**
+ * Every numeric setting Orbit reads, with its default and lowest allowed
+ * value, in one place, so the CLI can check them all before a run starts.
+ */
+const SETTINGS = {
+  MAX_STEPS:                   { fallback: 20,      min: 1 },
+  MAX_RETRIES:                 { fallback: 3,       min: 1 },
+  LLM_PROVIDER_RETRIES:        { fallback: 2,       min: 0 },
+  LLM_PROVIDER_RETRY_DELAY_MS: { fallback: 5000,    min: 0 },
+  MAX_HISTORY_IN_PROMPT:       { fallback: 15,      min: 1 },
+  MAX_REPAIR_ATTEMPTS:         { fallback: 2,       min: 0 },
+  LLM_FALLBACK_COOLDOWN_MS:    { fallback: 60_000,  min: 0 },
+  LLM_TIMEOUT_MS:              { fallback: 120_000, min: 0 },
+} as const;
+
+export type Setting = keyof typeof SETTINGS;
+
+/** A numeric setting from the environment, or its default. Throws on a bad value. */
+export function setting(name: Setting): number {
+  const { fallback, min } = SETTINGS[name];
+  return envInt(name, fallback, min);
+}
+
+/** Throws the first invalid numeric setting, prices included, with its name. */
+export function checkSettings(): void {
+  for (const name of Object.keys(SETTINGS) as Setting[]) setting(name);
+  envNumber("ORBIT_COST_INPUT_PER_1M", 0);
+  envNumber("ORBIT_COST_OUTPUT_PER_1M", 0);
+}
+
 /** A decimal setting, at least min. Unset or empty gives the default. */
 export function envNumber(name: string, fallback: number, min = 0): number {
   const raw = read(name);

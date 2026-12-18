@@ -13,6 +13,8 @@ import { logToStderr, progress, setOutputMode } from "./utils/logger";
 import { PROVIDERS, missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
+import { checkSettings } from "./utils/env";
+import { loadPolicy } from "./agent/Policy";
 
 function readSchema(file: string): object {
   const resolved = path.resolve(file);
@@ -38,31 +40,31 @@ async function run(opts: CliOptions): Promise<number> {
   if (missing) throw new UsageError(missing);
 
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
-  if (opts.policy && !fs.existsSync(opts.policy)) throw new UsageError(`Policy file not found: ${path.resolve(opts.policy)}`);
+  // Every numeric setting and the policy file, read now so a bad one is a
+  // usage error before the prompt, not a failure halfway through a run.
+  try {
+    checkSettings();
+    loadPolicy(opts.policy);
+  } catch (err: any) {
+    throw new UsageError(err.message ?? String(err));
+  }
 
   // Ask for the task only when someone is at the keyboard to answer.
   const ask = !opts.nonInteractive && process.stdin.isTTY;
   const task = opts.task || (ask ? (await readLine("\nEnter your browser task: ")).trim() : "");
   if (!task) throw new UsageError('No task given. Usage: orbit "<task>"');
 
-  // The constructor reads the numeric settings (MAX_STEPS and the like) and
-  // throws only when one is invalid.
-  let agent: Agent;
-  try {
-    agent = new Agent({
-      headless:    opts.headless || process.env.HEADLESS === "true",
-      maxSteps:    opts.maxSteps,
-      provider,
-      policy:      opts.policy,
-      allowDomains: opts.allow,
-      trace:       opts.trace || undefined,
-      traceDir:    opts.traceDir,
-      recordVideo: opts.record || undefined,
-      nonInteractive: opts.nonInteractive || undefined,
-    });
-  } catch (err: any) {
-    throw new UsageError(err.message ?? String(err));
-  }
+  const agent = new Agent({
+    headless:    opts.headless || process.env.HEADLESS === "true",
+    maxSteps:    opts.maxSteps,
+    provider,
+    policy:      opts.policy,
+    allowDomains: opts.allow,
+    trace:       opts.trace || undefined,
+    traceDir:    opts.traceDir,
+    recordVideo: opts.record || undefined,
+    nonInteractive: opts.nonInteractive || undefined,
+  });
   const result = await agent.run(task, { outputSchema });
 
   if (opts.json) {

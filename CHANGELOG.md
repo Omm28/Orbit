@@ -13,7 +13,7 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 - Usage errors are one line plus a pointer to `--help`; an unknown flag is named plainly. The README shows the exact `--help` output, and a test keeps them the same.
 - The run summary says what stopped it in plain words ("Stopped before a risky action"), and costs read `$0`, `$0.00042` or `$0.19`. `--json` metrics are numbers only.
 - Cost is priced per model: list price for the default Gemini and OpenAI models, $0 for Ollama, `ORBIT_COST_*` to override, and no cost shown when the price is unknown. It used to price every model at one flat, too-low rate.
-- An unknown `LLM_PROVIDER` or an invalid numeric setting exits 2 before the run, like any usage error.
+- Setup is checked before the task prompt: the provider and its key, every numeric setting and the policy file. A problem is one line and exit 2, never a failed run or a retried model call.
 - The library exports `setOutputMode`, so the debug log can be turned off.
 - The trace pictures the moment a guardrail stopped an action, with the element outlined; screenshots are larger and the plan is one line.
 - `orbit` and `orbit-mcp` find `.env` next to the package when run from another folder.
