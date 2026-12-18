@@ -88,4 +88,11 @@ describe("Secrets", () => {
     expect(masked).toMatch(/^opened http:\/\/a\.test\/s\?q=••••••/);
     expect(masked).not.toMatch(/pass1|word|x9L/);
   });
+
+  it("masks a later secret even after a broken escape earlier in the URL", () => {
+    process.env.ORBIT_TEST_PW = "it's!pass1";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    expect(secrets.mask("https://a.test/s?discount=50%&caf%E9=1&q=it%27s!pass1&n=2"))
+      .toBe("https://a.test/s?discount=50%&caf%E9=1&q=••••••&n=2");
+  });
 });

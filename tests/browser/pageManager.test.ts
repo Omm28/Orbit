@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { pathToFileURL } from "url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, Browser, BrowserContext } from "playwright";
 import { PageManager } from "../../src/browser/PageManager";
@@ -170,5 +171,41 @@ describe("PageManager with a {{secret}}", () => {
     expect(await page.evaluate(() => [(document.getElementById("t") as HTMLInputElement).value, document.getElementById("p")!.textContent,
       getComputedStyle(document.getElementById("t")!).getPropertyValue("-webkit-text-security")]))
       .toEqual([SECRET, `Your token is ${SECRET}`, "none"]);
+  });
+});
+
+describe("secrets in URLs, as Chromium really writes them", () => {
+  it("masks password-like values under every common encoding, wherever the URL puts them", async () => {
+    // A fixed seed: the same "random" values every run, so a failure can be reproduced.
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const alphabet = `abcXYZ0129 !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~é€`;
+    const random = Array.from({ length: 40 }, () => "Pw" + Array.from({ length: 10 }, () => alphabet[Math.floor(rand() * alphabet.length)]).join(""));
+    const named = [`Ada's(pw)12`, `x'y!z(1)abc`, `p'a;s(s)w0rd`, `it's,secret1`, `pass{word} 1`, `a b[c]d'ef`, `Kq7"zW:x9L'm!`, `pa ss/word'1`];
+    const encodings: Array<(v: string) => string> = [
+      (v) => v, encodeURI, encodeURIComponent, (v) => new URLSearchParams({ v }).toString().slice(2),
+    ];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-url-"));
+    fs.writeFileSync(path.join(dir, "p.html"), "<p>page</p>");
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(path.join(dir, "p.html")).href);
+
+    const leaks: string[] = [];
+    for (const value of [...named, ...random]) {
+      if (value.trim().length < 6) continue;
+      process.env.ORBIT_TEST_URL_PW = value;
+      const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_URL_PW}}");
+      for (const encode of encodings) {
+        const v = encode(value);
+        const url = await page.evaluate((v) => { history.replaceState(null, "", `?a=1&q=${v}&b=2#${v}`); return location.href; }, v);
+        const masked = secrets.mask(`opened ${url}`);
+        let decoded = masked;
+        try { decoded = decodeURIComponent(masked); } catch { /* compare the raw text only */ }
+        if (masked.includes(value) || decoded.includes(value) || decoded.replace(/\+/g, " ").includes(value)) leaks.push(`${value} → ${url}`);
+      }
+    }
+    delete process.env.ORBIT_TEST_URL_PW;
+    await page.close();
+    expect(leaks).toEqual([]);
   });
 });

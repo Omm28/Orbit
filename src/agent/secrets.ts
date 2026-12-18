@@ -33,27 +33,42 @@ function variants(value: string): string[] {
   return [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value), encodeURI(value), form, form.replace(/\+/g, "%20")];
 }
 
-const decode = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
-// A word of text that may be (part of) a URL, and the pieces a URL is made of.
-const WORD = /([\s"'<>()[\]{},]+)/;
-const URL_PIECE = /([/?&=#;:])/;
+/** One character of decoded text, and the span of the original text it came from. */
+interface Decoded { text: string; from: number[]; to: number[] }
+
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/y;
 
 /**
- * Joins the pieces back, with each shortest run that `holds` a secret replaced
- * by the mask. Runs are found left to right: the first end that completes a
- * secret, then the latest start that still does.
+ * Percent-decodes the whole text at once, remembering where each decoded
+ * character came from. Decoding the whole text, not pieces of it, is what
+ * makes the match independent of which characters a browser or a site chose
+ * to encode, and of where a URL's separators fall. A broken escape ("50%",
+ * a Latin-1 "%E9") is kept as it is and only affects itself.
  */
-function maskPieces(pieces: string[], holds: (text: string) => boolean): string {
-  let out = "";
-  let start = 0;
-  for (let end = 0; end < pieces.length; end++) {
-    if (!holds(pieces.slice(start, end + 1).join(""))) continue;
-    let from = end;
-    while (!holds(pieces.slice(from, end + 1).join(""))) from--;
-    out += pieces.slice(start, from).join("") + MASK;
-    start = end + 1;
+function percentDecode(text: string, plusIsSpace: boolean): Decoded {
+  const out: Decoded = { text: "", from: [], to: [] };
+  const emit = (chars: string, from: number, to: number) => {
+    for (const ch of chars) { out.text += ch; out.from.push(from); out.to.push(to); }
+  };
+  let i = 0;
+  while (i < text.length) {
+    // A run of %XX escapes is decoded together: one character can take several bytes.
+    ESCAPES.lastIndex = i;
+    const run = ESCAPES.exec(text);
+    if (run) {
+      const bytes = Uint8Array.from(run[0].match(/%../g)!, (e) => parseInt(e.slice(1), 16));
+      let chars: string | undefined;
+      try { chars = utf8.decode(bytes); } catch { /* not UTF-8: keep the escapes as written */ }
+      if (chars !== undefined) emit(chars, i, i + run[0].length);
+      else for (let k = 0; k < run[0].length; k++) emit(text[i + k], i + k, i + k + 1);
+      i += run[0].length;
+    } else {
+      emit(plusIsSpace && text[i] === "+" ? " " : text[i], i, i + 1);
+      i++;
+    }
   }
-  return out + pieces.slice(start).join("");
+  return out;
 }
 
 /** The secrets of the runs going on now, for output that has no run at hand (the logger). */
@@ -119,18 +134,35 @@ export class Secrets {
 
   /**
    * The text with every secret value replaced by dots: as typed, JSON-escaped,
-   * and inside a URL however it was encoded. Browsers and sites encode
-   * different characters, so a URL is decoded to find the value, and the
-   * smallest run of its pieces that holds it is masked: the value may itself
-   * contain a "/" or ":" that splits it over several pieces.
+   * and percent-encoded however a browser or site chose to encode it. The
+   * text is decoded once with a map back to the original, each value is found
+   * in the decoded text, and the original span it came from is masked.
    */
   mask(text: string): string {
     let out = text;
     for (const form of this.forms) out = out.split(form).join(MASK);
     if (!/[%+]/.test(out)) return out;
-    const values = this.values();
-    const holds = (piece: string) => [decode(piece), decode(piece.replace(/\+/g, " "))].some((d) => values.some((v) => d.includes(v)));
-    return out.split(WORD).map((word) => (/[%+]/.test(word) ? maskPieces(word.split(URL_PIECE), holds) : word)).join("");
+
+    const spans: Array<[number, number]> = [];
+    for (const plusIsSpace of [false, true]) {
+      const decoded = percentDecode(out, plusIsSpace);
+      for (const value of this.values()) {
+        for (let at = decoded.text.indexOf(value); at !== -1; at = decoded.text.indexOf(value, at + value.length)) {
+          spans.push([decoded.from[at], decoded.to[at + value.length - 1]]);
+        }
+      }
+    }
+    if (!spans.length) return out;
+    // Overlapping spans (the same value found both ways) become one mask.
+    spans.sort((a, b) => a[0] - b[0]);
+    let result = "";
+    let cursor = 0;
+    for (const [from, to] of spans) {
+      if (to <= cursor) continue;
+      result += out.slice(cursor, Math.max(from, cursor)) + (from >= cursor ? MASK : "");
+      cursor = to;
+    }
+    return result + out.slice(cursor);
   }
 
   /** A copy of any JSON-like value with every string masked. */
