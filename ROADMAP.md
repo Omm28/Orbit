@@ -10,8 +10,8 @@ What is next for Orbit, roughly in order. The v2 work that got it here
 - **Show the element numbers in the real browser** in headed mode, drawn in
   a layer the model's screenshot and text extraction never see, so what you
   watch matches the trace.
-- **Evals across models**: the hard tier on Gemini and GPT, several runs
-  each, side by side with the Llama results; tasks that span several sites.
+- **Evals across models**: the hard tier on GPT and a larger Gemini, with
+  more runs each, next to Flash-Lite and Llama; tasks that span several sites.
 - **Publish `orbit-mcp`** to npm and the MCP registry, with a one-line install
   for Claude Desktop and Cursor.
 
