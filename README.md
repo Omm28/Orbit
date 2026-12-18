@@ -145,14 +145,17 @@ npm install github:Omm28/Orbit
 ```
 
 ```ts
-import { Agent } from "orbit";
+import { Agent, setOutputMode } from "orbit";
 
+setOutputMode("silent"); // or "progress" for the CLI's step view; the default, "verbose", is the debug log
 const result = await new Agent({ headless: true, maxSteps: 15, allowDomains: ["github.com"] }).run(
   "Go to https://github.com/microsoft/playwright and find the license and main language",
   { outputSchema: { type: "object", properties: { license: { type: "string" }, language: { type: "string" } }, required: ["license", "language"] } },
 );
 // result.success, result.data, result.answer, result.violation, result.tracePath, result.metrics
 ```
+
+As a library Orbit reads settings from the environment only, not from `.env`: set `GEMINI_API_KEY` (or load your `.env` with dotenv) before creating the agent.
 
 ### As an MCP server
 
