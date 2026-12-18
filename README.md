@@ -97,7 +97,7 @@ The goal-only versions pass too, but the model works harder: the signup takes 5 
 
 The three longest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 242 unit tests, and 61 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 245 unit tests, and 67 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 
