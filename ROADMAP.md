@@ -27,4 +27,4 @@ What is next for Orbit, roughly in order. The v2 work that got it here
 ## Not planned
 
 - Solving CAPTCHAs or other bot checks.
-- Entering payment details or passwords on the user's behalf.
+- Entering payment details, or storing and managing your credentials.

@@ -151,7 +151,7 @@ When v2 was "done", I had a separate reviewer go through the code cold, looking 
 
 ## After v2: a review from the user's side
 
-The first audit read the code. The second one used Orbit the way someone finding it on GitHub would (read the README, clone, run something, read the output) and scored that, strictly. It came back at 6.3/10. Code and tests were fine; the problems were all at the edges:
+The first audit read the code. The second one used Orbit the way someone finding it on GitHub would (read the README, clone, run something, read the output) and judged that, strictly. Code and tests held up; the problems were all at the edges:
 
 - **There was nothing to try without an API key**, and with one, the CLI printed a wall of timestamped debug lines. Now `npm run demo` runs a real browser against a local store with a scripted model, and the default output is a short step view with the model's reasons. The README animation is that demo, not a hand-written imitation of it.
 - **Two safety bugs hid in approval.** Saying yes to "Buy now" switched the network guard off while the click ran, so the checkout page it opened needed no second yes. And approving a blocked form POST repeated the click on Chrome's error page, where the button no longer existed. The browser test for that case reloaded the form by hand, which is exactly the step the agent didn't do.
@@ -161,7 +161,7 @@ The first audit read the code. The second one used Orbit the way someone finding
 
 **Lesson:** each of these passed its unit tests. They showed up only when I ran the product end to end as a stranger would, with real input, in a different folder, answering the prompts. I now do that before calling something done.
 
-A second pass of the same review (7.1/10) found the worst bug of the lot: **typed passwords reached the model.** I had masked the `type` action itself, but the page snapshot reads every input's value, so the password came back in the next prompt, the trace and the terminal labels. It is now masked in the browser, before anything else sees it, and a browser test checks every prompt and the trace file.
+A second pass of the same review found the worst bug of the lot: **typed passwords reached the model.** I had masked the `type` action itself, but the page snapshot reads every input's value, so the password came back in the next prompt, the trace and the terminal labels. It is now masked in the browser, before anything else sees it. A third pass found it once more, in the debug log: every tool logged its own copy of the action, raw. Those copies are gone, and the browser test now checks every prompt, the trace file and everything printed.
 
 The three new eval tasks, which had failed under quota pressure, turned out to have real causes once I read their traces:
 
