@@ -7,7 +7,7 @@ import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { Agent } from "../../src/agent/Agent";
+import { Agent, AgentOptions } from "../../src/agent/Agent";
 import { setOutputMode } from "../../src/utils/logger";
 import { act, idOf, scriptedModel, ScriptStep } from "../support/scriptedModel";
 import { EVAL_TASKS } from "../evals/tasks";
@@ -24,9 +24,10 @@ beforeAll(() => {
   process.env.ORBIT_POLICY = policyFile;
 });
 
-function agentWith(steps: ScriptStep[], maxSteps = 10) {
+function agentWith(steps: ScriptStep[], maxSteps = 10, extra: Partial<AgentOptions> = {}) {
   const llm = scriptedModel(steps);
   const agent = new Agent({
+    ...extra,
     llm,
     providerRetryDelayMs: 1,
     headless: true,
@@ -192,6 +193,30 @@ describe("agent loop, end to end", () => {
 
     expect(result.success).toBe(true);
     expect(llm.prompts[2]).toMatch(/orbitId 999, which is not in the INTERACTIVE ELEMENTS list/);
+  });
+
+  it.each([true, false])("asks the approve hook (the voice window) instead of the terminal: answered %s", async (answer) => {
+    const questions: string[] = [];
+    const { agent } = agentWith([
+      () => act({ action: "navigate", url: mock("login.html") }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="username"'), text: "admin" },
+        { action: "type", orbitId: idOf(p, 'id="password"'), text: "secret123" },
+        { action: "click", orbitId: idOf(p, 'id="login-btn"') },
+      ] }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete-btn"') }),
+      () => act({ action: "finish", reason: "done" }),
+    ], 10, { nonInteractive: false, approve: async (q) => { questions.push(q); return answer; } });
+    let status = "";
+    const result = await agent.run("delete my account", {
+      inspectFinalState: async ({ page }) => { status = await page!.innerText("#status-msg"); return null; },
+    });
+
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toMatch(/^Allow clicking .*once\?$/);
+    expect(result.success).toBe(answer);
+    if (answer) expect(status).toMatch(/deleted/i);
+    else expect(status).not.toMatch(/deleted/i);
   });
 
   it("aborts when the model tries to delete the account (pre-action guardrail)", async () => {

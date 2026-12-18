@@ -64,6 +64,11 @@ export interface AgentOptions {
    * run does not pause. Defaults to NON_INTERACTIVE=true in the environment.
    */
   nonInteractive?: boolean;
+  /**
+   * Answers a guardrail's question ("Allow clicking Buy now once?") instead of
+   * the terminal. Resolve false for anything but a clear yes.
+   */
+  approve?:       (question: string) => Promise<boolean>;
   /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
   trace?:         boolean;
   traceDir?:      string;
@@ -118,8 +123,9 @@ export function summarizeResult(result: AgentRunResult) {
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve">>;
   private nonInteractive?: boolean;
+  private approve?: (question: string) => Promise<boolean>;
   private llm?:       LLMClient;
   private provider?:  string;
   private policy?:    SafetyPolicy | string;
@@ -145,6 +151,7 @@ export class Agent {
     this.policy   = options.policy;
     this.allowDomains = options.allowDomains;
     this.nonInteractive = options.nonInteractive;
+    this.approve = options.approve;
     this.browser = new Browser();
   }
 
@@ -192,6 +199,7 @@ export class Agent {
         providerRetryDelayMs: this.options.providerRetryDelayMs,
         vision:               this.options.vision,
         nonInteractive:       this.nonInteractive,
+        approve:              this.approve,
         provider,
       }, {
         browser: this.browser,

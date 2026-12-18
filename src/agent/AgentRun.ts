@@ -34,6 +34,8 @@ export interface RunSettings {
   providerRetryDelayMs: number;
   vision:               boolean;
   nonInteractive?:      boolean;
+  /** Who answers a guardrail's question: the terminal by default, or the voice window. */
+  approve?:             (question: string) => Promise<boolean>;
   /** Name of the model provider, for the "how to fix your key" hint. */
   provider:             string;
 }
@@ -361,7 +363,10 @@ export class AgentRun {
       const tooMany = round >= MAX_APPROVALS;
       if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
-      if (tooMany || !(await askYesNo(question, { nonInteractive: this.settings.nonInteractive }))) {
+      const yes = tooMany || unattended ? false
+        : this.settings.approve ? await this.settings.approve(question)
+        : await askYesNo(question, { nonInteractive: this.settings.nonInteractive });
+      if (!yes) {
         // A pre-action block stops before anything ran, so there is no picture yet:
         // take one, with the element the model wanted outlined.
         const screenshot = result.screenshotPath ?? (recorder
