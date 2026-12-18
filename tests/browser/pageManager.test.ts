@@ -141,7 +141,8 @@ describe("PageManager with a {{secret}}", () => {
     delete process.env.ORBIT_TEST_TOKEN;
     const pm = new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")), secrets);
     const page = await pm.getPage();
-    await page.goto(`data:text/html,<title>Token ${SECRET}</title><input id="t" value="${SECRET}"><p id="p">Your token is ${SECRET}</p><div id="h"></div>`
+    // The page's own !important rule must not undo the hiding.
+    await page.goto(`data:text/html,<style>input{-webkit-text-security:none !important}</style><title>Token ${SECRET}</title><input id="t" value="${SECRET}"><p id="p">Your token is ${SECRET}</p><div id="h"></div>`
       + `<script>document.getElementById("h").attachShadow({mode:"open"}).innerHTML="<b>${SECRET}</b>"</script>`);
     await page.evaluate((s) => history.replaceState(null, "", "#token=" + s), SECRET);
 

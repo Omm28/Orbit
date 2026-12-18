@@ -385,8 +385,10 @@ function hideSecretsInPage(values: string[]): void {
     for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))) {
       if (!holds(el.value)) continue;
       const before = el.style.getPropertyValue("-webkit-text-security");
-      el.style.setProperty("-webkit-text-security", "disc");
-      undo.push(() => el.style.setProperty("-webkit-text-security", before));
+      const priority = el.style.getPropertyPriority("-webkit-text-security");
+      // "important" inline: a page rule marked !important would otherwise still win.
+      el.style.setProperty("-webkit-text-security", "disc", "important");
+      undo.push(() => el.style.setProperty("-webkit-text-security", before, priority));
     }
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
