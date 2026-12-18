@@ -154,10 +154,10 @@ export class Guardrails {
     // 3. Element action checks (click, type, press, select, hover, etc.)
     if ("orbitId" in action) {
       const element = snapshot.elements.find((el) => el.orbitId === action.orbitId);
-      if (element) {
-        const verdict = this.checkElement(element);
-        if (!verdict.allowed) return verdict;
-      }
+      // An element the check cannot see is one it cannot clear.
+      if (!element) return { allowed: false, reason: `[${action.orbitId}] is not on the page, so it cannot be checked.` };
+      const verdict = this.checkElement(element);
+      if (!verdict.allowed) return verdict;
     }
 
     return { allowed: true };
@@ -266,18 +266,18 @@ function countOccurrences(text: string, phrase: string): number {
   return count;
 }
 
-/**
- * Turns text, ids and URLs into space-separated lowercase words, so keyword
- * matching works on whole words: "deleteAccountBtn", "delete-account" and
- * "Delete Account" all become "delete account ...", while "border" or
- * "sortOrder" never match "order" as a substring.
- */
 /** Shortens text for a message, on one line. */
 function clip(text: string, max = 60): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? line.slice(0, max - 1) + "…" : line;
 }
 
+/**
+ * Turns text, ids and URLs into space-separated lowercase words, so keyword
+ * matching works on whole words: "deleteAccountBtn", "delete-account" and
+ * "Delete Account" all become "delete account ...", while "border" or
+ * "sortOrder" never match "order" as a substring.
+ */
 export function normalizeWords(text: string): string {
   return text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")

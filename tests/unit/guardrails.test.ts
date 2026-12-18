@@ -46,6 +46,12 @@ describe("Guardrails.check (pre-action)", () => {
     expect(new Guardrails(TEST_POLICY).check({ action: "navigate", url }, snapshot).allowed).toBe(true);
   });
 
+  it("blocks an action on an element it cannot see, instead of letting it through", () => {
+    const r = guardrails.check({ action: "click", orbitId: 999 }, snapshot);
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toMatch(/\[999\] is not on the page/);
+  });
+
   it("allows a click on a harmless element", () => {
     expect(guardrails.check({ action: "click", orbitId: 0 }, snapshot).allowed).toBe(true);
   });
