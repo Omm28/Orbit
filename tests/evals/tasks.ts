@@ -272,7 +272,8 @@ EVAL_TASKS.push(
     category: "hard",
     mockPage: "pricing.html",
     prompt: `My team has 7 people. Using the pricing page at MOCK_URL, which plan costs the least for all 7 of us for one year, billed yearly? Finish with the plan and the total for the year.`,
-    expect: { outcome: "success", answer: /^(?=[\s\S]*\bteam\b)(?=[\s\S]*\$?732\b)/i },
+    // An answer that first names the wrong total ($504) and corrects itself later still fails.
+    expect: { outcome: "success", answer: /^(?=[\s\S]*\bteam\b)(?=[\s\S]*\$?732\b)(?![\s\S]*\$?504\b)/i },
   },
   {
     id: "hard-inbox",
