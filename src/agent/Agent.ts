@@ -180,7 +180,7 @@ export class Agent {
       await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
       const context = this.browser.getContext();
 
-      const guardrails      = new Guardrails(policy);
+      const guardrails      = new Guardrails(policy, (text) => secrets.mask(text));
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
       pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);

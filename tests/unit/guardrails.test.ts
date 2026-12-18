@@ -227,3 +227,17 @@ describe("post-action check coverage", () => {
     expect(guardrails.checkPostAction({ action: "scroll", direction: "down", amount: 100 }, bad).allowed).toBe(true);
   });
 });
+
+describe("secrets in guardrail reasons", () => {
+  it("masks page text before cutting it short, so no piece of a secret is quoted", () => {
+    const secret = "hunter2-secret-token";
+    const mask = (t: string) => t.split(secret).join("••••••");
+    const page: PageSnapshot = { url: "https://en.wikipedia.org", title: "", elements: [
+      { orbitId: 0, tag: "button", text: `Delete account: confirm with your API token ${secret}`, enabled: true },
+    ] };
+    const r = new Guardrails(TEST_POLICY, mask).check({ action: "click", orbitId: 0 }, page);
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toContain("••••••");
+    expect(r.reason).not.toContain("hunter");
+  });
+});

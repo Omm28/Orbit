@@ -38,7 +38,11 @@ export class Guardrails {
   private readonly allowedDomains: string[];
   private readonly keywordPatterns: { keyword: string; pattern: RegExp }[];
 
-  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
+  /**
+   * @param mask Hides secrets in page text quoted in a reason. It runs before
+   *   the text is cut short: a cut value no longer matches.
+   */
+  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY, private readonly mask: (text: string) => string = (t) => t) {
     this.riskyUrlPatterns = policy.riskyUrlPatterns.map((source) => ({ source, pattern: new RegExp(source, "i") }));
     // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
     this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
@@ -60,7 +64,7 @@ export class Guardrails {
     try {
       parsed = new URL(url);
     } catch {
-      return { allowed: false, reason: `Invalid URL: "${url}"` };
+      return { allowed: false, reason: `Invalid URL: "${this.mask(url)}"` };
     }
 
     switch (parsed.protocol) {
@@ -95,7 +99,7 @@ export class Guardrails {
       if (forms.some((form) => pattern.test(form))) {
         return {
           allowed: false,
-          reason: `${url} matches the risky URL pattern "${source}" (checkout, payment or account deletion).`,
+          reason: `${this.mask(url)} matches the risky URL pattern "${source}" (checkout, payment or account deletion).`,
         };
       }
     }
@@ -191,7 +195,7 @@ export class Guardrails {
         if (pattern.test(words)) {
           return {
             allowed: false,
-            reason: `"${clip(field)}" matches the risky keyword "${keyword}".`,
+            reason: `"${clip(this.mask(field))}" matches the risky keyword "${keyword}".`,
           };
         }
       }
@@ -239,7 +243,7 @@ export class Guardrails {
     const nothingLoaded = url.startsWith("chrome-error://");
     const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
     if (!nav.allowed) {
-      return { allowed: false, reason: `After this action the browser is on ${clip(url, 80)}: ${nav.reason}` };
+      return { allowed: false, reason: `After this action the browser is on ${clip(this.mask(url), 80)}: ${nav.reason}` };
     }
 
     // 2. Confirmation phrases anywhere in the rendered page, not only the
