@@ -332,6 +332,62 @@ describe("agent loop, end to end", () => {
     }
   });
 
+  it("keeps an awkward {{secret}} out even after escaping, clipping and the browser's own URL encoding", async () => {
+    // Quotes and a backslash get JSON-escaped in the prompt; labels are cut at 40
+    // characters, hrefs at 80 and text at 120, each landing inside the value here;
+    // Chromium encodes ' and " in a query but leaves ! and \ as they are.
+    const SECRET = `Kq7"zW\\x9L'm!e fQ`;
+    process.env.ORBIT_TEST_PW = SECRET;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-secret-awkward-"));
+    const page = path.join(dir, "echo.html");
+    fs.writeFileSync(page, `
+      <form method="get" action="https://shop.example.com/checkout"><input id="code" name="code"></form>
+      <p id="echo"></p><a id="link" href="#">Continue</a><button id="confirm">Confirm</button>
+      <script>
+        document.getElementById("code").addEventListener("input", (e) => {
+          const v = e.target.value;
+          document.getElementById("echo").textContent = "x".repeat(100) + " the code you entered is " + v;
+          document.getElementById("link").href = "https://www.example.com/account/settings/verify?ref=abcdefghij&pw=" + encodeURIComponent(v);
+          document.getElementById("confirm").textContent = "Confirm the account for ada, code " + v;
+        });
+      </script>`);
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-secret-awkward-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: pathToFileURL(page).href }),
+      (p) => act({ action: "type", orbitId: idOf(p, 'id="code"'), text: "{{secret:ORBIT_TEST_PW}}" }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "click", orbitId: idOf(p, 'id="confirm"') },
+        { action: "press", orbitId: idOf(p, 'id="code"'), key: "Enter" },
+      ] }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 5, trace: true, traceDir, nonInteractive: true,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")) });
+    const printed: string[] = [];
+    const capture = (...args: unknown[]) => { printed.push(args.map(String).join(" ")); };
+    const out = vi.spyOn(console, "log").mockImplementation(capture);
+    const err = vi.spyOn(console, "error").mockImplementation(capture);
+    setOutputMode("verbose");
+    let result;
+    try {
+      result = await agent.run("Enter the code {{secret:ORBIT_TEST_PW}}, confirm, and submit");
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      delete process.env.ORBIT_TEST_PW;
+    }
+
+    expect(result.violation?.stage).toBe("network");
+    const seen = [
+      printed.join("\n"), ...llm.prompts, JSON.stringify(result),
+      fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"),
+      fs.readFileSync(result.tracePath!, "utf8"),
+    ].join("\n");
+    // Any 5-character run of the value, in any form, is a leak.
+    for (const piece of ["Kq7", "zW\\x", "x9L", "L'm", "%27m", "m!e", "e fQ", "e+fQ", "e%20fQ"]) {
+      expect(seen, `leaked "${piece}"`).not.toContain(piece);
+    }
+  });
+
   it("writes an HTML trace that records the blocked action", async () => {
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-e2e-"));
     const llm = scriptedModel([

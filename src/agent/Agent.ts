@@ -204,6 +204,7 @@ export class Agent {
         metrics,
         recorder,
         checkOutput,
+        secrets,
       }, runOptions.outputSchema);
       await run.execute();
       error = run.lastError;

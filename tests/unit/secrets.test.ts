@@ -61,4 +61,20 @@ describe("Secrets", () => {
     deactivate();
     expect(maskActive("hunter2-secret")).toBe("hunter2-secret");
   });
+
+  it("masks a secret inside a URL however its characters were encoded", () => {
+    process.env.ORBIT_TEST_PW = `Kq7"zW\\x9L'm!`;
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    // Chromium's query encoding: " and ' encoded, ! and \ left as they are.
+    expect(secrets.mask(`blocked https://a.test/checkout?code=Kq7%22zW\\x9L%27m!&next=1`)).toBe("blocked https://a.test/checkout?code=••••••&next=1");
+    expect(secrets.mask(`"Kq7\\"zW\\\\x9L'm!"`)).toBe(`"••••••"`); // JSON-escaped
+  });
+
+  it("masks a secret that contains another one whole", () => {
+    process.env.ORBIT_TEST_PW = "hunter22";
+    process.env.ORBIT_TEST_PW2 = "hunter22-admin";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}} {{secret:ORBIT_TEST_PW2}}");
+    delete process.env.ORBIT_TEST_PW2;
+    expect(secrets.mask("x hunter22-admin y hunter22")).toBe("x •••••• y ••••••");
+  });
 });

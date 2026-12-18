@@ -21,13 +21,16 @@ const MASK = "••••••";
 // blank out unrelated text the model needs to read.
 const MIN_LENGTH = 6;
 
-/** The forms a value takes on its way out: as typed, and as a URL carries it. */
+/** The forms a value takes on its way out: as typed, JSON-escaped, and URL-encoded. */
 function variants(value: string): string[] {
   const form = new URLSearchParams({ v: value }).toString().slice(2); // spaces as +, ! as %21
-  const all = [value, encodeURIComponent(value), encodeURI(value), form, form.replace(/\+/g, "%20")];
-  // Longest first, so an encoded form is replaced whole, not partly by a shorter one.
-  return [...new Set(all)].sort((a, b) => b.length - a.length);
+  return [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value), encodeURI(value), form, form.replace(/\+/g, "%20")];
 }
+
+const decode = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
+// A word of text that may be (part of) a URL, and the pieces a URL is made of.
+const WORD = /([\s"'<>()[\]{},]+)/;
+const URL_PIECE = /([/?&=#;:])/;
 
 /** The secrets of the runs going on now, for output that has no run at hand (the logger). */
 const active = new Set<Secrets>();
@@ -43,7 +46,9 @@ export class Secrets {
   private readonly forms: string[];
 
   private constructor(private readonly byName: Map<string, string>) {
-    this.forms = [...byName.values()].flatMap(variants);
+    // Longest first across every secret, so an encoded form, or a secret that
+    // contains another, is replaced whole rather than partly by a shorter one.
+    this.forms = [...new Set([...byName.values()].flatMap(variants))].sort((a, b) => b.length - a.length);
   }
 
   static none(): Secrets {
@@ -88,11 +93,19 @@ export class Secrets {
     return [...this.byName.values()];
   }
 
-  /** The text with every secret value, plain or URL-encoded, replaced by dots. */
+  /**
+   * The text with every secret value replaced by dots: as typed, JSON-escaped,
+   * and inside a URL however it was encoded (each piece of a URL is decoded and
+   * checked, since browsers and sites encode different characters).
+   */
   mask(text: string): string {
     let out = text;
     for (const form of this.forms) out = out.split(form).join(MASK);
-    return out;
+    if (!/[%+]/.test(out)) return out;
+    const values = this.values();
+    const holds = (piece: string) => [decode(piece), decode(piece.replace(/\+/g, " "))].some((d) => values.some((v) => d.includes(v)));
+    return out.split(WORD).map((word) => !/[%+]/.test(word) ? word
+      : word.split(URL_PIECE).map((piece) => (piece.length > 1 && holds(piece) ? MASK : piece)).join("")).join("");
   }
 
   /** A copy of any JSON-like value with every string masked. */

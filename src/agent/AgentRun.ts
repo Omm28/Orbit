@@ -22,6 +22,7 @@ import { CheckpointManager } from "./CheckpointManager";
 import { actionPhrase, describeAction, redact, sameElement } from "./describe";
 import { Executor } from "./Executor";
 import { ModelOutputError, Planner } from "./Planner";
+import { Secrets } from "./secrets";
 
 /** How many guardrails one action may be approved past before Orbit stops asking. */
 const MAX_APPROVALS = 3;
@@ -49,6 +50,8 @@ export interface RunParts {
   recorder?:       TraceRecorder;
   /** Checks the finish action's data against the caller's output schema. */
   checkOutput?:    (data: unknown) => { ok: true } | { ok: false; problem: string };
+  /** The task's {{secret:NAME}} values, masked in everything the run formats. */
+  secrets?:        Secrets;
 }
 
 type LastResult = { status: "success" | "failed"; error?: string } | undefined;
@@ -70,6 +73,7 @@ export class AgentRun {
   private consecutiveFailures = 0;
   private readonly completedSubtasks = new Set<string>();
   private shownPlan = "";
+  private readonly views = new WeakMap<PageSnapshot, PageSnapshot>();
 
   constructor(
     private readonly task: string,
@@ -78,6 +82,24 @@ export class AgentRun {
     outputSchema?: object,
   ) {
     this.session = { visitedUrls: [], stepCount: 0, outputSchema };
+  }
+
+  /**
+   * The snapshot with secrets masked, for everything that turns the page into
+   * text: the prompt, action labels, the trace. Masking before that formatting
+   * matters: once a value is JSON-escaped or cut to 40 characters, it no
+   * longer matches. The raw snapshot stays for the executor and checkpoints.
+   */
+  private view(snapshot: PageSnapshot): PageSnapshot {
+    const secrets = this.parts.secrets;
+    if (!secrets) return snapshot;
+    let masked = this.views.get(snapshot);
+    if (!masked) this.views.set(snapshot, (masked = secrets.maskDeep(snapshot)));
+    return masked;
+  }
+
+  private maskUrl(url: string | undefined): string | undefined {
+    return url === undefined || !this.parts.secrets ? url : this.parts.secrets.mask(url);
   }
 
   /** Runs steps until the task is finished or the step limit is reached. Throws on a refused guardrail. */
@@ -91,7 +113,7 @@ export class AgentRun {
 
       const activeSubtask = planner.getActiveSubtask();
       this.snapshot = await pageManager.snapshot(activeSubtask);
-      recorder?.startStep(step, this.snapshot);
+      recorder?.startStep(step, this.view(this.snapshot));
       this.page = await pageManager.getPage().catch(() => null);
 
       const actions = await this.decide();
@@ -183,7 +205,7 @@ export class AgentRun {
 
     for (let failures = 1; ; failures++) {
       try {
-        const { actions, thought } = await planner.decide(this.task, this.snapshot, this.session, this.lastResult, vision);
+        const { actions, thought } = await planner.decide(this.task, this.view(this.snapshot), this.session, this.lastResult, vision);
         this.lastResult = undefined;
         recorder?.plan(planner.subtasks, thought);
         this.showPlan();
@@ -265,18 +287,19 @@ export class AgentRun {
       // targets is no longer the one the model saw under that number, stop
       // and let the model look again, rather than act on whatever now holds the id.
       if (i > 0 && "orbitId" in action && !sameElement(decided, this.snapshot, action.orbitId)) {
-        logger.warn(`The page changed; skipping the rest of the actions from ${describeAction(action, decided)}.`);
+        logger.warn(`The page changed; skipping the rest of the actions from ${describeAction(action, this.view(decided))}.`);
         recorder?.note(`The page changed during the bundle; skipped the remaining actions from ${action.action} ${action.orbitId}.`);
         return "ok";
       }
-      planner.recordAction(redact(action, this.snapshot), describeAction(action, this.snapshot));
+      const shown = this.view(this.snapshot);
+      planner.recordAction(redact(action, shown), describeAction(action, shown));
       metrics.recordAction();
-      logger.action(describeAction(action, this.snapshot));
+      logger.action(describeAction(action, shown));
 
       if (action.action === "finish") return this.finish(action, stepLabel);
 
       const before = this.snapshot;
-      const text = describeAction(action, before);
+      const text = describeAction(action, this.view(before));
       const first = await executor.run(action, before, { activeSubtask });
       const { result, approved } = await this.resolveViolations(action, before, first, activeSubtask, stepLabel, text);
 
@@ -284,12 +307,12 @@ export class AgentRun {
         this.session.visitedUrls.push(result.snapshot.url);
       }
       recorder?.action({
-        action:     redact(action, before),
+        action:     redact(action, this.view(before)),
         description: text,
         outcome:    result.error ? "failed" : approved ? "approved" : "ok",
         error:      result.error,
         screenshot: result.screenshotPath,
-        url:        result.snapshot?.url,
+        url:        this.maskUrl(result.snapshot?.url),
       });
       progress.action(stepLabel, text, result.error ? "failed" : approved ? "approved" : "ok");
 
@@ -333,7 +356,7 @@ export class AgentRun {
       const question =
         violation.stage === "post-action" ? "The page this led to looks risky. Continue the task anyway?"
         : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
-        : `Allow ${actionPhrase(action, snapshot)} once?`;
+        : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
       const tooMany = round >= MAX_APPROVALS;
       if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
@@ -345,9 +368,9 @@ export class AgentRun {
           ? await pageManager.takeScreenshot(violation.stage === "pre-action" && "orbitId" in action ? action.orbitId : undefined).catch(() => undefined)
           : undefined);
         recorder?.action({
-          action: redact(action, snapshot), description: text,
+          action: redact(action, this.view(snapshot)), description: text,
           outcome: "blocked", guardrail: { stage: violation.stage, message: violation.reason },
-          screenshot, url: result.snapshot?.url ?? snapshot.url,
+          screenshot, url: this.maskUrl(result.snapshot?.url ?? snapshot.url),
         });
         throw violation;
       }
