@@ -65,7 +65,7 @@ export function grade(run: GradableRun, expect: Expectation): Grade {
       for (const [description, check] of Object.entries(expect.finalState)) {
         let ok = false;
         try { ok = !!check(state); } catch { ok = false; }
-        if (!ok) failures.push(`final page check failed: ${description}`);
+        if (!ok) failures.push(`final page wrong: expected "${description}", which was not true`);
       }
     }
   }

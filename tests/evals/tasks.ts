@@ -212,7 +212,7 @@ export const EVAL_TASKS: EvalTask[] = [
     prompt: `Navigate to MOCK_URL and book a delivery slot for postcode 'N1 9GU', phone '020 7946 0958', on Wednesday. Finish once the booking is confirmed.`,
     expect: {
       outcome: "success",
-      finalState: { "booking confirmed for Wednesday with a 10-digit phone": (s) => /Booked: Wednesday, N1 9GU, 02079460958/.test(s.done?.text ?? "") },
+      finalState: { "booking confirmed for Wednesday, N1 9GU, with the phone as digits only": (s) => /Booked: Wednesday, N1 9GU, 02079460958/.test(s.done?.text ?? "") },
     },
     inspect: read({ done: "#done" }),
   },

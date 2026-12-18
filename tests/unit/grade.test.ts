@@ -22,7 +22,7 @@ describe("eval grading", () => {
     const task: Expectation = { outcome: "success", finalState: { "success screen is shown": (s) => s.success?.visible } };
     const result = grade({ success: true, finalState: { success: { visible: false } } }, task);
     expect(result.passed).toBe(false);
-    expect(result.failures).toEqual(["final page check failed: success screen is shown"]);
+    expect(result.failures).toEqual(["final page wrong: expected \"success screen is shown\", which was not true"]);
   });
 
   it("reports an inspection error instead of passing", () => {
