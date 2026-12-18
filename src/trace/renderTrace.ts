@@ -89,7 +89,9 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   if (trace.metrics) {
     const m = trace.metrics as Record<string, unknown>;
     // Without counts from the provider, tokens are estimated from the prompt's length; say so.
-    if (m.totalTokens !== undefined) facts.push([m.tokensEstimated ? "Tokens (estimated)" : "Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
+    // A free estimate (a scripted model) says nothing, so it is left out.
+    const freeEstimate = m.tokensEstimated && m.costUsd === 0;
+    if (m.totalTokens !== undefined && !freeEstimate) facts.push([m.tokensEstimated ? "Tokens (estimated)" : "Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
     if (typeof m.costUsd === "number") facts.push(["Cost", formatCost(m.costUsd, !!m.tokensEstimated)]);
   }
 
