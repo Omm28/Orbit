@@ -51,7 +51,7 @@ Each step shows the plan, the model's one-line reason, and each action in words.
 
 ## Every run leaves a trace
 
-`--trace` (on in the demo) writes one self-contained HTML file per run: each step with the model's reason, every action and its outcome, a screenshot after each action, how long the step took, the guardrail's decision, and, folded away, the exact numbered list of elements the model was shown. Text typed into password fields is replaced with dots.
+`--trace` (on in the demo) writes one self-contained HTML file per run: each step with the model's reason, every action and its outcome, a screenshot after each action, how long the step took, the guardrail's decision, and, folded away, the exact numbered list of elements the model was shown. Passwords and `{{secret:…}}` values are replaced with dots.
 
 <p align="center">
   <img src="docs/media/trace.png" alt="Orbit's trace viewer: the run summary (blocked by a guardrail, 4 steps, 2.3 s), then step 4 with the model's reason, the plan, the blocked Buy now click with a screenshot of the page and the button outlined in red, and the list of six numbered elements the model saw" width="760">
@@ -74,6 +74,7 @@ When the list isn't enough (text drawn on a canvas, or two failed steps in a row
 | Domain allowlist | Leaving the sites you allowed | Checked on every main-frame navigation (typed URLs, link clicks, form posts, script redirects) through Playwright request routing, before the request leaves the browser. |
 | Risky URLs | Checkout, payment, billing and delete-account pages | The same network check. |
 | After the action | What the first layers can't see, such as a server-side redirect | Checks the URL the page ended on, and new text like "order confirmed". |
+| Secrets | Passwords reaching the model, the terminal or the trace | Write `{{secret:SITE_PASSWORD}}` in the task and set `SITE_PASSWORD` in the environment. The model only sees and types the placeholder; Orbit puts the value in as it types, and masks it wherever the page shows it again. Only secrets the task names can be filled. Anything typed into a password field is masked too. |
 | Upload sandbox | A page talking the model into uploading `~/.ssh` or `.env` | Uploads can only come from one folder; paths that leave it are refused. |
 | Untrusted page text | Prompt injection | Page content is marked as data, not instructions, in the prompt. A mitigation, not a guarantee: the `injection-*` evals measure how often the model falls for it. |
 | You | — | A blocked action asks `Allow … once? [y/N]`. Yes lets that one action through and nothing else: where it leads is still checked. No, or a run with nobody to ask, ends the run with exit code 3. |
@@ -109,6 +110,7 @@ After [setting up](#try-it-no-api-key-needed), add a model key to `.env` (`cp .e
 orbit "Go to https://en.wikipedia.org/wiki/Playwright_(software) and find who develops it" --headless
 orbit "Find the top story on news.ycombinator.com" --allow news.ycombinator.com
 orbit "Get the license and main language of github.com/microsoft/playwright" --schema repo.json --json
+SITE_PASSWORD=… orbit "Log in to the-internet.herokuapp.com/login as tomsmith with password {{secret:SITE_PASSWORD}}"
 ```
 
 ```

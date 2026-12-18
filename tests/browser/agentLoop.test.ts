@@ -246,6 +246,49 @@ describe("agent loop, end to end", () => {
     expect(fs.readFileSync(result.tracePath!, "utf8")).not.toContain("hunter2-secret");
   });
 
+  it("fills a {{secret:NAME}} from the task only at type time; nothing else ever sees the value", async () => {
+    process.env.ORBIT_TEST_PW = "hunter2-secret";
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-secret-"));
+    const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: mock("login.html") }),
+      (p) => ({ subtasks: [], actions: [
+        // Into a plain text field too: the page then shows the value, and the snapshot must mask it.
+        { action: "type", orbitId: idOf(p, 'id="username"'), text: "{{secret:ORBIT_TEST_PW}}" },
+        { action: "type", orbitId: idOf(p, 'id="password"'), text: "{{secret:ORBIT_TEST_PW}}" },
+      ] }),
+      () => act({ action: "finish", answer: "done" }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 5, trace: true, traceDir, nonInteractive: true, screenshotDir });
+    const printed: string[] = [];
+    const capture = (...args: unknown[]) => { printed.push(args.map(String).join(" ")); };
+    const out = vi.spyOn(console, "log").mockImplementation(capture);
+    const err = vi.spyOn(console, "error").mockImplementation(capture);
+    setOutputMode("verbose");
+    let fields: unknown;
+    let result;
+    try {
+      result = await agent.run("Log in to the mock page with password {{secret:ORBIT_TEST_PW}}", {
+        inspectFinalState: async ({ page }) => (fields = await page!.evaluate(() =>
+          [(document.getElementById("username") as HTMLInputElement).value, (document.getElementById("password") as HTMLInputElement).value])),
+      });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      delete process.env.ORBIT_TEST_PW;
+    }
+
+    expect(fields).toEqual(["hunter2-secret", "hunter2-secret"]); // the page got the real value
+    const seen = [
+      printed.join("\n"), ...llm.prompts,
+      fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"),
+      fs.readFileSync(result.tracePath!, "utf8"), result.tracePath!,
+    ].join("\n");
+    expect(seen).toContain("{{secret:ORBIT_TEST_PW}}");
+    expect(seen).not.toContain("hunter2-secret");
+    expect(llm.prompts.at(-1)).toContain('value="••••••"'); // the echoed username field, masked
+  });
+
   it("writes an HTML trace that records the blocked action", async () => {
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-e2e-"));
     const llm = scriptedModel([

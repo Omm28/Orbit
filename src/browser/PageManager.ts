@@ -9,6 +9,7 @@ import fs from "fs";
 import { Page, BrowserContext, Frame } from "playwright";
 import { ChatImage, PageElement, PageSnapshot, TabInfo, orbitSelector } from "../types";
 import { logger } from "../utils/logger";
+import { Secrets } from "../agent/secrets";
 
 export class PageManager {
   /** Currently active page (the tab the agent interacts with). */
@@ -19,7 +20,7 @@ export class PageManager {
   /** Number of successful self-healing overlay dismissals this run. */
   public selfHealingCount = 0;
 
-  constructor(private context: BrowserContext, screenshotDir: string) {
+  constructor(private context: BrowserContext, screenshotDir: string, private readonly secrets = Secrets.none()) {
     this.screenshotDir = screenshotDir;
     fs.mkdirSync(screenshotDir, { recursive: true });
 
@@ -352,6 +353,14 @@ export class PageManager {
       }))
     );
 
-    return { url, title, elements, textContent, pageText, tabs };
+    // A secret the page shows back (a field's value, a "Logged in as" line) is masked here,
+    // before the model, the trace or the terminal can see it.
+    const mask = (text: string | undefined) => this.secrets.mask(text);
+    return {
+      url, title, tabs,
+      elements: elements.map((el) => ({ ...el, text: mask(el.text), value: mask(el.value), ariaLabel: mask(el.ariaLabel), title: mask(el.title) })),
+      textContent: mask(textContent),
+      pageText: mask(pageText),
+    };
   }
 }

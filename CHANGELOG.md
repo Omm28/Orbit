@@ -19,7 +19,7 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 - `orbit` and `orbit-mcp` find `.env` next to the package when run from another folder.
 
 ### Safety
-- A typed password never leaves the browser: the model, the trace, the terminal, the debug log and the action history see `••••••`. It used to reach all of them.
+- `{{secret:NAME}}` in a task: the model only ever sees the placeholder, Orbit types the value from the environment, and snapshots mask it wherever the page shows it. Only secrets the task names can be filled. A password typed into a password field is masked in the model's prompt, the trace, the terminal, the debug log and the action history; it used to reach all of them.
 - The pre-action check blocks an element it cannot find, instead of letting it through.
 - Approving a risky click no longer approves where it leads: the network guard used to be switched off while the click ran.
 - An approved form POST is sent from the form, with the values the user approved, instead of failing on Chrome's error page.

@@ -50,6 +50,8 @@ AVAILABLE ACTIONS (for the "action" key):
 
 3. Type text into a field (clears existing value first):
    {"action":"type","orbitId":5,"text":"hello world"}
+   If the task contains a placeholder such as {{secret:SITE_PASSWORD}}, type the
+   placeholder exactly as written; Orbit puts the real value in, and you never see it.
 
 4. Press a keyboard key on an element:
    {"action":"press","orbitId":5,"key":"Enter"}

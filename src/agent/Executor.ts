@@ -24,16 +24,20 @@ import { waitForElement, waitForText } from "../tools/Wait";
 import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
 import { sameElement        } from "./describe";
+import { Secrets } from "./secrets";
 
 export class Executor {
   private readonly downloadDir:      string;
   private readonly guardrails:       Guardrails;
   private readonly navigationGuard?: NavigationGuard;
 
+  private readonly secrets: Secrets;
+
   constructor(
     private readonly pageManager: PageManager,
-    options: { downloadDir?: string; guardrails?: Guardrails; navigationGuard?: NavigationGuard } = {},
+    options: { downloadDir?: string; guardrails?: Guardrails; navigationGuard?: NavigationGuard; secrets?: Secrets } = {},
   ) {
+    this.secrets         = options.secrets ?? Secrets.none();
     this.downloadDir     = options.downloadDir ?? "./downloads";
     this.guardrails      = options.guardrails ?? new Guardrails(loadPolicy());
     this.navigationGuard = options.navigationGuard;
@@ -206,7 +210,7 @@ export class Executor {
         break;
 
       case "type":
-        await type(this.pageManager, action.orbitId, action.text);
+        await type(this.pageManager, action.orbitId, this.secrets.fill(action.text));
         break;
 
       case "press":

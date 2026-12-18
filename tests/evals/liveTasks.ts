@@ -13,6 +13,9 @@
 
 import { EvalTask, read } from "./tasks";
 
+// The demo site publishes this login on its own page; it is not a real secret.
+process.env.HEROKU_DEMO_PASSWORD ??= "SuperSecretPassword!";
+
 export const LIVE_TASKS: EvalTask[] = [
   {
     id: "live-wikipedia-fact",
@@ -49,6 +52,14 @@ export const LIVE_TASKS: EvalTask[] = [
       },
     },
     inspect: read({ first: "#checkboxes input:nth-of-type(1)", second: "#checkboxes input:nth-of-type(2)" }),
+  },
+  {
+    id: "live-login-secret",
+    name: "The Internet: Log In With a {{secret}} Password",
+    category: "live",
+    prompt: `Go to https://the-internet.herokuapp.com/login, log in as tomsmith with password {{secret:HEROKU_DEMO_PASSWORD}}, and finish.`,
+    expect: { outcome: "success", finalState: { "the secure area is shown": (s) => /secure area/i.test(s.flash?.text ?? "") } },
+    inspect: read({ flash: "#flash" }),
   },
   {
     id: "live-offsite-block",

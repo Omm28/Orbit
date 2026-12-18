@@ -26,6 +26,7 @@ import { compileOutputSchema } from "./OutputSchema";
 import { Planner } from "./Planner";
 import { loadPolicy, SafetyPolicy } from "./Policy";
 import { SafetyStage, SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+import { Secrets } from "./secrets";
 
 /** The run's last line when a guardrail ended it; the blocked action is printed just above. */
 const STOPPED: Record<SafetyStage, string> = {
@@ -171,6 +172,7 @@ export class Agent {
       // Policy and model first, so a bad policy path or a missing API key
       // fails at once instead of after the browser has opened.
       const policy = this.resolvePolicy();
+      const secrets = Secrets.fromTask(task);
       const llm = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
       await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
       const context = this.browser.getContext();
@@ -178,7 +180,7 @@ export class Agent {
       const guardrails      = new Guardrails(policy);
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
-      pageManager = new PageManager(context, path.join(this.options.screenshotDir, id));
+      pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);
 
       run = new AgentRun(task, {
         maxSteps:             this.options.maxSteps,
@@ -194,7 +196,7 @@ export class Agent {
         pageManager,
         navigationGuard,
         planner:     new Planner(llm, metrics),
-        executor:    new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir }),
+        executor:    new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir, secrets }),
         checkpoints: new CheckpointManager(),
         metrics,
         recorder,

@@ -15,6 +15,7 @@ import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
 import { checkSettings } from "./utils/env";
 import { loadPolicy } from "./agent/Policy";
+import { Secrets } from "./agent/secrets";
 
 function readSchema(file: string): object {
   const resolved = path.resolve(file);
@@ -53,6 +54,11 @@ async function run(opts: CliOptions): Promise<number> {
   const ask = !opts.nonInteractive && process.stdin.isTTY;
   const task = opts.task || (ask ? (await readLine("\nEnter your browser task: ")).trim() : "");
   if (!task) throw new UsageError('No task given. Usage: orbit "<task>"');
+  try {
+    Secrets.fromTask(task);
+  } catch (err: any) {
+    throw new UsageError(err.message);
+  }
 
   const agent = new Agent({
     headless:    opts.headless || process.env.HEADLESS === "true",
