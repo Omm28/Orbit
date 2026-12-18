@@ -34,7 +34,7 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 - A run stops at once when the provider asks to wait hours, instead of retrying.
 
 ### Project
-- Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 51/51, live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
+- Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 63/63 (with four goal-only tasks), live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
 - `package.json`: MIT (it said ISC), repository links, Node 20+, a `files` list, and `prepare` so a git install builds.
 - `ROADMAP.md` is now forward-looking; the v2 plan moved to `docs/v2-plan.md`. CONTRIBUTING rewritten.
 
