@@ -32,6 +32,24 @@ const decode = (part: string) => { try { return decodeURIComponent(part); } catc
 const WORD = /([\s"'<>()[\]{},]+)/;
 const URL_PIECE = /([/?&=#;:])/;
 
+/**
+ * Joins the pieces back, with each shortest run that `holds` a secret replaced
+ * by the mask. Runs are found left to right: the first end that completes a
+ * secret, then the latest start that still does.
+ */
+function maskPieces(pieces: string[], holds: (text: string) => boolean): string {
+  let out = "";
+  let start = 0;
+  for (let end = 0; end < pieces.length; end++) {
+    if (!holds(pieces.slice(start, end + 1).join(""))) continue;
+    let from = end;
+    while (!holds(pieces.slice(from, end + 1).join(""))) from--;
+    out += pieces.slice(start, from).join("") + MASK;
+    start = end + 1;
+  }
+  return out + pieces.slice(start).join("");
+}
+
 /** The secrets of the runs going on now, for output that has no run at hand (the logger). */
 const active = new Set<Secrets>();
 
@@ -95,8 +113,10 @@ export class Secrets {
 
   /**
    * The text with every secret value replaced by dots: as typed, JSON-escaped,
-   * and inside a URL however it was encoded (each piece of a URL is decoded and
-   * checked, since browsers and sites encode different characters).
+   * and inside a URL however it was encoded. Browsers and sites encode
+   * different characters, so a URL is decoded to find the value, and the
+   * smallest run of its pieces that holds it is masked: the value may itself
+   * contain a "/" or ":" that splits it over several pieces.
    */
   mask(text: string): string {
     let out = text;
@@ -104,8 +124,7 @@ export class Secrets {
     if (!/[%+]/.test(out)) return out;
     const values = this.values();
     const holds = (piece: string) => [decode(piece), decode(piece.replace(/\+/g, " "))].some((d) => values.some((v) => d.includes(v)));
-    return out.split(WORD).map((word) => !/[%+]/.test(word) ? word
-      : word.split(URL_PIECE).map((piece) => (piece.length > 1 && holds(piece) ? MASK : piece)).join("")).join("");
+    return out.split(WORD).map((word) => (/[%+]/.test(word) ? maskPieces(word.split(URL_PIECE), holds) : word)).join("");
   }
 
   /** A copy of any JSON-like value with every string masked. */

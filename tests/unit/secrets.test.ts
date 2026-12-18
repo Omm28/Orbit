@@ -77,4 +77,15 @@ describe("Secrets", () => {
     delete process.env.ORBIT_TEST_PW2;
     expect(secrets.mask("x hunter22-admin y hunter22")).toBe("x •••••• y ••••••");
   });
+
+  it.each([
+    ["it's:a pass1", "http://a.test/s?q=it%27s:a%20pass1&n=2"],
+    ["pa ss/word'1", "http://a.test/s?q=pa%20ss/word%271#top"],
+    [`Kq7"zW:x9L'm!`, "http://a.test/s?q=Kq7%22zW:x9L%27m!"],
+  ])("masks %j even when a / or : splits it inside the URL", (value, url) => {
+    process.env.ORBIT_TEST_PW = value;
+    const masked = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}").mask(`opened ${url}`);
+    expect(masked).toMatch(/^opened http:\/\/a\.test\/s\?q=••••••/);
+    expect(masked).not.toMatch(/pass1|word|x9L/);
+  });
 });
