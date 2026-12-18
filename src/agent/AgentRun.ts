@@ -320,7 +320,7 @@ export class AgentRun {
     stepLabel: number | undefined,
     text: string,
   ): Promise<{ result: StepResult; approved: boolean }> {
-    const { executor, recorder } = this.parts;
+    const { executor, recorder, pageManager } = this.parts;
     let result = first;
     let approved = false;
 
@@ -337,10 +337,15 @@ export class AgentRun {
       const unattended = isNonInteractive(this.settings.nonInteractive);
       if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       if (round >= 3 || !(await askYesNo(question, { nonInteractive: this.settings.nonInteractive }))) {
+        // A pre-action block stops before anything ran, so there is no picture yet:
+        // take one, with the element the model wanted outlined.
+        const screenshot = result.screenshotPath ?? (recorder
+          ? await pageManager.takeScreenshot(violation.stage === "pre-action" && "orbitId" in action ? action.orbitId : undefined).catch(() => undefined)
+          : undefined);
         recorder?.action({
           action: redact(action, snapshot), description: text,
           outcome: "blocked", guardrail: { stage: violation.stage, message: violation.reason },
-          screenshot: result.screenshotPath, url: result.snapshot?.url,
+          screenshot, url: result.snapshot?.url ?? snapshot.url,
         });
         throw violation;
       }

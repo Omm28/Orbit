@@ -93,13 +93,26 @@ export class PageManager {
 
   // ── Screenshot ──────────────────────────────────
 
-  async takeScreenshot(): Promise<string> {
+  /** Saves the visible page; with an orbitId, that element is outlined in the picture. */
+  async takeScreenshot(outlineOrbitId?: number): Promise<string> {
     await this.waitForStability();
     const page = await this.getPage();
     this.stepIndex++;
     const filename = `step-${String(this.stepIndex).padStart(3, "0")}.png`;
     const filepath  = path.join(this.screenshotDir, filename);
-    await page.screenshot({ path: filepath, fullPage: false });
+    const target = outlineOrbitId === undefined ? undefined : page.locator(orbitSelector(outlineOrbitId)).first();
+    // Best effort: an element in a cross-origin frame cannot be styled, and the picture is still useful.
+    const previous = await target?.evaluate((el: HTMLElement) => {
+      const before = el.style.cssText;
+      el.style.outline = "3px solid #e5484d";
+      el.style.outlineOffset = "3px";
+      return before;
+    }, undefined, { timeout: 1000 }).catch(() => undefined);
+    try {
+      await page.screenshot({ path: filepath, fullPage: false });
+    } finally {
+      if (previous !== undefined) await target?.evaluate((el: HTMLElement, css: string) => { el.style.cssText = css; }, previous, { timeout: 1000 }).catch(() => undefined);
+    }
     logger.dim(`Screenshot saved → ${filepath}`);
     return filepath;
   }

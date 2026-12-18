@@ -27,7 +27,7 @@ describe("trace viewer", () => {
     expect(html).toContain("Step 1");
     expect(html).toContain("Step 2");
     expect(html).toContain("Read the price");
-    expect(html).toContain("Guardrail, pre-action: Risky keyword &quot;buy&quot;");
+    expect(html).toContain("Stopped before it ran: Risky keyword &quot;buy&quot;");
     expect(html).toContain("Model request failed: 503");
   });
 

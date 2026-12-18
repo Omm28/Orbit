@@ -28,6 +28,14 @@ function fallbackDescription(a: TraceAction["action"]): string {
   return args ? `${action}  ${args}` : action;
 }
 
+/** Where in the action a guardrail stopped it, in words. */
+const STAGE: Record<string, string> = {
+  "pre-action":  "Stopped before it ran",
+  "network":     "Stopped a page load",
+  "post-action": "Stopped after it ran",
+};
+const stageText = (stage: string) => STAGE[stage] ?? `Guardrail (${stage})`;
+
 const seconds = (from: string, to?: string) => (to ? ((Date.parse(to) - Date.parse(from)) / 1000).toFixed(1) + " s" : undefined);
 
 function renderAction(a: TraceAction, imageUrl: (file: string) => string | undefined): string {
@@ -36,18 +44,22 @@ function renderAction(a: TraceAction, imageUrl: (file: string) => string | undef
   return `<div class="action ${a.outcome}">
     <div class="action-body">
       <div class="line"><span class="badge ${a.outcome}">${OUTCOME_LABEL[a.outcome]}</span><code>${escapeHtml(text)}</code></div>
-      ${a.guardrail ? `<div class="detail guard">Guardrail, ${escapeHtml(a.guardrail.stage)}: ${escapeHtml(a.guardrail.message)}</div>` : ""}
+      ${a.guardrail ? `<div class="detail guard">${escapeHtml(stageText(a.guardrail.stage))}: ${escapeHtml(a.guardrail.message)}</div>` : ""}
       ${a.error && !a.guardrail ? `<div class="detail">${escapeHtml(a.error)}</div>` : ""}
       ${a.url ? `<div class="url">→ ${escapeHtml(a.url)}</div>` : ""}
     </div>
-    ${img ? `<img class="shot" src="${img}" alt="The page after this action" tabindex="0" title="Click to enlarge">` : ""}
+    ${img ? `<img class="shot" src="${img}" alt="${a.outcome === "blocked" ? "The page when it was stopped" : "The page after this action"}" tabindex="0" title="Click to enlarge">` : ""}
   </div>`;
 }
 
-function renderStep(s: TraceStep, next: TraceStep | undefined, endedAt: string | undefined, imageUrl: (file: string) => string | undefined): string {
+const PLAN_MARK: Record<string, string> = { done: "✓ ", in_progress: "▸ " };
+const planKey = (s: TraceStep | undefined) => JSON.stringify(s?.subtasks ?? []);
+
+function renderStep(s: TraceStep, prev: TraceStep | undefined, next: TraceStep | undefined, endedAt: string | undefined, imageUrl: (file: string) => string | undefined): string {
   const took = seconds(s.startedAt, next?.startedAt ?? endedAt);
-  const plan = s.subtasks.length
-    ? `<ol class="plan">${s.subtasks.map((t) => `<li class="${t.status}">${escapeHtml(t.title)}</li>`).join("")}</ol>`
+  // The plan as one line, like the terminal, and only when it changed.
+  const plan = s.subtasks.length && planKey(s) !== planKey(prev)
+    ? `<div class="plan"><span class="muted">Plan</span> ${s.subtasks.map((t) => `<span class="${t.status}">${PLAN_MARK[t.status] ?? ""}${escapeHtml(t.title)}</span>`).join(" · ")}</div>`
     : "";
   const notes = s.notes.map((n) => `<div class="note">${escapeHtml(n)}</div>`).join("");
   const actions = s.actions.map((a) => renderAction(a, imageUrl)).join("");
@@ -83,10 +95,10 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   const outcome: string[] = [];
   if (trace.answer !== undefined) outcome.push(`<div class="result"><span class="muted">Answer</span><div>${escapeHtml(trace.answer)}</div></div>`);
   if (trace.data !== undefined) outcome.push(`<div class="result"><span class="muted">Data</span><pre>${escapeHtml(JSON.stringify(trace.data, null, 2))}</pre></div>`);
-  if (trace.violation) outcome.push(`<div class="result guard"><span class="muted">Stopped by the ${escapeHtml(trace.violation.stage)} guardrail</span><div>${escapeHtml(trace.violation.message)}</div></div>`);
+  if (trace.violation) outcome.push(`<div class="result guard"><span class="muted">${escapeHtml(stageText(trace.violation.stage))}</span><div>${escapeHtml(trace.violation.message)}</div></div>`);
   if (trace.error && !trace.violation) outcome.push(`<div class="result failed"><span class="muted">Error</span><div>${escapeHtml(trace.error)}</div></div>`);
 
-  const steps = trace.steps.map((s, i) => renderStep(s, trace.steps[i + 1], trace.endedAt, imageUrl)).join("\n");
+  const steps = trace.steps.map((s, i) => renderStep(s, trace.steps[i - 1], trace.steps[i + 1], trace.endedAt, imageUrl)).join("\n");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -115,8 +127,8 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .step-head { display: flex; align-items: baseline; gap: 10px; } h2 { font-size: 15px; margin: 0; }
   .url { color: var(--muted); font-size: 12px; word-break: break-all; }
   .thought { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--accent); }
-  .plan { margin: 8px 0; padding-left: 22px; color: var(--muted); font-size: 13px; }
-  .plan .done { text-decoration: line-through; } .plan .in_progress { color: var(--fg); font-weight: 600; }
+  .plan { margin: 8px 0; color: var(--muted); font-size: 13px; }
+  .plan .in_progress { color: var(--fg); font-weight: 600; }
   .action { display: flex; gap: 14px; align-items: flex-start; background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
   .action.blocked, .action.failed { box-shadow: inset 3px 0 0 var(--failed); } .action.approved { box-shadow: inset 3px 0 0 var(--approved); }
   .action-body { flex: 1; min-width: 0; }
@@ -127,12 +139,12 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .badge { flex: none; font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 5px; color: #fff; background: var(--muted); }
   .badge.ok, .badge.finish { background: var(--ok); } .badge.failed, .badge.blocked { background: var(--failed); } .badge.approved { background: var(--approved); }
   @media (prefers-color-scheme: dark) { .status, .badge { color: #120d0b; } }
-  .shot { flex: none; width: 168px; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+  .shot { flex: none; width: 44%; max-width: 420px; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
   .shot.big { position: fixed; inset: 4vh 4vw; width: 92vw; height: 92vh; object-fit: contain; background: rgba(0,0,0,.85); border: 0; z-index: 10; cursor: zoom-out; }
   .seen summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .seen pre { max-height: 260px; overflow: auto; background: var(--card); padding: 8px 10px; border-radius: 6px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  @media (max-width: 640px) { .action { flex-direction: column; } .shot { width: 100%; } }
+  @media (max-width: 760px) { .action { flex-direction: column; } .shot { width: 100%; } }
 </style>
 </head>
 <body>

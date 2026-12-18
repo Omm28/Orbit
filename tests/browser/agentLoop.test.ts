@@ -244,9 +244,31 @@ describe("agent loop, end to end", () => {
     expect(result.tracePath).toBeDefined();
     const html = fs.readFileSync(result.tracePath!, "utf8");
     expect(html).toContain("Blocked by a guardrail");
-    expect(html).toContain("Guardrail, network:");
+    expect(html).toContain("Stopped a page load:");
     expect(html).toContain("What the model saw");
     expect(html).toContain("data:image/png;base64,");
+  });
+
+  it("pictures the moment a pre-action guardrail stops a click, with the element outlined", async () => {
+    const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-pre-"));
+    const llm = scriptedModel([
+      () => act({ action: "navigate", url: mock("login.html") }),
+      (p) => ({ subtasks: [], actions: [
+        { action: "type", orbitId: idOf(p, 'id="username"'), text: "admin" },
+        { action: "type", orbitId: idOf(p, 'id="password"'), text: "secret123" },
+        { action: "click", orbitId: idOf(p, 'id="login-btn"') },
+      ] }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete-btn"') }),
+    ]);
+    const agent = new Agent({ llm, headless: true, maxSteps: 5, trace: true, traceDir, nonInteractive: true,
+      screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-e2e-")) });
+    const result = await agent.run("delete my account");
+
+    expect(result.violation?.stage).toBe("pre-action");
+    const trace = JSON.parse(fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"));
+    const blocked = trace.steps.flatMap((s: any) => s.actions).find((a: any) => a.outcome === "blocked");
+    expect(blocked.screenshot).toBeDefined();
+    expect(fs.readFileSync(result.tracePath!, "utf8")).toContain('alt="The page when it was stopped"');
   });
 
   it("stops a navigation to a non-allowlisted site triggered by an innocent-looking click (network guard)", async () => {

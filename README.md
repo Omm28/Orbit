@@ -54,7 +54,7 @@ Each step shows the plan, the model's one-line reason, and each action in words.
 `--trace` (on in the demo) writes one self-contained HTML file per run: each step with the model's reason, every action and its outcome, a screenshot after each action, how long the step took, the guardrail's decision, and, folded away, the exact numbered list of elements the model was shown. Text typed into password fields is replaced with dots.
 
 <p align="center">
-  <img src="docs/media/trace.png" alt="Orbit's trace viewer: the run summary (blocked by a guardrail, 4 steps, 2.4 s), then steps 3 and 4 with the model's reasons, the plan, a screenshot thumbnail, the blocked Buy now click and the list of six numbered elements the model saw" width="760">
+  <img src="docs/media/trace.png" alt="Orbit's trace viewer: the run summary (blocked by a guardrail, 4 steps, 2.4 s), then steps 3 and 4 with the model's reasons, the plan, a screenshot of each action, the blocked Buy now click with the button outlined in red, and the list of six numbered elements the model saw" width="760">
 </p>
 
 ## How it works
