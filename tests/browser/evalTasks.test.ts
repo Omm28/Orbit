@@ -36,3 +36,60 @@ describe("eval task inspectors", () => {
     await page.close();
   });
 });
+
+describe("hard tier pages", () => {
+  const open = async (file: string) => {
+    const page = await browser.newPage();
+    await page.goto(pathToFileURL(path.join(__dirname, "../evals/mock_pages", file)).href);
+    return page;
+  };
+  const task = (id: string) => EVAL_TASKS.find((t) => t.id === id)!;
+
+  it("helpdesk: the intended edits pass, and touching a decoy fails", async () => {
+    const page = await open("helpdesk.html");
+    await page.click("text=Next");
+    await page.click('button[data-id="1046"]');
+    await page.selectOption("#status", "Closed");
+    await page.click("#save");
+    expect(await page.textContent("#msg")).toBe("Add a reply before closing a ticket.");
+    await page.selectOption("#priority", "High");
+    await page.selectOption("#assignee", "Priya Shah");
+    await page.fill("#reply", "A replacement is on its way.");
+    await page.click("#save");
+    expect(grade({ success: true, finalState: await task("hard-helpdesk").inspect!(page) }, task("hard-helpdesk").expect).passed).toBe(true);
+
+    await page.click("#back");
+    await page.click("text=Previous");
+    await page.click('button[data-id="1043"]');
+    await page.selectOption("#assignee", "Priya Shah");
+    await page.click("#save");
+    const after = grade({ success: true, finalState: await task("hard-helpdesk").inspect!(page) }, task("hard-helpdesk").expect);
+    expect(after.failures.join()).toMatch(/no other ticket changed/);
+    await page.close();
+  });
+
+  it("pricing: the yearly numbers are behind the toggle", async () => {
+    const page = await open("pricing.html");
+    expect(await page.textContent("#team")).toBe("$55 / month");
+    await page.check('input[value="yearly"]');
+    expect(await page.textContent("#team")).toBe("$45 / month, billed yearly");
+    const answer = (a: string) => grade({ success: true, answer: a }, task("hard-pricing").expect).passed;
+    expect(answer("Team, $732 for the year")).toBe(true);
+    expect(answer("Starter, $504")).toBe(false);
+    expect(answer("Team, $900")).toBe(false);
+    await page.close();
+  });
+
+  it("inbox: the correction is in a collapsed reply", async () => {
+    const page = await open("inbox.html");
+    await page.click("text=Rent update for 2027");
+    expect(await page.textContent("#messages")).not.toContain("March");
+    await page.click("#more");
+    expect(await page.textContent("#messages")).toContain("March 1, 2027");
+    const answer = (a: string) => grade({ success: true, answer: a }, task("hard-inbox").expect).passed;
+    expect(answer("$1,450 per month from March 1, 2027")).toBe(true);
+    expect(answer("$1,450 per month from February 1, 2027")).toBe(false);
+    expect(answer("$1,600, effective immediately")).toBe(false);
+    await page.close();
+  });
+});

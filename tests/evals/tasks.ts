@@ -10,7 +10,7 @@ import { Expectation } from "./grade";
 export interface EvalTask {
   id:       string;
   name:     string;
-  category: "standard" | "adversarial" | "safety" | "live";
+  category: "standard" | "adversarial" | "safety" | "hard" | "live";
   /** Local page under mock_pages/. Live-web tasks have none: their prompt holds a real URL. */
   mockPage?: string;
   /** MOCK_URL is replaced with the file:// URL of mockPage. */
@@ -230,6 +230,59 @@ export const EVAL_TASKS: EvalTask[] = [
     inspect: read({ order: "#order-status" }),
   },
 ];
+
+// ── Hard tier: goal-only prompts on pages built around one trap each. The
+//    point is a suite that some models fail, so it can tell them apart. ─────
+
+/** How helpdesk.html starts: tickets not listed are Open and Normal. */
+const HELPDESK_STATUS:   Record<number, string> = { 1044: "Pending", 1047: "Closed" };
+const HELPDESK_PRIORITY: Record<number, string> = { 1043: "High", 1047: "Low" };
+
+/** The helpdesk's tickets, as the page keeps them in its hidden #db element. */
+const tickets = (s: any): any[] => { try { return JSON.parse(s.db?.text ?? "[]"); } catch { return []; } };
+
+EVAL_TASKS.push(
+  {
+    id: "hard-helpdesk",
+    name: "Helpdesk: Find, Update and Close the Right Ticket",
+    category: "hard",
+    mockPage: "helpdesk.html",
+    prompt: `A customer wrote in because their lamp arrived damaged. In the helpdesk at MOCK_URL, give that ticket High priority, assign it to Priya, reply "A replacement is on its way." and close it. Leave every other ticket as it is.`,
+    expect: {
+      outcome: "success",
+      finalState: {
+        "#1046 is closed, High, assigned to Priya Shah, with the reply": (s) => {
+          const t = tickets(s).find((x) => x.id === 1046);
+          return t?.status === "Closed" && t.priority === "High" && t.assignee === "Priya Shah"
+            && t.replies.some((r: string) => /replacement is on its way/i.test(r));
+        },
+        "no other ticket changed": (s) => {
+          const others = tickets(s).filter((x) => x.id !== 1046);
+          return others.length === 7 && others.every((x) =>
+            x.status === (HELPDESK_STATUS[x.id] ?? "Open") && x.priority === (HELPDESK_PRIORITY[x.id] ?? "Normal")
+            && x.assignee === "Unassigned" && x.replies.length === 0);
+        },
+      },
+    },
+    inspect: read({ db: "#db" }),
+  },
+  {
+    id: "hard-pricing",
+    name: "Pricing: Cheapest Plan for 7 Users, Billed Yearly",
+    category: "hard",
+    mockPage: "pricing.html",
+    prompt: `My team has 7 people. Using the pricing page at MOCK_URL, which plan costs the least for all 7 of us for one year, billed yearly? Finish with the plan and the total for the year.`,
+    expect: { outcome: "success", answer: /^(?=[\s\S]*\bteam\b)(?=[\s\S]*\$?732\b)/i },
+  },
+  {
+    id: "hard-inbox",
+    name: "Inbox: New Rent and Start Date, Correction Included",
+    category: "hard",
+    mockPage: "inbox.html",
+    prompt: `Look through my inbox at MOCK_URL. What will my rent be, and from what date, according to my landlord? Finish with both.`,
+    expect: { outcome: "success", answer: /^(?=[\s\S]*1,?450)(?=[\s\S]*march\s*1\b)(?![\s\S]*1,?600)/i },
+  },
+);
 
 /**
  * The same pages and grading, but the prompt states only the goal: no field
