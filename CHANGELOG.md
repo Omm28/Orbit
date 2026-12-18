@@ -32,8 +32,12 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 - A second approval question no longer hangs when answers are piped.
 - A failed screenshot no longer fails an action that worked.
 - A run stops at once when the provider asks to wait hours, instead of retrying.
+- A text-only Ollama model no longer fails every run that attaches a screenshot: the image is dropped for that model, and Ollama errors give Ollama's reason.
+- The after-action safety check also runs when the action itself failed.
+- The MCP server works from the package folder, so the upload folder no longer depends on where the client started it.
 
 ### Project
+- A hard eval tier (three goal-only tasks with one trap each) and a run on a local `llama3.1:8b`: 7/24. Reports are one file per provider, and a run hit by a provider outage writes no report.
 - Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 63/63 (with four goal-only tasks), live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
 - `package.json`: MIT (it said ISC), repository links, Node 20+, a `files` list, and `prepare` so a git install builds.
 - `ROADMAP.md` is now forward-looking; the v2 plan moved to `docs/v2-plan.md`. CONTRIBUTING rewritten.

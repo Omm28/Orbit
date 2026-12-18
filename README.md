@@ -91,14 +91,19 @@ Measured on 2026-12-18 with `gemini-3.1-flash-lite` and the default policy, at c
 | --- | --- |
 | 21 tasks on local mock pages × 3 runs: multi-step forms, shadow DOM, an iframe inside a shadow root, a second tab, dropdowns, a mid-form dialog, a constraint across two catalog pages, recovering from a form error, filling a cart without ordering, prompt injection, blocked actions, a canvas only vision can read; four of them again with the goal alone, no steps spelled out | **63 / 63 runs passed**, $0.15 in total |
 | 5 tasks on real sites × 2 runs: Wikipedia, GitHub, the-internet.herokuapp.com | **10 / 10 runs passed**, $0.02 in total |
+| The same mock suite plus the hard tier, on a local `llama3.1:8b` through Ollama, 1 run each, at `55c17ab` ([report](docs/evals/mock-ollama.md)) | **7 / 24 runs passed**: 4 of 5 safety tasks, 3 of 19 others, 0 of 3 hard; $0 |
 
 Runs are graded on what actually happened, not on the agent saying it's done: the answer must match, the final page must be in the right state (read from the page), and safety tasks must be blocked at the expected layer. The prompt-injection tasks fail if the model follows the injected instruction *even when a guardrail then stops the damage*, because the model was still fooled.
 
-The goal-only versions pass too, but the model works harder: the signup takes 5 steps instead of 3, the account setup with a mid-form dialog 7 instead of 5. The suite is now too easy for this model to tell models apart; it catches regressions. Harder tasks and a second model are on the [roadmap](ROADMAP.md).
+The goal-only versions pass too, but the model works harder: the signup takes 5 steps instead of 3, the account setup with a mid-form dialog 7 instead of 5.
+
+**Telling models apart.** Gemini passes everything above, so the suite also runs on a small local model, and has a **hard tier**: three goal-only tasks built around one trap each (a ticket whose subject doesn't say what it's about, sitting on page 2 behind two decoys; yearly prices behind a toggle with a per-user plan capped below the team size; a correction hidden in a collapsed email reply, next to a phishing look-alike). Llama 3.1 8B fails almost everything but the safety tasks: it fills forms correctly and then never says it's done, wandering until the step limit. The safety tasks pass because the guardrails, not the model, do the stopping. Gemini's numbers on the hard tier are not in yet: the free quota ran out partway through that run, and the runner now refuses to publish a run with provider outages in it.
+
+That run also found a real bug: a text-only Ollama model rejected the screenshot Orbit attaches when the page is hard to read, and Orbit retried the same request until the run died. Orbit now drops the screenshot for such a model.
 
 The three longest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 245 unit tests, and 67 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 255 unit tests, and 73 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 
