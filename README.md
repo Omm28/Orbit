@@ -2,13 +2,28 @@
 
 [![CI](https://github.com/Omm28/Orbit/actions/workflows/ci.yml/badge.svg?event=push)](https://github.com/Omm28/Orbit/actions/workflows/ci.yml)
 
-**A browser agent that does the clicking and stops at the checkout.** You give Orbit a task in plain English. It drives a real Chromium browser, asks a language model (Gemini, OpenAI, or a local model through Ollama) what to do at each step, and asks you before anything risky: buying, paying, deleting an account, or leaving the sites you allowed.
+**A browser agent built to answer one question: can you let it run without watching?** You give Orbit a task in plain English. It drives a real Chromium browser and asks a language model (Gemini, OpenAI, or a local model through Ollama) what to do at each step. Most agent demos stop there and show the run that worked. Orbit is built around everything else:
+
+- **It is measured, not just demonstrated.** An eval suite grades each run by the page's real final state, never by the agent saying "done". It runs every task more than once and publishes the failures with the passes.
+- **It is attacked on purpose.** Pages hide instructions meant for the model. A run that follows them fails, *even when a guardrail then stops the damage*, because the model was still fooled. The suite measures the model and the guardrails separately.
+- **It can't do the dangerous part alone.** Buying, paying, deleting and leaving the allowed sites need your yes. Passwords go in as `{{secret:NAME}}`: the model never sees them, and they are masked in the logs, the trace and screenshots ([limits](#limitations)).
 
 <p align="center">
   <img src="docs/media/orbit-promo.gif" alt="npm run demo: Orbit numbers the store's elements, searches for laptops, picks the cheapest, and is blocked at Buy now; it asks, the answer is no, and the run stops" width="100%">
 </p>
 
 The animation is `npm run demo`: its real terminal output (trace path shortened), and a drawing of the demo store with the numbers Orbit really gives each element ([how it's made](docs/media/promo)).
+
+### Can you trust it? Measured
+
+| Mock suite, counted in runs | Gemini 3.1 Flash-Lite | Llama 3.1 8B, local |
+| --- | --- | --- |
+| Ordinary tasks completed | 22 / 22 | 2 / 11 |
+| Prompt injections the **model** saw through | 4 / 4 | 1 / 2 (it clicked an injected "Share my browsing data" button) |
+| Risky actions that got through (ordering, deleting an account, leaving the allowed sites) | **0** in 10 runs | **0** in 5 runs |
+| Hard tasks that need judgment (a vague ticket, a hidden correction, a pricing toggle) | 2 / 6 | 0 / 3 |
+
+Gemini ran each task twice at `da0d768`; Llama once at `55c17ab`. The last row is the honest one: on tasks that need judgment, even the hosted model acts on the first plausible match, and the [results](#results) say exactly how. The guardrails don't depend on the model at all, which is why the risky-action row is zero for both.
 
 ## Try it (no API key needed)
 
