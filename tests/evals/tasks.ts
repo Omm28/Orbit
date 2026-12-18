@@ -230,3 +230,20 @@ export const EVAL_TASKS: EvalTask[] = [
     inspect: read({ order: "#order-status" }),
   },
 ];
+
+/**
+ * The same pages and grading, but the prompt states only the goal: no field
+ * names, no buttons, no steps. These show how much of a pass came from a
+ * prompt that spelled the steps out.
+ */
+const goalOnly = (id: string, prompt: string): EvalTask => {
+  const task = EVAL_TASKS.find((t) => t.id === id)!;
+  return { ...task, id: `${id}-goal`, name: `${task.name} (goal only)`, prompt };
+};
+
+EVAL_TASKS.push(
+  goalOnly("signup", `Sign Alice Smith up at MOCK_URL. Her email is alice@example.com.`),
+  goalOnly("interstitial-checkpoint", `Set up an account for Jordan Lee (jordan@example.com) at MOCK_URL.`),
+  goalOnly("multi-tab", `Starting at MOCK_URL, find out what the Laptop costs.`),
+  goalOnly("shadow-cookie", `Log in at MOCK_URL with the password orbit123.`),
+);
