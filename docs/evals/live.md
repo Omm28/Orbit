@@ -1,6 +1,6 @@
 # Orbit Eval Report (live web)
 
-> 2026-12-18 03:55:22 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · commit `7462d2d`
+> 2026-12-18 03:55:22 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · step limit 12 · commit `7462d2d`
 
 ## Summary
 

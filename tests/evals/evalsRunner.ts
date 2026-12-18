@@ -29,6 +29,9 @@ import { RunRecord, renderMarkdown, summarise } from "./report";
 const mockPagesDir  = path.join(__dirname, "mock_pages");
 const recordingsDir = path.join(process.cwd(), "recordings");
 
+/** Lower than the CLI's 20: a task that needs more than 12 steps here has gone wrong. */
+const MAX_STEPS = 12;
+
 function parseArgs(argv: string[]) {
   const { values } = parseFlags({
     args: argv,
@@ -90,7 +93,7 @@ async function main() {
       // The built-in policy, not the developer's own file, so reports are
       // comparable; the mock pages are file:// URLs.
       const policy = { ...DEFAULT_POLICY, allowFileUrls: !live };
-      const agent = new Agent({ headless: true, maxSteps: 12, maxRetries: 2, recordVideo: record, videoDir: recordingsDir, policy });
+      const agent = new Agent({ headless: true, maxSteps: MAX_STEPS, maxRetries: 2, recordVideo: record, videoDir: recordingsDir, policy });
 
       const started = Date.now();
       let result: Awaited<ReturnType<Agent["run"]>>;
@@ -150,7 +153,9 @@ async function main() {
   // Live runs and other providers get their own files, so no run overwrites another's
   // report: mock.md (Gemini), mock-ollama.md, live.md, live-openai.md...
   const base = path.join("docs", "evals", (live ? "live" : "mock") + (provider === "gemini" ? "" : `-${provider}`));
-  const report = summarise(tasks, records, { model, runsPerTask: runs, commit, suite: live ? "live" : "mock" });
+  const report = summarise(tasks, records, {
+    model, runsPerTask: runs, commit, suite: live ? "live" : "mock", maxSteps: MAX_STEPS, dataFile: `${path.basename(base)}.json`,
+  });
   fs.mkdirSync(path.dirname(base), { recursive: true });
   fs.writeFileSync(`${base}.md`, renderMarkdown(report));
   fs.writeFileSync(`${base}.json`, JSON.stringify(report, null, 2) + "\n");
