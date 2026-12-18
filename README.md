@@ -177,7 +177,7 @@ As a library Orbit reads settings from the environment only, not from `.env`: se
 }
 ```
 
-The server finds `.env`, `orbit.policy.json` and its output folders next to the package, wherever the client starts it from.
+The server works from the package's folder, wherever the client starts it: `.env`, `orbit.policy.json`, the upload folder and the output folders are all there.
 
 ## Limitations
 
