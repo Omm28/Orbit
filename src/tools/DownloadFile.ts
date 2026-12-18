@@ -14,7 +14,6 @@ export async function downloadFile(
   saveDir: string,
 ): Promise<string> {
   const sel = orbitSelector(orbitId);
-  logger.action(`downloadFile → orbitId=${orbitId}  saveDir="${saveDir}"`);
   const page = await pageManager.getPage();
   // The trigger may be inside an iframe; the download event fires on the page.
   const frame = await pageManager.getFrameForOrbitId(orbitId);

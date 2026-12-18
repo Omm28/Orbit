@@ -6,8 +6,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Agent } from "../../src/agent/Agent";
+import { setOutputMode } from "../../src/utils/logger";
 import { act, idOf, scriptedModel, ScriptStep } from "../support/scriptedModel";
 import { EVAL_TASKS } from "../evals/tasks";
 import { grade } from "../evals/grade";
@@ -213,7 +214,7 @@ describe("agent loop, end to end", () => {
     expect(status).not.toMatch(/deleted/i);
   });
 
-  it("never lets a typed password reach the model or the trace", async () => {
+  it("never lets a typed password reach the model, the trace or the log", async () => {
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-pw-"));
     const llm = scriptedModel([
       () => act({ action: "navigate", url: mock("login.html") }),
@@ -223,7 +224,21 @@ describe("agent loop, end to end", () => {
     ]);
     const agent = new Agent({ llm, headless: true, maxSteps: 6, trace: true, traceDir,
       nonInteractive: true, screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")) });
-    const result = await agent.run("Log in");
+    // Everything printed, in the most detailed mode, to stdout or stderr.
+    const printed: string[] = [];
+    const capture = (...args: unknown[]) => { printed.push(args.map(String).join(" ")); };
+    const out = vi.spyOn(console, "log").mockImplementation(capture);
+    const err = vi.spyOn(console, "error").mockImplementation(capture);
+    setOutputMode("verbose");
+    let result;
+    try {
+      result = await agent.run("Log in");
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+    expect(printed.join("\n")).toContain("type ••••••");
+    expect(printed.join("\n")).not.toContain("hunter2-secret");
     expect(llm.prompts.slice(2).join("\n")).toContain("••••••");
     for (const prompt of llm.prompts) expect(prompt).not.toContain("hunter2-secret");
     const dir = path.dirname(result.tracePath!);
