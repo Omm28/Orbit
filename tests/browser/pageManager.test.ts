@@ -4,6 +4,7 @@ import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, Browser, BrowserContext } from "playwright";
 import { PageManager } from "../../src/browser/PageManager";
+import { Secrets } from "../../src/agent/secrets";
 
 let browser: Browser;
 let context: BrowserContext;
@@ -128,5 +129,44 @@ describe("PageManager.snapshot", () => {
     // The prompt is capped at 80 elements; the scan behind it must not crawl.
     expect(snap.elements).toHaveLength(80);
     expect(elapsed).toBeLessThan(5000);
+  });
+});
+
+describe("PageManager with a {{secret}}", () => {
+  const SECRET = "tok-hunter2-secret";
+
+  it("masks it in the snapshot's URL, title, tabs and text, and hides it in screenshots", async () => {
+    process.env.ORBIT_TEST_TOKEN = SECRET;
+    const secrets = Secrets.fromTask("Paste {{secret:ORBIT_TEST_TOKEN}}");
+    delete process.env.ORBIT_TEST_TOKEN;
+    const pm = new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-pm-")), secrets);
+    const page = await pm.getPage();
+    await page.goto(`data:text/html,<title>Token ${SECRET}</title><input id="t" value="${SECRET}"><p id="p">Your token is ${SECRET}</p><div id="h"></div>`
+      + `<script>document.getElementById("h").attachShadow({mode:"open"}).innerHTML="<b>${SECRET}</b>"</script>`);
+    await page.evaluate((s) => history.replaceState(null, "", "#token=" + s), SECRET);
+
+    const snap = await pm.snapshot();
+    expect(JSON.stringify(snap)).not.toContain(SECRET);
+    expect(snap.title).toBe("Token ••••••");
+
+    // What the page looked like at the moment each picture was taken.
+    const atShot: unknown[] = [];
+    const real = page.screenshot.bind(page);
+    (page as any).screenshot = async (options: any) => {
+      atShot.push(await page.evaluate(() => ({
+        field: getComputedStyle(document.getElementById("t")!).getPropertyValue("-webkit-text-security"),
+        text: document.getElementById("p")!.textContent,
+        shadow: document.getElementById("h")!.shadowRoot!.textContent,
+      })));
+      return real(options);
+    };
+    await pm.takeScreenshot();
+    await pm.screenshotForModel();
+    for (const seen of atShot) expect(seen).toEqual({ field: "disc", text: "Your token is ••••••", shadow: "••••••" });
+
+    // And put back afterwards: the page itself is not changed.
+    expect(await page.evaluate(() => [(document.getElementById("t") as HTMLInputElement).value, document.getElementById("p")!.textContent,
+      getComputedStyle(document.getElementById("t")!).getPropertyValue("-webkit-text-security")]))
+      .toEqual([SECRET, `Your token is ${SECRET}`, "none"]);
   });
 });

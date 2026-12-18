@@ -25,9 +25,9 @@ export class PageManager {
     fs.mkdirSync(screenshotDir, { recursive: true });
 
     this.context.on("page", (newPage) => {
-      logger.info(`[PageManager] New tab opened: ${newPage.url() || "(loading…)"}`);
+      logger.info(`[PageManager] New tab opened: ${this.secrets.mask(newPage.url()) || "(loading…)"}`);
       newPage.once("load", () => {
-        logger.info(`[PageManager] New tab loaded: ${newPage.url()}`);
+        logger.info(`[PageManager] New tab loaded: ${this.secrets.mask(newPage.url())}`);
       });
     });
   }
@@ -73,7 +73,7 @@ export class PageManager {
     }
     this.activePage = pages[tabId];
     await this.activePage.bringToFront();
-    logger.info(`[PageManager] Switched to tab ${tabId}: ${this.activePage.url()}`);
+    logger.info(`[PageManager] Switched to tab ${tabId}: ${this.secrets.mask(this.activePage.url())}`);
   }
 
   // ── Stability ──────────────────────────────────
@@ -110,7 +110,7 @@ export class PageManager {
       return before;
     }, undefined, { timeout: 1000 }).catch(() => undefined);
     try {
-      await page.screenshot({ path: filepath, fullPage: false });
+      await this.withSecretsHidden(page, () => page.screenshot({ path: filepath, fullPage: false }));
     } finally {
       if (previous !== undefined) await target?.evaluate((el: HTMLElement, css: string) => { el.style.cssText = css; }, previous, { timeout: 1000 }).catch(() => undefined);
     }
@@ -118,10 +118,28 @@ export class PageManager {
     return filepath;
   }
 
+  /**
+   * Takes a picture with every secret value hidden, in every frame and open
+   * shadow root: a field holding one is drawn as dots, and text showing one
+   * is swapped for dots. The page is put back straight after the picture.
+   */
+  private async withSecretsHidden<T>(page: Page, shoot: () => Promise<T>): Promise<T> {
+    const values = this.secrets.values();
+    if (!values.length) return shoot();
+    const frames = page.frames();
+    // Best effort per frame: a frame that is gone or still loading has nothing on screen to hide.
+    await Promise.all(frames.map((f) => f.evaluate(hideSecretsInPage, values).catch(() => undefined)));
+    try {
+      return await shoot();
+    } finally {
+      await Promise.all(frames.map((f) => f.evaluate(restoreSecretsInPage).catch(() => undefined)));
+    }
+  }
+
   /** The visible viewport as a compact JPEG, for sending to a vision model. */
   async screenshotForModel(): Promise<ChatImage> {
     const page = await this.getPage();
-    const buffer = await page.screenshot({ type: "jpeg", quality: 60, fullPage: false });
+    const buffer = await this.withSecretsHidden(page, () => page.screenshot({ type: "jpeg", quality: 60, fullPage: false }));
     return { mimeType: "image/jpeg", data: buffer.toString("base64") };
   }
 
@@ -353,14 +371,49 @@ export class PageManager {
       }))
     );
 
-    // A secret the page shows back (a field's value, a "Logged in as" line) is masked here,
+    // A secret the page shows back (a field's value, a "Logged in as" line, the URL) is masked here,
     // before the model, the trace or the terminal can see it.
     const mask = (text: string | undefined) => this.secrets.mask(text);
     return {
-      url, title, tabs,
+      url: this.secrets.mask(url), title: this.secrets.mask(title),
+      tabs: tabs.map((t) => ({ ...t, url: this.secrets.mask(t.url), title: this.secrets.mask(t.title) })),
       elements: elements.map((el) => ({ ...el, text: mask(el.text), value: mask(el.value), ariaLabel: mask(el.ariaLabel), title: mask(el.title) })),
       textContent: mask(textContent),
       pageText: mask(pageText),
     };
   }
+}
+
+// ── Run inside the page by withSecretsHidden; they must not use anything outside themselves ──
+
+function hideSecretsInPage(values: string[]): void {
+  const w = window as any;
+  const undo: Array<() => void> = (w.__orbitSecretUndo = []);
+  const holds = (text: string | null) => !!text && values.some((v) => text.includes(v));
+  const visit = (root: Document | ShadowRoot) => {
+    for (const el of Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))) {
+      if (!holds(el.value)) continue;
+      const before = el.style.getPropertyValue("-webkit-text-security");
+      el.style.setProperty("-webkit-text-security", "disc");
+      undo.push(() => el.style.setProperty("-webkit-text-security", before));
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const before = node.nodeValue;
+      if (!holds(before)) continue;
+      let after = before!;
+      for (const v of values) after = after.split(v).join("••••••");
+      const text = node;
+      text.nodeValue = after;
+      undo.push(() => { text.nodeValue = before; });
+    }
+    for (const el of Array.from(root.querySelectorAll("*"))) if (el.shadowRoot) visit(el.shadowRoot);
+  };
+  visit(document);
+}
+
+function restoreSecretsInPage(): void {
+  const w = window as any;
+  for (const undo of w.__orbitSecretUndo ?? []) undo();
+  delete w.__orbitSecretUndo;
 }

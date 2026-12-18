@@ -27,4 +27,9 @@ describe("Secrets", () => {
     expect(secrets.mask("Signed in with hunter2, hunter2!")).toBe("Signed in with ••••••, ••••••!");
     expect(Secrets.none().mask("hunter2")).toBe("hunter2");
   });
+
+  it("refuses a value too short to mask without wrecking the page text", () => {
+    process.env.ORBIT_TEST_PW = "123";
+    expect(() => Secrets.fromTask("{{secret:ORBIT_TEST_PW}}")).toThrow(/shorter than 4/);
+  });
 });

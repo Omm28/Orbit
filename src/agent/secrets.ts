@@ -10,9 +10,10 @@
 
 const PLACEHOLDER = /\{\{secret:([A-Za-z_][A-Za-z0-9_]*)\}\}/g;
 const MASK = "••••••";
+const MIN_LENGTH = 4;
 
 export class Secrets {
-  private constructor(private readonly values: Map<string, string>) {}
+  private constructor(private readonly values_: Map<string, string>) {}
 
   static none(): Secrets {
     return new Secrets(new Map());
@@ -24,6 +25,8 @@ export class Secrets {
     for (const [, name] of task.matchAll(PLACEHOLDER)) {
       const value = process.env[name];
       if (!value) throw new Error(`The task uses {{secret:${name}}}, but ${name} is not set in the environment.`);
+      // Masking replaces every occurrence, so "1" would turn every price on the page into dots.
+      if (value.length < MIN_LENGTH) throw new Error(`${name} is shorter than ${MIN_LENGTH} characters, too short to mask safely.`);
       values.set(name, value);
     }
     return new Secrets(values);
@@ -36,10 +39,15 @@ export class Secrets {
    */
   fill(text: string): string {
     return text.replace(PLACEHOLDER, (_, name: string) => {
-      const value = this.values.get(name);
+      const value = this.values_.get(name);
       if (value === undefined) throw new Error(`{{secret:${name}}} is not named in the task, so Orbit will not fill it in.`);
       return value;
     });
+  }
+
+  /** The secret values, for code that has to hide them itself (screenshots). */
+  values(): string[] {
+    return [...this.values_.values()];
   }
 
   /** The text with every secret value replaced by dots. */
@@ -48,7 +56,7 @@ export class Secrets {
   mask(text: string | undefined): string | undefined {
     if (!text) return text;
     let out = text;
-    for (const value of this.values.values()) out = out.split(value).join(MASK);
+    for (const value of this.values_.values()) out = out.split(value).join(MASK);
     return out;
   }
 }

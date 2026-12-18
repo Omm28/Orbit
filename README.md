@@ -74,7 +74,7 @@ When the list isn't enough (text drawn on a canvas, or two failed steps in a row
 | Domain allowlist | Leaving the sites you allowed | Checked on every main-frame navigation (typed URLs, link clicks, form posts, script redirects) through Playwright request routing, before the request leaves the browser. |
 | Risky URLs | Checkout, payment, billing and delete-account pages | The same network check. |
 | After the action | What the first layers can't see, such as a server-side redirect | Checks the URL the page ended on, and new text like "order confirmed". |
-| Secrets | Passwords reaching the model, the terminal or the trace | Write `{{secret:SITE_PASSWORD}}` in the task and set `SITE_PASSWORD` in the environment. The model only sees and types the placeholder; Orbit puts the value in as it types, and masks it wherever the page shows it again. Only secrets the task names can be filled. Anything typed into a password field is masked too. |
+| Secrets | Passwords reaching the model, the terminal or the trace | Write `{{secret:SITE_PASSWORD}}` in the task and set `SITE_PASSWORD` in the environment. The model only sees and types the placeholder; Orbit puts the value in as it types. Wherever the page shows it again (field values, page text, the URL, the title, other tabs) it becomes `••••••` in what the model reads, the terminal and the trace, and it is hidden in screenshots. Only secrets the task names can be filled. Anything typed into a password field is masked too. |
 | Upload sandbox | A page talking the model into uploading `~/.ssh` or `.env` | Uploads can only come from one folder; paths that leave it are refused. |
 | Untrusted page text | Prompt injection | Page content is marked as data, not instructions, in the prompt. A mitigation, not a guarantee: the `injection-*` evals measure how often the model falls for it. |
 | You | — | A blocked action asks `Allow … once? [y/N]`. Yes lets that one action through and nothing else: where it leads is still checked. No, or a run with nobody to ask, ends the run with exit code 3. |
@@ -191,6 +191,7 @@ The server works from the package's folder, wherever the client starts it: `.env
 - **Server-side redirects aren't seen by the network check.** A redirect to a blocked site is caught by the after-action check, once the page has loaded.
 - **Long pages are read one screen at a time**, so finding something deep in a long table takes scrolling steps.
 - **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout. It prefers "Reject" or "Close", but when a cookie wall offers nothing but "Accept", Orbit clicks it, consenting on your behalf.
+- **Secrets are masked by exact match.** A page that shows the value transformed (cut short, upper-cased, inside an image) is not caught, and a cross-origin frame's screenshot text is hidden only if Playwright can reach that frame. Values shorter than 4 characters are refused, since masking them would hide unrelated text.
 - **Cross-origin iframes can't be scanned** (the browser forbids it); only the screenshot fallback sees them.
 - **The evals are small.** They show the mechanics work and catch regressions; they are not a benchmark against other agents.
 
