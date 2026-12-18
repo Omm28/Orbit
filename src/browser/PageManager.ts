@@ -104,8 +104,8 @@ export class PageManager {
     // Best effort: an element in a cross-origin frame cannot be styled, and the picture is still useful.
     const previous = await target?.evaluate((el: HTMLElement) => {
       const before = el.style.cssText;
-      el.style.outline = "3px solid #e5484d";
-      el.style.outlineOffset = "3px";
+      el.style.outline = "5px solid #e5484d";
+      el.style.outlineOffset = "4px";
       return before;
     }, undefined, { timeout: 1000 }).catch(() => undefined);
     try {

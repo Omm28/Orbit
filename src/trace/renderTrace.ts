@@ -88,7 +88,8 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   ];
   if (trace.metrics) {
     const m = trace.metrics as Record<string, unknown>;
-    if (m.totalTokens !== undefined) facts.push(["Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
+    // Without counts from the provider, tokens are estimated from the prompt's length; say so.
+    if (m.totalTokens !== undefined) facts.push([m.tokensEstimated ? "Tokens (estimated)" : "Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
     if (typeof m.costUsd === "number") facts.push(["Cost", formatCost(m.costUsd, !!m.tokensEstimated)]);
   }
 
@@ -132,6 +133,8 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .action { display: flex; gap: 14px; align-items: flex-start; background: var(--card); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
   .action.blocked, .action.failed { box-shadow: inset 3px 0 0 var(--failed); } .action.approved { box-shadow: inset 3px 0 0 var(--approved); }
   .action-body { flex: 1; min-width: 0; }
+  /* The moment a guardrail stopped the run is the one to read: full width. */
+  .action.blocked { flex-direction: column; } .action.blocked .shot { width: 100%; max-width: none; }
   .line { display: flex; gap: 8px; align-items: baseline; } .line code { word-break: break-word; }
   .detail { font-size: 13px; margin-top: 4px; } .detail.guard { color: var(--failed); }
   .note { font-size: 13px; color: var(--muted); font-style: italic; margin: 4px 0; }
