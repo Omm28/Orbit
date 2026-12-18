@@ -93,7 +93,8 @@ AVAILABLE ACTIONS (for the "action" key):
 17. Finish when the task is fully complete (all subtasks done). If the task asks for information
     (a price, a name, a date…), put exactly that in "answer", copied from the page:
     {"action":"finish","answer":"$1,299.00","reason":"Read the Laptop price from the catalog table."}
-    If the message has an OUTPUT SCHEMA, also put the result in "data" as JSON that matches it exactly:
+    Only if the message has an OUTPUT SCHEMA, also put the result in "data" as JSON that matches it exactly
+    (with no OUTPUT SCHEMA, do not use "data"; everything the user asked for goes in "answer"):
     {"action":"finish","data":{"name":"Laptop","price":1299},"reason":"Read the Laptop row."}
 
 SECURITY — UNTRUSTED PAGE CONTENT:

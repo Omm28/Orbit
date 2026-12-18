@@ -376,7 +376,9 @@ export class AgentRun {
       return "failed";
     }
     recorder?.action({ action, outcome: "finish" });
-    this.answer = action.answer;
+    // With no schema asked for, a model that puts its result in "data"
+    // instead of "answer" still found it: keep it as the answer, in words.
+    this.answer = action.answer ?? (!checkOutput && action.data !== undefined ? answerFromData(action.data) : undefined);
     this.data = action.data;
     this.lastError = undefined; // earlier, recovered failures are not the run's error
     this.success = true;
@@ -409,4 +411,12 @@ export function visionReason(snapshot: PageSnapshot, consecutiveFailures: number
   if (snapshot.elements.length === 0) return "no interactive elements were found on the page";
   if (consecutiveFailures >= 2) return `the last ${consecutiveFailures} steps failed`;
   return undefined;
+}
+
+/** {"name":"Swift 14","price":"$879"} as "name: Swift 14, price: $879". */
+export function answerFromData(data: unknown): string {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return Object.entries(data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join(", ");
+  }
+  return typeof data === "string" ? data : JSON.stringify(data);
 }

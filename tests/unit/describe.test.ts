@@ -28,3 +28,12 @@ describe("describeAction", () => {
     expect(actionPhrase({ action: "click", orbitId: 4 }, snapshot)).toBe('clicking "Buy now"');
   });
 });
+
+describe("answerFromData", () => {
+  it("turns a result object into one readable line", async () => {
+    const { answerFromData } = await import("../../src/agent/AgentRun");
+    expect(answerFromData({ name: "Swift 14", price: "$879" })).toBe("name: Swift 14, price: $879");
+    expect(answerFromData({ price: 879 })).toBe("price: 879");
+    expect(answerFromData([1, 2])).toBe("[1,2]");
+  });
+});
