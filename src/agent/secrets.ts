@@ -7,10 +7,16 @@
 //  from the environment in at the moment it types.
 //
 //  Inside Orbit the page is kept as it is (checkpoints and the guardrails
-//  need the real URLs). The value is masked where text leaves the process:
-//  the model's prompt (maskingClient), the terminal and its questions
-//  (maskActive, used by the logger), the trace, the result, and screenshots
-//  (PageManager hides it in the page for the instant of the picture).
+//  need the real URLs). Masking happens in two layers:
+//  1. Before Orbit turns the page into text: AgentRun builds a masked view of
+//     each snapshot for the prompt, action labels, approval questions and the
+//     trace, and Guardrails mask what they quote. This must come first: once
+//     a value is JSON-escaped or cut to 40 characters, it no longer matches.
+//  2. Where text leaves the process, as a second line of defence: the model's
+//     prompt (maskingClient), the terminal and its questions (maskActive, used
+//     by the logger), the trace file and the result.
+//  Screenshots are separate: PageManager hides the value in the page for the
+//  instant of the picture.
 // ──────────────────────────────────────────────────
 
 import { LLMClient } from "../llm/LLMClient";
