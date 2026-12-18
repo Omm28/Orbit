@@ -150,7 +150,7 @@ export class Agent {
   async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
     // Check the schema before launching anything, so a bad one fails fast.
     const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
-    const metrics = new MetricsTracker();
+    const metrics = new MetricsTracker(this.llm?.pricePer1M);
     // Names this run's screenshot folder, trace and recording, so runs
     // (including parallel ones in other processes) never overwrite each other.
     const id = runId(task);

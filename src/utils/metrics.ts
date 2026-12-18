@@ -4,14 +4,14 @@
 //  action counts, and self-healing events per run.
 // ──────────────────────────────────────────────────
 
-import { TokenUsage } from "../llm/LLMClient";
+import { TokenPrice, TokenUsage } from "../llm/LLMClient";
 import { envNumber } from "./env";
 
 // USD per 1M tokens. The defaults are rough Flash-Lite-class rates; set
 // ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M to match your model.
 // Read when a summary is built, so a bad value fails that run with a clear
 // message instead of failing on import.
-const costPer1M = () => ({
+const costPer1M = (): TokenPrice => ({
   input:  envNumber("ORBIT_COST_INPUT_PER_1M", 0.075),
   output: envNumber("ORBIT_COST_OUTPUT_PER_1M", 0.30),
 });
@@ -59,7 +59,8 @@ export class MetricsTracker {
   private _actionCount:         number = 0;
   private _estimatedCalls:      number = 0;
 
-  constructor() {
+  /** @param price the model's own price; when missing, read from the environment at summary time. */
+  constructor(private readonly price?: TokenPrice) {
     this.startTime = Date.now();
   }
 
@@ -88,9 +89,10 @@ export class MetricsTracker {
   summary(stepCount: number, selfHealingTriggers: number, recordingPath?: string): MetricsSummary {
     const durationMs       = Date.now() - this.startTime;
     const totalTokens      = this._promptTokens + this._completionTokens;
+    const price            = this.price ?? costPer1M();
     const costUsd          =
-      (this._promptTokens     / 1_000_000) * costPer1M().input  +
-      (this._completionTokens / 1_000_000) * costPer1M().output;
+      (this._promptTokens     / 1_000_000) * price.input  +
+      (this._completionTokens / 1_000_000) * price.output;
 
     return {
       durationMs,
