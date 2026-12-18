@@ -111,6 +111,12 @@ describe("Secrets", () => {
       .toBe("https://a.test/sso?next=%2Flogin%3Fpw%3D••••••&x=1");
   });
 
+  it("masks a form-encoded value with spaces inside another URL's query", () => {
+    process.env.ORBIT_TEST_PW = "pa ss word";
+    const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");
+    expect(secrets.mask("https://a.test/sso?next=%2Flogin%3Fpw%3Dpa%2Bss%2Bword")).not.toContain("ss%2Bword");
+  });
+
   it("masks a value that itself contains an escape", () => {
     process.env.ORBIT_TEST_PW = "pw%2Fx's1";
     const secrets = Secrets.fromTask("{{secret:ORBIT_TEST_PW}}");

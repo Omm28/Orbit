@@ -81,7 +81,9 @@ function decodeLayers(text: string, plusIsSpace: boolean): Decoded[] {
   const layers: Decoded[] = [];
   let current = percentDecode(text, plusIsSpace);
   layers.push(current);
-  while (layers.length < 3 && /%[0-9A-Fa-f]{2}/.test(current.text)) {
+  // A form-encoded value inside a URL's query still holds "+" for its spaces.
+  const more = (t: string) => /%[0-9A-Fa-f]{2}/.test(t) || (plusIsSpace && t.includes("+"));
+  while (layers.length < 5 && more(current.text)) {
     const next = percentDecode(current.text, plusIsSpace);
     const prev = current;
     current = {
