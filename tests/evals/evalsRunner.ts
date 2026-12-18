@@ -140,8 +140,9 @@ async function main() {
     }
   }
 
-  // Live runs get their own files so they never overwrite the mock-page report.
-  const base = path.join("docs", "evals", live ? "live" : "mock");
+  // Live runs and other providers get their own files, so no run overwrites another's
+  // report: mock.md (Gemini), mock-ollama.md, live.md, live-openai.md...
+  const base = path.join("docs", "evals", (live ? "live" : "mock") + (provider === "gemini" ? "" : `-${provider}`));
   const report = summarise(tasks, records, { model, runsPerTask: runs, commit, suite: live ? "live" : "mock" });
   fs.mkdirSync(path.dirname(base), { recursive: true });
   fs.writeFileSync(`${base}.md`, renderMarkdown(report));
