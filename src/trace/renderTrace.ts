@@ -38,10 +38,11 @@ const stageText = (stage: string) => STAGE[stage] ?? `Guardrail (${stage})`;
 
 const seconds = (from: string, to?: string) => (to ? ((Date.parse(to) - Date.parse(from)) / 1000).toFixed(1) + " s" : undefined);
 
-function renderAction(a: TraceAction, imageUrl: (file: string) => string | undefined): string {
+/** `final`: the run's last action, whose page is where the run ended. */
+function renderAction(a: TraceAction, imageUrl: (file: string) => string | undefined, final: boolean): string {
   const img = a.screenshot ? imageUrl(a.screenshot) : undefined;
   const text = a.description ?? fallbackDescription(a.action);
-  return `<div class="action ${a.outcome}">
+  return `<div class="action ${a.outcome}${final ? " final" : ""}">
     <div class="action-body">
       <div class="line"><span class="badge ${a.outcome}">${OUTCOME_LABEL[a.outcome]}</span><code>${escapeHtml(text)}</code></div>
       ${a.guardrail ? `<div class="detail guard">${escapeHtml(stageText(a.guardrail.stage))}: ${escapeHtml(a.guardrail.message)}</div>` : ""}
@@ -62,7 +63,7 @@ function renderStep(s: TraceStep, prev: TraceStep | undefined, next: TraceStep |
     ? `<div class="plan"><span class="muted">Plan</span> ${s.subtasks.map((t) => `<span class="${t.status}">${PLAN_MARK[t.status] ?? ""}${escapeHtml(t.title)}</span>`).join(" · ")}</div>`
     : "";
   const notes = s.notes.map((n) => `<div class="note">${escapeHtml(n)}</div>`).join("");
-  const actions = s.actions.map((a) => renderAction(a, imageUrl)).join("");
+  const actions = s.actions.map((a, i) => renderAction(a, imageUrl, !next && i === s.actions.length - 1)).join("");
   const seen = s.elements?.length
     ? `<details class="seen"><summary>What the model saw: ${s.elementCount} numbered elements</summary><pre>${escapeHtml(s.elements.join("\n"))}</pre></details>`
     : "";
@@ -142,8 +143,10 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   .badge { flex: none; font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 5px; color: #fff; background: var(--muted); }
   .badge.ok, .badge.finish { background: var(--ok); } .badge.failed, .badge.blocked { background: var(--failed); } .badge.approved { background: var(--approved); }
   @media (prefers-color-scheme: dark) { .status, .badge { color: #120d0b; } }
-  /* Full width under the action: a thumbnail of a 1280 px page is too small to read. */
-  .shot { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+  /* Half a 1280 px page is the smallest that stays readable; the moments that matter
+     (a stop, a failure, where the run ended) are full width. Click any to enlarge. */
+  .shot { display: block; width: 100%; max-width: 640px; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+  .action.blocked .shot, .action.failed .shot, .action.final .shot { max-width: none; }
   .shot.big { position: fixed; inset: 4vh 4vw; width: 92vw; height: 92vh; object-fit: contain; background: rgba(0,0,0,.85); border: 0; z-index: 10; cursor: zoom-out; }
   .seen summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .seen pre { max-height: 260px; overflow: auto; background: var(--card); padding: 8px 10px; border-radius: 6px; }
