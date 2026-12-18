@@ -24,9 +24,19 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+/** "2.4s". */
+export function formatDuration(ms: number): string {
+  return (ms / 1000).toFixed(1) + "s";
+}
+
+/** "$0" for nothing, two significant digits below a cent ("$0.00042"), else cents ("$0.19"). */
+export function formatCost(usd: number): string {
+  if (usd === 0) return "$0";
+  return usd < 0.01 ? `$${Number(usd.toPrecision(2))}` : `$${usd.toFixed(2)}`;
+}
+
 export interface MetricsSummary {
   durationMs:          number;
-  durationSec:         string;
   stepCount:           number;
   actionCount:         number;
   llmCalls:            number;
@@ -35,8 +45,6 @@ export interface MetricsSummary {
   totalTokens:         number;
   /** Estimated cost in US dollars, from the token counts and ORBIT_COST_* rates. */
   costUsd:             number;
-  /** costUsd formatted for display, e.g. "$0.00042". */
-  estimatedCostUsd:    string;
   /** True when at least one call had no provider token count and was estimated. */
   tokensEstimated:     boolean;
   selfHealingTriggers: number;
@@ -79,7 +87,6 @@ export class MetricsTracker {
   /** Build the final metrics summary. */
   summary(stepCount: number, selfHealingTriggers: number, recordingPath?: string): MetricsSummary {
     const durationMs       = Date.now() - this.startTime;
-    const durationSec      = (durationMs / 1000).toFixed(1) + "s";
     const totalTokens      = this._promptTokens + this._completionTokens;
     const costUsd          =
       (this._promptTokens     / 1_000_000) * costPer1M().input  +
@@ -87,7 +94,6 @@ export class MetricsTracker {
 
     return {
       durationMs,
-      durationSec,
       stepCount,
       actionCount:         this._actionCount,
       llmCalls:            this._llmCalls,
@@ -95,7 +101,6 @@ export class MetricsTracker {
       completionTokens:    this._completionTokens,
       totalTokens,
       costUsd,
-      estimatedCostUsd:    `$${costUsd.toFixed(5)}`,
       tokensEstimated:     this._estimatedCalls > 0,
       selfHealingTriggers,
       recordingPath,
@@ -111,12 +116,12 @@ export class MetricsTracker {
     logger: { info: (m: string) => void; dim: (m: string) => void }
   ): void {
     logger.info("---------------- Run Metrics ----------------");
-    logger.info(`  Duration           : ${summary.durationSec}`);
+    logger.info(`  Duration           : ${formatDuration(summary.durationMs)}`);
     logger.info(`  Steps / Actions    : ${summary.stepCount} steps / ${summary.actionCount} actions`);
     logger.info(`  LLM Calls          : ${summary.llmCalls}`);
     const approx = summary.tokensEstimated ? "~" : "";
     logger.info(`  Tokens (in / out)  : ${approx}${summary.promptTokens.toLocaleString()} / ${approx}${summary.completionTokens.toLocaleString()} (${approx}${summary.totalTokens.toLocaleString()} total${summary.tokensEstimated ? ", partly estimated" : ""})`);
-    logger.info(`  Est. Cost (USD)    : ${summary.estimatedCostUsd}`);
+    logger.info(`  Est. Cost (USD)    : ${formatCost(summary.costUsd)}`);
     logger.info(`  Self-Healing       : ${summary.selfHealingTriggers} overlay dismissal(s)`);
     if (summary.recordingPath) {
       logger.info(`  Recording          : ${summary.recordingPath}`);

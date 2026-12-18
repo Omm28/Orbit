@@ -32,3 +32,12 @@ describe("MetricsTracker token counting", () => {
     expect(s.tokensEstimated).toBe(true);
   });
 });
+
+describe("formatCost", () => {
+  it("shows nothing as $0, small amounts to two significant digits, and cents above that", async () => {
+    const { formatCost } = await import("../../src/utils/metrics");
+    expect(formatCost(0)).toBe("$0");
+    expect(formatCost(0.000423)).toBe("$0.00042");
+    expect(formatCost(0.1934)).toBe("$0.19");
+  });
+});

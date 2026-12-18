@@ -5,6 +5,7 @@
 // ──────────────────────────────────────────────────
 
 import type { RunTrace, TraceAction, TraceStep } from "./Trace";
+import { formatCost } from "../utils/metrics";
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -76,7 +77,7 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   if (trace.metrics) {
     const m = trace.metrics as Record<string, unknown>;
     if (m.totalTokens !== undefined) facts.push(["Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
-    if (m.estimatedCostUsd !== undefined) facts.push(["Cost", String(m.estimatedCostUsd)]);
+    if (typeof m.costUsd === "number") facts.push(["Cost", formatCost(m.costUsd)]);
   }
 
   const outcome: string[] = [];

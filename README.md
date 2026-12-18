@@ -43,7 +43,7 @@ Plan  ✓ Open store · ✓ Search · ✓ Pick cheapest · ▸ Buy
       "Buy now" matches the risky keyword "buy now".
       Not run: this run is non-interactive, so nobody can approve it.
 
-✖ Stopped by a guardrail (pre-action)  4 steps · 2.0s · $0.00000
+✖ Stopped before a risky action  4 steps · 2.0s · $0
 Trace  traces/2026-12-17T03-21-53-068Z_find_the_cheapest_laptop_on_the_demo_sto/trace.html
 ```
 

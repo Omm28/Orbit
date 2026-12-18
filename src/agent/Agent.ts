@@ -15,7 +15,7 @@ import { LLMClient } from "../llm/LLMClient";
 import { PROVIDERS, Provider, modelFor } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
 import { logger, progress } from "../utils/logger";
-import { MetricsTracker, MetricsSummary } from "../utils/metrics";
+import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
 import { runId } from "../utils/runId";
 import { envInt } from "../utils/env";
 import { AgentRun } from "./AgentRun";
@@ -25,7 +25,14 @@ import { Guardrails } from "./Guardrails";
 import { compileOutputSchema } from "./OutputSchema";
 import { Planner } from "./Planner";
 import { loadPolicy, SafetyPolicy } from "./Policy";
-import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+import { SafetyStage, SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+
+/** The run's last line when a guardrail ended it; the blocked action is printed just above. */
+const STOPPED: Record<SafetyStage, string> = {
+  "pre-action":  "Stopped before a risky action",
+  "network":     "Stopped before loading a page that is not allowed",
+  "post-action": "Stopped on a page that looks risky",
+};
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -236,9 +243,9 @@ export class Agent {
     }
 
     const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
-      : violation ? `Stopped by a guardrail (${violation.stage})`
+      : violation ? STOPPED[violation.stage]
       : `Failed: ${error}`;
-    progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${metricsSummary.durationSec} · ${metricsSummary.estimatedCostUsd}`);
+    progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)} · ${formatCost(metricsSummary.costUsd)}`);
     if (tracePath) progress.print(`Trace  ${tracePath}`);
     if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
 
