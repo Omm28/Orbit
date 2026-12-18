@@ -14,6 +14,13 @@ export function keyHelp(provider: string): string {
   }
 }
 
+/** Why a provider cannot be used as configured (its key is not set), or undefined. */
+export function missingKey(provider: string): string | undefined {
+  const variable = { gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" }[provider.toLowerCase()];
+  if (variable && !process.env[variable]) return `${variable} is not set. ${keyHelp(provider)}`;
+  return undefined;
+}
+
 /** The model a provider's client will call: its env override, or the default. */
 export function modelFor(provider: Provider): string {
   switch (provider) {

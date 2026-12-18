@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import { Agent, summarizeResult } from "./agent/Agent";
 import { logToStderr, progress, setOutputMode } from "./utils/logger";
+import { missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
 
@@ -36,6 +37,9 @@ async function run(opts: CliOptions): Promise<number> {
   // ends in the "No task given" usage error instead of a silent exit 0.
   const task = opts.task || (opts.nonInteractive ? "" : (await readLine("\nEnter your browser task: ")).trim());
   if (!task) throw new UsageError("No task given.");
+  // Checked before the browser opens: a missing key is a setup problem, not a failed run.
+  const missing = missingKey(provider);
+  if (missing) throw new UsageError(missing);
 
   const agent = new Agent({
     headless:    opts.headless || process.env.HEADLESS === "true",
