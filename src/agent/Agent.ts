@@ -227,51 +227,55 @@ export class Agent {
       await this.browser.close();
     }
 
-    const success = run?.success ?? false;
-    const stepCount = run?.session.stepCount ?? 0;
-    // Read at the end: overlay dismissals in the last step count too.
-    const metricsSummary = await this.finalizeRun(run?.page ?? null, metrics, stepCount, pageManager?.selfHealingCount ?? 0, id);
-    metrics.logCard(metricsSummary, logger);
+    // Finally: a throw while finishing up must not leave the secrets masking later runs' output.
+    try {
+      const success = run?.success ?? false;
+      const stepCount = run?.session.stepCount ?? 0;
+      // Read at the end: overlay dismissals in the last step count too.
+      const metricsSummary = await this.finalizeRun(run?.page ?? null, metrics, stepCount, pageManager?.selfHealingCount ?? 0, id);
+      metrics.logCard(metricsSummary, logger);
 
-    let tracePath: string | undefined;
-    if (recorder) {
-      recorder.end({
-        success, answer: run?.answer, data: run?.data, error,
-        violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
-        metrics: { ...metricsSummary },
-      });
-      try {
-        // Absolute, so the path printed at the end can be clicked or pasted from anywhere.
-        tracePath = path.resolve(recorder.write(this.options.traceDir, id, secrets));
-        logger.success(`Run trace saved: ${tracePath}`);
-      } catch (err: any) {
-        logger.warn(`Could not write the run trace: ${err.message ?? err}`);
+      let tracePath: string | undefined;
+      if (recorder) {
+        recorder.end({
+          success, answer: run?.answer, data: run?.data, error,
+          violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
+          metrics: { ...metricsSummary },
+        });
+        try {
+          // Absolute, so the path printed at the end can be clicked or pasted from anywhere.
+          tracePath = path.resolve(recorder.write(this.options.traceDir, id, secrets));
+          logger.success(`Run trace saved: ${tracePath}`);
+        } catch (err: any) {
+          logger.warn(`Could not write the run trace: ${err.message ?? err}`);
+        }
       }
+
+      const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
+        : violation ? STOPPED[violation.stage]
+        : `Failed: ${error}`;
+      progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
+      if (tracePath) progress.print(`Trace  ${tracePath}`);
+      if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
+
+      // The caller (the CLI's --json, an MCP client) gets no secret either. finalState
+      // is left as read: it is the caller's own inspection of the page.
+      return {
+        success,
+        stepCount,
+        visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
+        error:       error === undefined ? undefined : secrets.mask(error),
+        violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
+          violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),
+        answer:      run?.answer === undefined ? undefined : secrets.mask(run.answer),
+        data:        secrets.maskDeep(run?.data),
+        finalState,
+        tracePath,
+        metrics: metricsSummary,
+      };
+    } finally {
+      deactivate();
     }
-
-    const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
-      : violation ? STOPPED[violation.stage]
-      : `Failed: ${error}`;
-    progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
-    if (tracePath) progress.print(`Trace  ${tracePath}`);
-    if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
-    deactivate();
-
-    // The caller (the CLI's --json, an MCP client) gets no secret either. finalState
-    // is left as read: it is the caller's own inspection of the page.
-    return {
-      success,
-      stepCount,
-      visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
-      error:       error === undefined ? undefined : secrets.mask(error),
-      violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
-        violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),
-      answer:      run?.answer === undefined ? undefined : secrets.mask(run.answer),
-      data:        secrets.maskDeep(run?.data),
-      finalState,
-      tracePath,
-      metrics: metricsSummary,
-    };
   }
 
   /** The policy in force: the given one or the file's, plus any allowDomains. */
