@@ -237,7 +237,8 @@ export class Agent {
         metrics: { ...metricsSummary },
       });
       try {
-        tracePath = recorder.write(this.options.traceDir, id);
+        // Absolute, so the path printed at the end can be clicked or pasted from anywhere.
+        tracePath = path.resolve(recorder.write(this.options.traceDir, id));
         logger.success(`Run trace saved: ${tracePath}`);
       } catch (err: any) {
         logger.warn(`Could not write the run trace: ${err.message ?? err}`);

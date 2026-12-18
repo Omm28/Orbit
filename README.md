@@ -44,7 +44,7 @@ Plan  ✓ Open store · ✓ Search · ✓ Pick cheapest · ▸ Buy
       Not run: this run is non-interactive, so nobody can approve it.
 
 ✖ Stopped before a risky action  4 steps · 2.0s · $0
-Trace  traces/2026-12-17T03-21-53-068Z_find_the_cheapest_laptop_on_the_demo_sto/trace.html
+Trace  /home/you/orbit/traces/2026-12-17T03-21-53-068Z_find_the_cheapest_laptop_on_the_demo_sto/trace.html
 ```
 
 Each step shows the plan, the model's one-line reason, and each action in words. `--verbose` shows the full debug log instead.
