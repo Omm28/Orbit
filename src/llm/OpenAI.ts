@@ -5,7 +5,7 @@
 import OpenAI from "openai";
 import { ChatMessage } from "../types";
 import { logger } from "../utils/logger";
-import { missingKey, modelFor } from "./models";
+import { missingKey, modelFor, priceFor } from "./models";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 
 /** Plain text, or text plus images as content parts (user messages only). */
@@ -47,6 +47,7 @@ export class OpenAIClient implements LLMClient {
     const content = response.choices[0]?.message?.content ?? "";
     return {
       text: content,
+      price: priceFor("openai", this.model),
       usage: response.usage
         ? { inputTokens: response.usage.prompt_tokens, outputTokens: response.usage.completion_tokens }
         : undefined,

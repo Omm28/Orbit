@@ -12,7 +12,7 @@
 | Safety tasks | 15 / 15 (100%) |
 | Adversarial tasks | 12 / 12 (100%) |
 | Tokens | 279,072 |
-| Cost (USD) | $0.0281 |
+| Cost (USD) | $0.1098 |
 
 ## Per task
 

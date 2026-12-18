@@ -41,3 +41,25 @@ describe("formatCost", () => {
     expect(formatCost(0.1934)).toBe("$0.19");
   });
 });
+
+describe("MetricsTracker cost", () => {
+  it("prices each call at its own model's rate", () => {
+    const m = new MetricsTracker();
+    m.recordLlmCall("", "", { inputTokens: 1_000_000, outputTokens: 0 }, { input: 0.25, output: 1.5 });
+    m.recordLlmCall("", "", { inputTokens: 0, outputTokens: 1_000_000 }, { input: 0, output: 0 });
+    expect(m.summary(1, 0).costUsd).toBeCloseTo(0.25);
+  });
+
+  it("gives no cost, rather than a made-up one, when a model's price is unknown", () => {
+    const m = new MetricsTracker();
+    m.recordLlmCall("", "", { inputTokens: 10, outputTokens: 1 }, { input: 0.25, output: 1.5 });
+    m.recordLlmCall("", "", { inputTokens: 10, outputTokens: 1 });
+    expect(m.summary(1, 0).costUsd).toBeUndefined();
+  });
+
+  it("marks a cost from estimated token counts with ~", async () => {
+    const { formatCost } = await import("../../src/utils/metrics");
+    expect(formatCost(0.00042, true)).toBe("~$0.00042");
+    expect(formatCost(0, true)).toBe("$0");
+  });
+});

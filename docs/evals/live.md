@@ -10,7 +10,7 @@
 | Tasks passing every run | 5 / 5 |
 | Live tasks | 10 / 10 (100%) |
 | Tokens | 53,724 |
-| Cost (USD) | $0.0049 |
+| Cost (USD) | $0.0183 |
 
 ## Per task
 

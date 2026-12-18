@@ -22,7 +22,6 @@ export function scriptedModel(steps: ScriptStep[]): ScriptedModel {
   return {
     prompts,
     imageCounts,
-    pricePer1M: { input: 0, output: 0 },
     async chat(messages: ChatMessage[]): Promise<LLMReply> {
       const prompt = messages[messages.length - 1].content;
       prompts.push(prompt);
@@ -35,7 +34,7 @@ export function scriptedModel(steps: ScriptStep[]): ScriptedModel {
       const reply = step(conversation);
       // No usage: a scripted reply has no real token count, so the run's
       // total is estimated and shown as such ("~").
-      return { text: typeof reply === "string" ? reply : JSON.stringify(reply) };
+      return { text: typeof reply === "string" ? reply : JSON.stringify(reply), price: { input: 0, output: 0 } };
     },
   };
 }

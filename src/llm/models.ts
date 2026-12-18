@@ -2,6 +2,9 @@
 //  Orbit – Supported providers and the model each one uses
 // ──────────────────────────────────────────────────
 
+import { TokenPrice } from "./LLMClient";
+import { envNumber } from "../utils/env";
+
 export const PROVIDERS = ["gemini", "openai", "ollama"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
@@ -19,6 +22,25 @@ export function missingKey(provider: string): string | undefined {
   const variable = { gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" }[provider.toLowerCase()];
   if (variable && !process.env[variable]) return `${variable} is not set. ${keyHelp(provider)}`;
   return undefined;
+}
+
+/** List prices, USD per million tokens, for the default models. */
+const LIST_PRICES: Record<string, TokenPrice> = {
+  "gemini-3.1-flash-lite": { input: 0.25, output: 1.50 },
+  "gpt-4o-mini":           { input: 0.15, output: 0.60 },
+};
+
+/**
+ * What a model costs: ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M
+ * when both are set, else a local model is free, else the list price of a
+ * default model. Undefined for any other model, so no cost is made up.
+ */
+export function priceFor(provider: Provider, model: string): TokenPrice | undefined {
+  if (process.env.ORBIT_COST_INPUT_PER_1M && process.env.ORBIT_COST_OUTPUT_PER_1M) {
+    return { input: envNumber("ORBIT_COST_INPUT_PER_1M", 0), output: envNumber("ORBIT_COST_OUTPUT_PER_1M", 0) };
+  }
+  if (provider === "ollama") return { input: 0, output: 0 };
+  return LIST_PRICES[model];
 }
 
 /** The model a provider's client will call: its env override, or the default. */

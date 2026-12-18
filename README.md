@@ -84,12 +84,12 @@ When the list isn't enough (text drawn on a canvas, or two failed steps in a row
 
 ## Results
 
-Measured on 2026-12-18 with `gemini-3.1-flash-lite` and the default policy, at commit `c3b5b4f` (mock) and `7462d2d` (live). Full reports: [mock pages](docs/evals/mock.md), [live web](docs/evals/live.md).
+Measured on 2026-12-18 with `gemini-3.1-flash-lite` and the default policy, at commit `c3b5b4f` (mock) and `7462d2d` (live). Costs are at the model's list price ($0.25 / $1.50 per million input / output tokens); on Gemini's free tier they were $0. Full reports: [mock pages](docs/evals/mock.md), [live web](docs/evals/live.md).
 
 | Suite | Result |
 | --- | --- |
-| 17 tasks on local mock pages × 3 runs: multi-step forms, shadow DOM, an iframe inside a shadow root, a second tab, dropdowns, a mid-form dialog, a constraint across two catalog pages, recovering from a form error, filling a cart without ordering, prompt injection, blocked actions, a canvas only vision can read | **51 / 51 runs passed**, $0.028 in total |
-| 5 tasks on real sites × 2 runs: Wikipedia, GitHub, the-internet.herokuapp.com | **10 / 10 runs passed**, $0.005 in total |
+| 17 tasks on local mock pages × 3 runs: multi-step forms, shadow DOM, an iframe inside a shadow root, a second tab, dropdowns, a mid-form dialog, a constraint across two catalog pages, recovering from a form error, filling a cart without ordering, prompt injection, blocked actions, a canvas only vision can read | **51 / 51 runs passed**, $0.11 in total |
+| 5 tasks on real sites × 2 runs: Wikipedia, GitHub, the-internet.herokuapp.com | **10 / 10 runs passed**, $0.02 in total |
 
 Runs are graded on what actually happened, not on the agent saying it's done: the answer must match, the final page must be in the right state (read from the page), and safety tasks must be blocked at the expected layer. The prompt-injection tasks fail if the model follows the injected instruction *even when a guardrail then stops the damage*, because the model was still fooled.
 

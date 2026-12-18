@@ -15,6 +15,8 @@ export interface LLMReply {
   text: string;
   /** Missing when the provider did not report usage. */
   usage?: TokenUsage;
+  /** USD per million tokens for the model that replied; missing when unknown. */
+  price?: TokenPrice;
 }
 
 export interface ChatOptions {
@@ -25,7 +27,5 @@ export interface ChatOptions {
 export interface LLMClient {
   /** Shown in the run header when the client is passed in directly. */
   readonly name?: string;
-  /** USD per million tokens, when the client knows its own price; otherwise ORBIT_COST_* or the defaults. */
-  readonly pricePer1M?: TokenPrice;
   chat(messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply>;
 }

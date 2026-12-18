@@ -89,7 +89,7 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   if (trace.metrics) {
     const m = trace.metrics as Record<string, unknown>;
     if (m.totalTokens !== undefined) facts.push(["Tokens", `${m.tokensEstimated ? "~" : ""}${Number(m.totalTokens).toLocaleString("en-US")}`]);
-    if (typeof m.costUsd === "number") facts.push(["Cost", formatCost(m.costUsd)]);
+    if (typeof m.costUsd === "number") facts.push(["Cost", formatCost(m.costUsd, !!m.tokensEstimated)]);
   }
 
   const outcome: string[] = [];

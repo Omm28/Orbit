@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { ChatMessage } from "../types";
 import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 import { logger } from "../utils/logger";
-import { missingKey, modelFor } from "./models";
+import { missingKey, modelFor, priceFor } from "./models";
 
 export class GeminiClient implements LLMClient {
   private client: GoogleGenAI;
@@ -53,6 +53,7 @@ export class GeminiClient implements LLMClient {
     const meta = response.usageMetadata;
     return {
       text: content,
+      price: priceFor("gemini", this.model),
       usage: meta?.promptTokenCount !== undefined
         ? {
             inputTokens:  meta.promptTokenCount,

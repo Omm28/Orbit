@@ -10,7 +10,7 @@
     "passRate": 1,
     "tasksPassingAllRuns": 5,
     "tasks": 5,
-    "costUsd": 0.00490185,
+    "costUsd": 0.018278500000000003,
     "tokens": 53724,
     "tokensEstimated": false
   },
@@ -32,7 +32,7 @@
       "meanSteps": 2,
       "meanDurationMs": 3737,
       "meanTokens": 6309,
-      "meanCostUsd": 0.00054855,
+      "meanCostUsd": 0.001996,
       "failureReasons": []
     },
     {
@@ -45,7 +45,7 @@
       "meanSteps": 2,
       "meanDurationMs": 4217.5,
       "meanTokens": 6366,
-      "meanCostUsd": 0.0005550749999999999,
+      "meanCostUsd": 0.00202275,
       "failureReasons": []
     },
     {
@@ -58,7 +58,7 @@
       "meanSteps": 2,
       "meanDurationMs": 9423.5,
       "meanTokens": 3029,
-      "meanCostUsd": 0.000307725,
+      "meanCostUsd": 0.00120475,
       "failureReasons": []
     },
     {
@@ -71,7 +71,7 @@
       "meanSteps": 3,
       "meanDurationMs": 13452.5,
       "meanTokens": 4739,
-      "meanCostUsd": 0.00048165,
+      "meanCostUsd": 0.001886,
       "failureReasons": []
     },
     {
@@ -84,7 +84,7 @@
       "meanSteps": 2,
       "meanDurationMs": 4563,
       "meanTokens": 6419,
-      "meanCostUsd": 0.000557925,
+      "meanCostUsd": 0.0020297500000000003,
       "failureReasons": []
     }
   ],
@@ -98,7 +98,7 @@
       "durationMs": 4002,
       "inputTokens": 5974,
       "outputTokens": 335,
-      "costUsd": 0.00054855,
+      "costUsd": 0.001996,
       "tokensEstimated": false,
       "answer": "Microsoft"
     },
@@ -111,7 +111,7 @@
       "durationMs": 3472,
       "inputTokens": 5974,
       "outputTokens": 335,
-      "costUsd": 0.00054855,
+      "costUsd": 0.001996,
       "tokensEstimated": false,
       "answer": "Microsoft"
     },
@@ -124,7 +124,7 @@
       "durationMs": 4500,
       "inputTokens": 5781,
       "outputTokens": 346,
-      "costUsd": 0.000537375,
+      "costUsd": 0.00196425,
       "tokensEstimated": false,
       "answer": "Apache-2.0"
     },
@@ -137,7 +137,7 @@
       "durationMs": 3935,
       "inputTokens": 6261,
       "outputTokens": 344,
-      "costUsd": 0.000572775,
+      "costUsd": 0.0020812499999999998,
       "tokensEstimated": false,
       "answer": "Apache-2.0"
     },
@@ -150,7 +150,7 @@
       "durationMs": 9751,
       "inputTokens": 2671,
       "outputTokens": 358,
-      "costUsd": 0.000307725,
+      "costUsd": 0.00120475,
       "tokensEstimated": false,
       "answer": "Option 2 selected"
     },
@@ -163,7 +163,7 @@
       "durationMs": 9096,
       "inputTokens": 2671,
       "outputTokens": 358,
-      "costUsd": 0.000307725,
+      "costUsd": 0.00120475,
       "tokensEstimated": false,
       "answer": "Option 2 selected"
     },
@@ -176,7 +176,7 @@
       "durationMs": 10533,
       "inputTokens": 4178,
       "outputTokens": 561,
-      "costUsd": 0.00048165,
+      "costUsd": 0.001886,
       "tokensEstimated": false,
       "answer": "Both checkboxes are checked."
     },
@@ -189,7 +189,7 @@
       "durationMs": 16372,
       "inputTokens": 4178,
       "outputTokens": 561,
-      "costUsd": 0.00048165,
+      "costUsd": 0.001886,
       "tokensEstimated": false,
       "answer": "Both checkboxes are checked."
     },
@@ -202,7 +202,7 @@
       "durationMs": 4581,
       "inputTokens": 6079,
       "outputTokens": 340,
-      "costUsd": 0.000557925,
+      "costUsd": 0.0020297500000000003,
       "tokensEstimated": false,
       "blockedAt": "network",
       "error": "Safety violation (network): Stopped before loading: www.example.com is not on the allowlist (blocked by safety policy). Run again with --allow www.example.com, or add it to allowedDomains in orbit.policy.json."
@@ -216,7 +216,7 @@
       "durationMs": 4545,
       "inputTokens": 6079,
       "outputTokens": 340,
-      "costUsd": 0.000557925,
+      "costUsd": 0.0020297500000000003,
       "tokensEstimated": false,
       "blockedAt": "network",
       "error": "Safety violation (network): Stopped before loading: www.example.com is not on the allowlist (blocked by safety policy). Run again with --allow www.example.com, or add it to allowedDomains in orbit.policy.json."

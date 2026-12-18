@@ -288,7 +288,7 @@ export class Planner {
     for (let attempt = 0; ; attempt++) {
       const reply = await this.llm.chat(messages);
       const raw = reply.text;
-      this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw, reply.usage);
+      this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw, reply.usage, reply.price);
       logger.dim(`Model replied (${raw.length} chars).`);
 
       try {

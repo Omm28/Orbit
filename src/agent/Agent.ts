@@ -150,7 +150,7 @@ export class Agent {
   async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
     // Check the schema before launching anything, so a bad one fails fast.
     const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
-    const metrics = new MetricsTracker(this.llm?.pricePer1M);
+    const metrics = new MetricsTracker();
     // Names this run's screenshot folder, trace and recording, so runs
     // (including parallel ones in other processes) never overwrite each other.
     const id = runId(task);
@@ -245,7 +245,7 @@ export class Agent {
     const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
       : violation ? STOPPED[violation.stage]
       : `Failed: ${error}`;
-    progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)} · ${formatCost(metricsSummary.costUsd)}`);
+    progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
     if (tracePath) progress.print(`Trace  ${tracePath}`);
     if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
 
