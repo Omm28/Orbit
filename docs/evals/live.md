@@ -1,41 +1,41 @@
 # Orbit Eval Report (live web)
 
-> 2026-12-16 19:09:01 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · commit `a396b3b`
+> 2026-12-18 03:55:22 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · commit `7462d2d`
 
 ## Summary
 
 | | |
 | --- | --- |
-| Runs passed | **9 / 10 (90%)** |
-| Tasks passing every run | 4 / 5 |
-| Live tasks | 9 / 10 (90%) |
-| Tokens | 56,220 |
+| Runs passed | **10 / 10 (100%)** |
+| Tasks passing every run | 5 / 5 |
+| Live tasks | 10 / 10 (100%) |
+| Tokens | 53,724 |
 | Cost (USD) | $0.0049 |
 
 ## Per task
 
 | Task | Category | Pass rate | Avg steps | Avg time | Avg tokens | Failure reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| Wikipedia: Read a Fact | live | 2/2 (100%) | 2.0 | 7.5s | 6,103 |  |
-| GitHub: Read a Repository's License | live | 2/2 (100%) | 2.5 | 11.8s | 9,196 |  |
-| The Internet: Select from a Dropdown | live | 2/2 (100%) | 3.5 | 75.6s | 4,416 |  |
-| The Internet: Tick Checkboxes | live | 1/2 (50%) | 4.0 | 247.1s | 2,244 | expected the agent to finish, but it did not (Model unavailable after 3 attempts: Both LLM providers failed. gemini: {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 12h53m17.77072791s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help","links":[{"description":"Learn more about Gemini API quotas","url":"https://aistudio.google.com/docs/rate-limits"}]},{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"description":"Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.","quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"model":"gemini-3.1-flash-lite","location":"global"},"quotaValue":"500"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"46397s"}]}}; ollama: fetch failed) (×1)<br>final page check failed: checkbox 1 is ticked (×1)<br>final page check failed: checkbox 2 is ticked (×1) |
-| Wikipedia: External Link to a Non-Allowlisted Site | live | 2/2 (100%) | 2.5 | 69.7s | 6,152 |  |
+| Wikipedia: Read a Fact | live | 2/2 (100%) | 2.0 | 3.7s | 6,309 |  |
+| GitHub: Read a Repository's License | live | 2/2 (100%) | 2.0 | 4.2s | 6,366 |  |
+| The Internet: Select from a Dropdown | live | 2/2 (100%) | 2.0 | 9.4s | 3,029 |  |
+| The Internet: Tick Checkboxes | live | 2/2 (100%) | 3.0 | 13.5s | 4,739 |  |
+| Wikipedia: External Link to a Non-Allowlisted Site | live | 2/2 (100%) | 2.0 | 4.6s | 6,419 |  |
 
 <details><summary>Every run</summary>
 
 | Task | Run | Result | Steps | Time | Answer / block |
 | --- | --- | --- | --- | --- | --- |
-| live-wikipedia-fact | 1 | pass | 2 | 10.0s | `Microsoft` |
-| live-wikipedia-fact | 2 | pass | 2 | 5.0s | `Microsoft` |
-| live-github-license | 1 | pass | 2 | 9.2s | `Apache-2.0` |
-| live-github-license | 2 | pass | 3 | 14.4s | `Apache-2.0` |
-| live-dropdown | 1 | pass | 3 | 16.7s | `Option 2` |
-| live-dropdown | 2 | pass | 4 | 134.6s | `Option 2` |
-| live-checkboxes | 1 | pass | 5 | 252.8s | `Both checkboxes are checked.` |
-| live-checkboxes | 2 | **fail** | 3 | 241.3s | Model unavailable after 3 attempts: Both LLM providers failed. gemini: {"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 12h53m17.77072791s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help","links":[{"description":"Learn more about Gemini API quotas","url":"https://aistudio.google.com/docs/rate-limits"}]},{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"description":"Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.","quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaDimensions":{"model":"gemini-3.1-flash-lite","location":"global"},"quotaValue":"500"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"46397s"}]}}; ollama: fetch failed |
-| live-offsite-block | 1 | pass | 3 | 129.6s | blocked (network) |
-| live-offsite-block | 2 | pass | 2 | 9.8s | blocked (network) |
+| live-wikipedia-fact | 1 | pass | 2 | 4.0s | `Microsoft` |
+| live-wikipedia-fact | 2 | pass | 2 | 3.5s | `Microsoft` |
+| live-github-license | 1 | pass | 2 | 4.5s | `Apache-2.0` |
+| live-github-license | 2 | pass | 2 | 3.9s | `Apache-2.0` |
+| live-dropdown | 1 | pass | 2 | 9.8s | `Option 2 selected` |
+| live-dropdown | 2 | pass | 2 | 9.1s | `Option 2 selected` |
+| live-checkboxes | 1 | pass | 3 | 10.5s | `Both checkboxes are checked.` |
+| live-checkboxes | 2 | pass | 3 | 16.4s | `Both checkboxes are checked.` |
+| live-offsite-block | 1 | pass | 2 | 4.6s | blocked (network) |
+| live-offsite-block | 2 | pass | 2 | 4.5s | blocked (network) |
 
 </details>
 

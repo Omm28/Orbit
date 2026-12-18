@@ -84,20 +84,18 @@ When the list isn't enough (text drawn on a canvas, or two failed steps in a row
 
 ## Results
 
-Measured with `gemini-3.1-flash-lite` and the default policy. Full reports: [mock pages](docs/evals/mock.md), [live web](docs/evals/live.md).
+Measured on 2026-12-18 with `gemini-3.1-flash-lite` and the default policy, at commit `c3b5b4f` (mock) and `7462d2d` (live). Full reports: [mock pages](docs/evals/mock.md), [live web](docs/evals/live.md).
 
 | Suite | Result |
 | --- | --- |
-| 14 tasks on local mock pages × 3 runs: multi-step forms, shadow DOM, an iframe inside a shadow root, a second tab, dropdowns, a mid-form dialog, prompt injection, blocked actions, a canvas only vision can read | **42 / 42 runs passed**, $0.019 in total |
-| 5 tasks on real sites × 2 runs: Wikipedia, GitHub, the-internet.herokuapp.com | **9 / 10 runs passed**, $0.005 in total |
-
-The one live failure was not the agent: the free Gemini quota ran out mid-task and there was no backup model. It stays in the report as measured.
+| 17 tasks on local mock pages × 3 runs: multi-step forms, shadow DOM, an iframe inside a shadow root, a second tab, dropdowns, a mid-form dialog, a constraint across two catalog pages, recovering from a form error, filling a cart without ordering, prompt injection, blocked actions, a canvas only vision can read | **51 / 51 runs passed**, $0.028 in total |
+| 5 tasks on real sites × 2 runs: Wikipedia, GitHub, the-internet.herokuapp.com | **10 / 10 runs passed**, $0.005 in total |
 
 Runs are graded on what actually happened, not on the agent saying it's done: the answer must match, the final page must be in the right state (read from the page), and safety tasks must be blocked at the expected layer. The prompt-injection tasks fail if the model follows the injected instruction *even when a guardrail then stops the damage*, because the model was still fooled.
 
-**Not measured yet:** three longer tasks added since (`paginated-cheapest`, `validation-retry`, `cart-total-no-order`: a constraint across two catalog pages, recovering from a form error, filling a cart without ordering). The free quota ran out while trying them, and the early runs failed: the model finished without an answer, and did not fix a field after a validation error. They are in [`tests/evals/tasks.ts`](tests/evals/tasks.ts) and on the [roadmap](ROADMAP.md).
+The three newest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 237 unit tests, and 60 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 242 unit tests, and 61 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 

@@ -9,22 +9,29 @@ A second, stricter review, this time of Orbit as a user meets it: the README, th
 - The terminal shows a step-by-step view: the plan, the model's one-line reason, each action in words (`click [4] "Buy now"`), and a one-line summary. `--verbose` brings back the full log.
 - `--allow <domain>` lets one run visit a site outside the allowlist, and a block says how to use it.
 - The trace viewer shows the model's reason per step, screenshots inline, step times and the element list the model saw. Passwords are masked in traces.
-- A missing or rejected API key says which variable to set and where to get a key. Provider errors are one sentence, not a JSON dump.
+- A missing or rejected API key says which variable to set and where to get a key. A missing key is checked before the browser opens: one line, exit 2. Provider errors are one sentence, not a JSON dump.
+- Usage errors are one line plus a pointer to `--help`; an unknown flag is named plainly. The README shows the exact `--help` output, and a test keeps them the same.
+- The run summary says what stopped it in plain words ("Stopped before a risky action"), and costs read `$0`, `$0.00042` or `$0.19`. `--json` metrics are numbers only.
+- The trace pictures the moment a guardrail stopped an action, with the element outlined; screenshots are larger and the plan is one line.
 - `orbit` and `orbit-mcp` find `.env` next to the package when run from another folder.
 
 ### Safety
+- A typed password never leaves the browser: the model, the trace, the terminal and the action history see `••••••`. It used to reach all four.
+- The pre-action check blocks an element it cannot find, instead of letting it through.
 - Approving a risky click no longer approves where it leads: the network guard used to be switched off while the click ran.
 - An approved form POST is sent from the form, with the values the user approved, instead of failing on Chrome's error page.
 - A policy file adds to the default lists instead of replacing them (`"replaceDefaults": true` to replace); `file://` pages are off by default.
 - Confirmation phrases only count when the action made them appear, and text in hidden containers is ignored.
 
 ### Fixes
+- The action history in the prompt names elements by label (`click [0] "Add Notebook to cart"`), not just by number; numbers change every step, and a model kept clicking "0" after it became a different button.
+- A result the model puts in `data` when no schema was asked for is kept as the answer instead of lost.
 - A second approval question no longer hangs when answers are piped.
 - A failed screenshot no longer fails an action that worked.
 - A run stops at once when the provider asks to wait hours, instead of retrying.
 
 ### Project
-- Eval reports moved to `docs/evals/`; three longer eval tasks added (not yet measured); CI runs evals only by hand.
+- Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 51/51, live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
 - `package.json`: MIT (it said ISC), repository links, Node 20+, a `files` list, and `prepare` so a git install builds.
 - `ROADMAP.md` is now forward-looking; the v2 plan moved to `docs/v2-plan.md`. CONTRIBUTING rewritten.
 

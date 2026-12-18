@@ -161,6 +161,14 @@ The first audit read the code. The second one used Orbit the way someone finding
 
 **Lesson:** each of these passed its unit tests. They showed up only when I ran the product end to end as a stranger would, with real input, in a different folder, answering the prompts. I now do that before calling something done.
 
+A second pass of the same review (7.1/10) found the worst bug of the lot: **typed passwords reached the model.** I had masked the `type` action itself, but the page snapshot reads every input's value, so the password came back in the next prompt, the trace and the terminal labels. It is now masked in the browser, before anything else sees it, and a browser test checks every prompt and the trace file.
+
+The three new eval tasks, which had failed under quota pressure, turned out to have real causes once I read their traces:
+
+- **The cart task clicked "Add Notebook" ten times.** The history in the prompt said `{"action":"click","orbitId":0}`. After the first click the page re-numbered, `0` became the Gel pens button, and the model, seeing "click 0" done, decided it still had to add the Gel pens: by clicking 0. History lines now name the element: `click [0] "Add Notebook to cart"`.
+- **The catalog task found the right laptop and returned nothing.** The model finished with `{"data": {...}}` and no `answer`, because the prompt describes `data` for schema runs. The prompt now says when to use it, and stray data becomes the answer.
+- **The validation task could not pass.** My mock page wanted exactly 10 digits; the task gave an 11-digit UK number. The model was right.
+
 ---
 
 ## What I'd Still Improve

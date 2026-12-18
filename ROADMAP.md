@@ -7,10 +7,11 @@ What is next for Orbit, roughly in order. The v2 work that got it here
 
 - **Approve once from the trace.** When a run stops at a guardrail, the trace
   should show the exact command that re-runs it with that one action allowed.
-- **Eval results for the three longer tasks** (`paginated-cheapest`,
-  `validation-retry`, `cart-total-no-order`). Early runs failed: the model
-  finished without an answer, and did not fix a field after a validation
-  error. Measure them, then work on the planner prompt.
+- **Show the element numbers in the real browser** in headed mode, drawn in
+  a layer the model's screenshot and text extraction never see, so what you
+  watch matches the trace.
+- **Longer evals**: tasks of 10+ steps across several sites, and the same
+  suite on a second model (GPT, a local Llama) to see where each fails.
 - **Publish `orbit-mcp`** to npm and the MCP registry, with a one-line install
   for Claude Desktop and Cursor.
 
