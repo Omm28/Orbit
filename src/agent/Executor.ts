@@ -169,6 +169,15 @@ export class Executor {
         result.screenshotPath = await this.pageManager.takeScreenshot();
         result.snapshot = await this.pageManager.snapshot(activeSubtask);
       } catch { /* ignore secondary failures */ }
+      // A failed action can still have changed the page (a click that timed
+      // out while its navigation went ahead): check where it led all the same.
+      if (result.snapshot) {
+        const postSafety = this.guardrails.checkPostAction(action, result.snapshot, { before: currentSnapshot, allowedUrl, approved });
+        if (!postSafety.allowed) {
+          result.violation = new SafetyViolation("post-action", postSafety.reason ?? "Post-action safety check failed.");
+          result.error = result.violation.message;
+        }
+      }
     }
 
     // NETWORK GUARD: navigations this action triggered that were blocked
