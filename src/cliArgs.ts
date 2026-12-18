@@ -74,7 +74,9 @@ export function parseCli(argv: string[]): CliCommand {
       },
     });
   } catch (err: any) {
-    throw new UsageError(err.message ?? String(err));
+    // Node's own message for this one suggests "--" quoting, which is never what was meant.
+    const unknown = err.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" && /'([^']+)'/.exec(err.message)?.[1];
+    throw new UsageError(unknown ? `Unknown option ${unknown}.` : err.message ?? String(err));
   }
   const { values, positionals } = parsed;
   if (values.help) return { kind: "help" };

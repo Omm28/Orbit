@@ -126,7 +126,7 @@ orbit [run] "<task>" [options]
   --verbose            full debug log instead of the step view
 ```
 
-Exit codes: `0` done, `1` failed, `2` bad usage, `3` stopped by a guardrail. With no task, Orbit asks for one.
+Exit codes: `0` done, `1` failed, `2` bad usage or a missing API key (checked before the browser opens), `3` stopped by a guardrail. With no task, Orbit asks for one when run in a terminal.
 
 Orbit reads `.env` from the folder you run it in, then from its own folder. Settings worth knowing (all in [`.env.example`](.env.example)): `LLM_PROVIDER`; `LLM_BACKUP_PROVIDER`, a second provider to use when the first is rate limited or down (off by default); `NON_INTERACTIVE=true`, the same as the flag; `ORBIT_TRACE=true`, the same as `--trace`.
 

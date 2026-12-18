@@ -33,10 +33,10 @@ async function run(opts: CliOptions): Promise<number> {
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
   if (opts.policy && !fs.existsSync(opts.policy)) throw new UsageError(`Policy file not found: ${path.resolve(opts.policy)}`);
 
-  // readLine prompts on stderr and returns "" if stdin is closed, which
-  // ends in the "No task given" usage error instead of a silent exit 0.
-  const task = opts.task || (opts.nonInteractive ? "" : (await readLine("\nEnter your browser task: ")).trim());
-  if (!task) throw new UsageError("No task given.");
+  // Ask for the task only when someone is at the keyboard to answer.
+  const ask = !opts.nonInteractive && process.stdin.isTTY;
+  const task = opts.task || (ask ? (await readLine("\nEnter your browser task: ")).trim() : "");
+  if (!task) throw new UsageError('No task given. Usage: orbit "<task>"');
   // Checked before the browser opens: a missing key is a setup problem, not a failed run.
   const missing = missingKey(provider);
   if (missing) throw new UsageError(missing);
@@ -64,12 +64,16 @@ async function run(opts: CliOptions): Promise<number> {
   return exitCode(result);
 }
 
+function usageError(message: string): string {
+  return `orbit: ${message}\nRun 'orbit --help' for usage.`;
+}
+
 async function main(): Promise<void> {
   let command;
   try {
     command = parseCli(process.argv.slice(2));
   } catch (err: any) {
-    console.error(`${err.message}\n\n${USAGE}`);
+    console.error(usageError(err.message));
     process.exit(2);
   }
 
@@ -86,7 +90,7 @@ async function main(): Promise<void> {
     process.exitCode = await run(command.options);
   } catch (err: any) {
     if (err instanceof UsageError) {
-      console.error(`${err.message}\n\n${USAGE}`);
+      console.error(usageError(err.message));
       process.exitCode = 2;
     } else {
       console.error(`orbit: ${err instanceof Error ? err.message : String(err)}`);

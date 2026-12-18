@@ -37,7 +37,7 @@ describe("parseCli", () => {
     [["task", "--max-steps", "0"], /--max-steps must be a positive integer/],
     [["task", "--max-steps", "ten"], /--max-steps must be a positive integer/],
     [["task", "--provider", "claude"], /--provider must be one of/],
-    [["task", "--nope"], /Unknown option/],
+    [["task", "--nope"], /^Unknown option --nope\.$/],
     [["task", "--allow", "not a domain"], /--allow needs a domain/],
     [["task", "--allow", "intranet"], /--allow needs a domain/],
   ])("rejects %j", (argv, message) => {
