@@ -13,7 +13,7 @@ import { logToStderr, progress, setOutputMode } from "./utils/logger";
 import { PROVIDERS, missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
-import { checkSettings } from "./utils/env";
+import { checkSettings, envFlag } from "./utils/env";
 import { loadPolicy } from "./agent/Policy";
 import { Secrets } from "./agent/secrets";
 
@@ -39,6 +39,14 @@ async function run(opts: CliOptions): Promise<number> {
   }
   const missing = missingKey(provider);
   if (missing) throw new UsageError(missing);
+  const backup = process.env.LLM_BACKUP_PROVIDER?.trim().toLowerCase();
+  if (backup) {
+    if (!(PROVIDERS as readonly string[]).includes(backup)) {
+      throw new UsageError(`LLM_BACKUP_PROVIDER must be one of ${PROVIDERS.join(", ")}, got "${backup}".`);
+    }
+    const missingBackup = missingKey(backup);
+    if (missingBackup) throw new UsageError(`For the backup model (LLM_BACKUP_PROVIDER=${backup}): ${missingBackup}`);
+  }
 
   const outputSchema = opts.schema ? readSchema(opts.schema) : undefined;
   // Every numeric setting and the policy file, read now so a bad one is a
@@ -61,7 +69,7 @@ async function run(opts: CliOptions): Promise<number> {
   }
 
   const agent = new Agent({
-    headless:    opts.headless || process.env.HEADLESS === "true",
+    headless:    opts.headless || envFlag("HEADLESS", false),
     maxSteps:    opts.maxSteps,
     provider,
     policy:      opts.policy,

@@ -7,10 +7,11 @@
 
 import readline from "readline";
 import { logger } from "./logger";
+import { envFlag } from "./env";
 
 /** Explicit setting wins; otherwise the NON_INTERACTIVE environment variable decides. */
 export function isNonInteractive(nonInteractive?: boolean): boolean {
-  return nonInteractive ?? process.env.NON_INTERACTIVE === "true";
+  return nonInteractive ?? envFlag("NON_INTERACTIVE", false);
 }
 
 // One reader for the whole process. A readline interface per question

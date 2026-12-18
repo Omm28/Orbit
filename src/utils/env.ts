@@ -44,9 +44,22 @@ export function setting(name: Setting): number {
   return envInt(name, fallback, min);
 }
 
-/** Throws the first invalid numeric setting, prices included, with its name. */
+/** The on/off settings. "yes" or "1" used to read as off without a word. */
+const FLAGS = ["HEADLESS", "RECORD_VIDEO", "ORBIT_VISION", "ORBIT_TRACE", "NON_INTERACTIVE"] as const;
+
+/** An on/off setting: true/false, 1/0, yes/no or on/off, any case. Unset or empty gives the default. */
+export function envFlag(name: (typeof FLAGS)[number], fallback: boolean): boolean {
+  const raw = read(name)?.toLowerCase();
+  if (raw === undefined) return fallback;
+  if (["true", "1", "yes", "on"].includes(raw))  return true;
+  if (["false", "0", "no", "off"].includes(raw)) return false;
+  throw new Error(`${name} must be true or false, got "${process.env[name]}".`);
+}
+
+/** Throws the first invalid setting, prices and on/off settings included, with its name. */
 export function checkSettings(): void {
   for (const name of Object.keys(SETTINGS) as Setting[]) setting(name);
+  for (const name of FLAGS) envFlag(name, false);
   envNumber("ORBIT_COST_INPUT_PER_1M", 0);
   envNumber("ORBIT_COST_OUTPUT_PER_1M", 0);
 }

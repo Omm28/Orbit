@@ -17,7 +17,7 @@ import { TraceRecorder } from "../trace/Trace";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
 import { runId } from "../utils/runId";
-import { setting } from "../utils/env";
+import { envFlag, setting } from "../utils/env";
 import { AgentRun } from "./AgentRun";
 import { CheckpointManager } from "./CheckpointManager";
 import { Executor } from "./Executor";
@@ -127,16 +127,16 @@ export class Agent {
 
   constructor(options: AgentOptions = {}) {
     this.options = {
-      headless:      options.headless      ?? (process.env.HEADLESS === "true"),
+      headless:      options.headless      ?? envFlag("HEADLESS", false),
       screenshotDir: options.screenshotDir ?? (process.env.SCREENSHOTS_DIR ?? "./screenshots"),
       maxSteps:      options.maxSteps      ?? setting("MAX_STEPS"),
       maxRetries:    options.maxRetries    ?? setting("MAX_RETRIES"),
-      recordVideo:   options.recordVideo   ?? (process.env.RECORD_VIDEO === "true"),
+      recordVideo:   options.recordVideo   ?? envFlag("RECORD_VIDEO", false),
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
       providerRetries:      options.providerRetries      ?? setting("LLM_PROVIDER_RETRIES"),
       providerRetryDelayMs: options.providerRetryDelayMs ?? setting("LLM_PROVIDER_RETRY_DELAY_MS"),
-      vision:        options.vision        ?? (process.env.ORBIT_VISION !== "false"),
-      trace:         options.trace         ?? (process.env.ORBIT_TRACE === "true"),
+      vision:        options.vision        ?? envFlag("ORBIT_VISION", true),
+      trace:         options.trace         ?? envFlag("ORBIT_TRACE", false),
       traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
       downloadDir:   options.downloadDir   ?? (process.env.DOWNLOAD_DIR ?? "./downloads"),
     };

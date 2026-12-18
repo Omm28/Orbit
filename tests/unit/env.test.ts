@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { checkSettings, envInt, envNumber, setting } from "../../src/utils/env";
+import { checkSettings, envFlag, envInt, envNumber, setting } from "../../src/utils/env";
 
 describe("env settings", () => {
   afterEach(() => { delete process.env.ORBIT_TEST_N; });
@@ -39,5 +39,19 @@ describe("checkSettings", () => {
   it.each([["MAX_HISTORY_IN_PROMPT", "abc"], ["ORBIT_COST_OUTPUT_PER_1M", "-1"]])("rejects %s=%s before a run, by name", (name, raw) => {
     process.env[name] = raw;
     expect(() => checkSettings()).toThrow(new RegExp(name));
+  });
+});
+
+describe("envFlag", () => {
+  afterEach(() => { delete process.env.HEADLESS; });
+
+  it.each([["true", true], ["YES", true], ["1", true], ["on", true], ["false", false], ["No", false], ["0", false]])("reads %j as %s", (raw, value) => {
+    process.env.HEADLESS = raw;
+    expect(envFlag("HEADLESS", !value)).toBe(value);
+  });
+
+  it("rejects anything else by name, before a run", () => {
+    process.env.HEADLESS = "maybe";
+    expect(() => checkSettings()).toThrow(/HEADLESS must be true or false, got "maybe"/);
   });
 });
