@@ -122,7 +122,7 @@ The resource (what every span says about its source) holds `service.name` = `orb
 
 The same rules as the terminal, the HTML trace and the model's prompt:
 
-- **`{{secret:NAME}}` values.** Every string attribute, event, span name and status message goes through the run's masking before it is set. That catches the value as typed, JSON-escaped and URL-encoded (see [secrets.ts](../src/agent/secrets.ts)). The model wrapper also sees only messages the masking client has already cleaned.
+- **`{{secret:NAME}}` values.** Every string attribute value, event and status message goes through the run's masking before it is set. Span names hold only fixed words, the action's type and the model's name, never page or task text. That catches the value as typed, JSON-escaped and URL-encoded (see [secrets.ts](../src/agent/secrets.ts)). The model wrapper also sees only messages the masking client has already cleaned.
 - **Text typed into a password field**, even when it wasn't a `{{secret}}`. It becomes dots in the action's parameters and description, *and* in the model's raw reply, where the model wrote it, and in a repair round's copy of that reply.
 - **Screenshots are never sent**: a model span only counts them (`orbit.llm.images`).
 - **Prompts and replies can be left out entirely**: `ORBIT_OTEL_CONTENT=false` keeps the spans, timings, tokens and costs, but drops the messages. Use it when the traces go to a shared or hosted backend.
@@ -227,6 +227,7 @@ The **Traces** tab lists whole runs with their status, latency and cost, and **M
 - **Screenshots and the HTML trace's element lists aren't in the spans.** The trace link and the `--trace` HTML file complement each other: Phoenix for timing, cost, prompts and comparing runs; the HTML file for what each page looked like.
 - **Masking matches the secret's value** as typed, escaped or URL-encoded, the same limit as everywhere else in Orbit (see the README's Limitations). A page that shows the value changed (base64, cut short) isn't caught.
 - **The Phoenix link only works for a Phoenix**: with another backend, the CLI prints the trace id instead.
+- **An app's SDK must use `@opentelemetry/api` 1.9 or later** for Orbit's spans to reach it. The API keeps one registry per major version, so an older 1.x registration is seen but its tracer does not take Orbit's spans.
 
 ## Troubleshooting
 
