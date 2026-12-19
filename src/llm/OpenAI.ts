@@ -47,6 +47,8 @@ export class OpenAIClient implements LLMClient {
     const content = response.choices[0]?.message?.content ?? "";
     return {
       text: content,
+      provider: "openai",
+      model: response.model ?? this.model,
       price: priceFor("openai", this.model),
       usage: response.usage
         ? { inputTokens: response.usage.prompt_tokens, outputTokens: response.usage.completion_tokens }

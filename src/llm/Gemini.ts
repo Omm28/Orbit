@@ -53,6 +53,8 @@ export class GeminiClient implements LLMClient {
     const meta = response.usageMetadata;
     return {
       text: content,
+      provider: "gemini",
+      model: response.modelVersion ?? this.model,
       price: priceFor("gemini", this.model),
       usage: meta?.promptTokenCount !== undefined
         ? {

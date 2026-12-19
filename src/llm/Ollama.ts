@@ -33,6 +33,8 @@ export class OllamaClient implements LLMClient {
     const data = await response.json();
     return {
       text: data.message?.content ?? "",
+      provider: "ollama",
+      model: this.model,
       price: priceFor("ollama", this.model),
       usage: typeof data.prompt_eval_count === "number"
         ? { inputTokens: data.prompt_eval_count, outputTokens: data.eval_count ?? 0 }
