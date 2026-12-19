@@ -14,9 +14,9 @@ import { NavigationGuard } from "../browser/NavigationGuard";
 import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
 import { keyHelp } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
-import type { ActionSpan, RunTelemetry } from "../telemetry/RunTelemetry";
+import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
-import { askYesNo, isNonInteractive, lastQuestionAnswered, readLine } from "../utils/hitl";
+import { ask, isNonInteractive, readLine } from "../utils/hitl";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
@@ -403,17 +403,20 @@ export class AgentRun {
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
       let yes: boolean | { error: unknown } = false;
+      let decidedBy: Decider = tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
       try {
-        yes = tooMany || unattended ? false
-          : this.settings.approve ? await this.settings.approve(question)
-          : await askYesNo(question, { nonInteractive: this.settings.nonInteractive });
+        if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
+        else if (decidedBy === "user") {
+          const answer = await ask(question, { nonInteractive: this.settings.nonInteractive });
+          yes = answer.yes;
+          // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
+          if (!answer.answered) decidedBy = "non-interactive";
+        }
       } catch (error) {
         yes = { error };
         throw error;
       } finally {
-        // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
-        decided?.(yes, tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback"
-          : lastQuestionAnswered() ? "user" : "non-interactive");
+        decided?.(yes, decidedBy);
       }
       if (!yes) {
         // A pre-action block stops before anything ran, so there is no picture yet:

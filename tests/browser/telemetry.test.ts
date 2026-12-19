@@ -5,11 +5,18 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { Agent, AgentOptions } from "../../src/agent/Agent";
 import { act, idOf, scriptedModel, ScriptStep } from "../support/scriptedModel";
 import { SpanRecorder, everything, idOfSpan, kindOf, parentOf, recordSpans } from "../support/memorySpans";
+
+// The terminal's yes/no question, answered by the test: stdin here is the test runner's.
+const terminal = vi.hoisted(() => ({ answer: { yes: false, answered: true } }));
+vi.mock("../../src/utils/hitl", async (original) => ({
+  ...(await original<typeof import("../../src/utils/hitl")>()),
+  ask: async () => terminal.answer,
+}));
 
 let pageUrl: string;
 let formUrl: string;
@@ -110,6 +117,23 @@ describe("a run's OpenTelemetry trace", () => {
     expect(rec.one("finish").attributes["output.value"]).toBe("Account deleted");
     expect(rec.one("orbit.run").attributes).toMatchObject({ "orbit.outcome": "success", "output.value": "Account deleted" });
     expect(rec.one("orbit.run").status.code).toBe(SpanStatusCode.OK);
+  });
+
+  it.each([
+    ["someone answered no at the terminal", { yes: false, answered: true }, "refused", "user"],
+    ["someone answered yes at the terminal", { yes: true, answered: true }, "approved", "user"],
+    ["stdin ended before anyone answered", { yes: false, answered: false }, "refused", "non-interactive"],
+  ])("records who decided when %s", async (_, answer, decision, decidedBy) => {
+    terminal.answer = answer;
+    const agent = agentWith([
+      () => act({ action: "navigate", url: pageUrl }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete"') }),
+      () => act({ action: "finish", answer: "done" }),
+    ], { nonInteractive: false });
+    await agent.run(`Delete the account at ${pageUrl}`);
+    expect(rec.one("guardrail pre-action").attributes).toMatchObject({
+      "orbit.guardrail.decision": decision, "orbit.guardrail.decided_by": decidedBy,
+    });
   });
 
   it("records an approve function that crashed as an error, not as a refusal", async () => {

@@ -23,8 +23,6 @@ let reader: readline.Interface | undefined;
 const pendingLines: string[] = [];
 const waiting: ((line: string, answered: boolean) => void)[] = [];
 let stdinEnded = false;
-// Whether the last answer was a line someone gave, not the end of stdin.
-let lastAnswered = false;
 
 function startReader(): readline.Interface {
   if (reader) return reader;
@@ -42,23 +40,25 @@ function startReader(): readline.Interface {
   return (reader = rl);
 }
 
-/** Asks on stderr and reads one line from stdin; resolves "" once stdin has ended. */
-export function readLine(question: string): Promise<string> {
+/**
+ * Asks on stderr and reads one line from stdin. `answered` is false when
+ * stdin ended instead (cron, CI, `< /dev/null`): the line is then "".
+ */
+function readAnswer(question: string): Promise<{ line: string; answered: boolean }> {
   process.stderr.write(maskActive(question));
   const queued = pendingLines.shift();
-  lastAnswered = queued !== undefined;
-  if (queued !== undefined) return Promise.resolve(queued);
-  if (stdinEnded) return Promise.resolve("");
+  if (queued !== undefined) return Promise.resolve({ line: queued, answered: true });
+  if (stdinEnded) return Promise.resolve({ line: "", answered: false });
   const rl = startReader();
   return new Promise((resolve) => {
-    waiting.push((line, answered) => { lastAnswered = answered; resolve(line); });
+    waiting.push((line, answered) => resolve({ line, answered }));
     rl.resume();
   });
 }
 
-/** Whether the last question was answered by someone, rather than by stdin ending (cron, CI, `< /dev/null`). */
-export function lastQuestionAnswered(): boolean {
-  return lastAnswered;
+/** Asks on stderr and reads one line from stdin; resolves "" once stdin has ended. */
+export async function readLine(question: string): Promise<string> {
+  return (await readAnswer(question)).line;
 }
 
 /**
@@ -66,14 +66,23 @@ export function lastQuestionAnswered(): boolean {
  * than y/yes, a closed stdin, or non-interactive mode all return false, so
  * unattended runs never approve anything.
  */
-export async function askYesNo(
-  question: string,
-  { nonInteractive, readAnswer = readLine }: { nonInteractive?: boolean; readAnswer?: (q: string) => Promise<string> } = {},
-): Promise<boolean> {
+export async function askYesNo(question: string, options: AskOptions = {}): Promise<boolean> {
+  return (await ask(question, options)).yes;
+}
+
+type AskOptions = { nonInteractive?: boolean; readAnswer?: (q: string) => Promise<string> };
+
+/**
+ * askYesNo, also saying whether anyone answered: false in non-interactive
+ * mode or when stdin ended first, so a trace can tell "the user said no"
+ * from "nobody was there".
+ */
+export async function ask(question: string, { nonInteractive, readAnswer: read }: AskOptions = {}): Promise<{ yes: boolean; answered: boolean }> {
   if (isNonInteractive(nonInteractive)) {
     logger.info("[HITL] Non-interactive mode; answering no.");
-    return false;
+    return { yes: false, answered: false };
   }
-  const answer = (await readAnswer(`${question} [y/N] `)).trim().toLowerCase();
-  return answer === "y" || answer === "yes";
+  const { line, answered } = read ? { line: await read(`${question} [y/N] `), answered: true } : await readAnswer(`${question} [y/N] `);
+  const answer = line.trim().toLowerCase();
+  return { yes: answer === "y" || answer === "yes", answered };
 }

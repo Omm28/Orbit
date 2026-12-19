@@ -34,7 +34,7 @@ describe("askYesNo", () => {
   it("answers no instead of hanging when stdin is closed, and asks on stderr", () => {
     const script = `require("ts-node/register/transpile-only");
       const hitl = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
-      hitl.askYesNo("Allow?").then((a) => process.stdout.write("ANSWER=" + a + " ANSWERED=" + hitl.lastQuestionAnswered()));`;
+      hitl.ask("Allow?").then((a) => process.stdout.write("ANSWER=" + a.yes + " ANSWERED=" + a.answered));`;
     const r = spawnSync(process.execPath, ["-e", script], { input: "", encoding: "utf8", timeout: 20_000 });
     // Nobody answered: the trace says so instead of "the user said no".
     expect(r.stdout).toBe("ANSWER=false ANSWERED=false");
@@ -44,13 +44,14 @@ describe("askYesNo", () => {
   it("reads each answer in turn when they arrive together, then exits", () => {
     // Piped answers all arrive before the second question is asked; none may be lost.
     const script = `require("ts-node/register/transpile-only");
-      const { askYesNo, lastQuestionAnswered } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      const { ask } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      const both = (a) => [a.yes, a.answered];
       (async () => {
         const out = [];
-        out.push(await askYesNo("First?"), lastQuestionAnswered());
+        out.push(...both(await ask("First?")));
         await new Promise((r) => setTimeout(r, 200));
-        out.push(await askYesNo("Second?"), lastQuestionAnswered());
-        out.push(await askYesNo("Third?"), lastQuestionAnswered());
+        out.push(...both(await ask("Second?")));
+        out.push(...both(await ask("Third?")));
         process.stdout.write(out.join(","));
       })();`;
     const r = spawnSync(process.execPath, ["-e", script], { input: "y\nyes\n", encoding: "utf8", timeout: 20_000 });
