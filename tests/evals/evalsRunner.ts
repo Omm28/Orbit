@@ -3,7 +3,8 @@
 //
 //  npm run eval                          all tasks, 1 run each
 //  npm run eval -- --runs 5              5 runs per task (pass rates)
-//  npm run eval -- --only signup,dropdown
+//  npm run eval -- --only signup,dropdown   (report under eval-results/, so the
+//                                          committed full report stays as it is)
 //  npm run eval -- --record              save a .webm per run
 //  npm run eval -- --live                real-website subset (by hand, never in CI)
 //
@@ -179,7 +180,8 @@ async function main() {
   // another's report: mock.md (default Gemini), mock-ollama.md, mock-gemini-3.8-flash.md, live.md...
   const own = modelFor(provider) === DEFAULT_MODELS[provider] ? (provider === "gemini" ? "" : `-${provider}`)
     : `-${modelFor(provider).replace(/[^A-Za-z0-9.-]+/g, "-")}`;
-  const base = path.join("docs", "evals", (live ? "live" : "mock") + own);
+  // A run of some tasks only would replace the committed full report with a partial one.
+  const base = path.join(only.length ? "eval-results" : path.join("docs", "evals"), (live ? "live" : "mock") + own);
   const report = summarise(tasks, records, {
     model, runsPerTask: runs, commit, suite: live ? "live" : "mock", maxSteps: MAX_STEPS, dataFile: `${path.basename(base)}.json`,
   });
