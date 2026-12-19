@@ -200,14 +200,16 @@ export class RunTelemetry {
       "gen_ai.request.model":       configured.model,
       "orbit.llm.images":           messages.reduce((n, m) => n + (m.images?.length ?? 0), 0),
     };
+    // Learned with or without content: the reasons, notes and answer are always sent.
+    for (const m of messages) this.learnTyped(m.content);
     if (!this.content) return attributes;
     messages.forEach((m, i) => {
       attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_ROLE}`] = m.role;
-      attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_CONTENT}`] = this.learnTyped(m.content);
+      attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_CONTENT}`] = m.content;
     });
     const last = messages[messages.length - 1];
     if (last) {
-      attributes[SC.INPUT_VALUE] = this.learnTyped(last.content);
+      attributes[SC.INPUT_VALUE] = last.content;
       attributes[SC.INPUT_MIME_TYPE] = "text/plain";
     }
     return attributes;
@@ -240,8 +242,8 @@ export class RunTelemetry {
         });
       }
     }
+    const text = this.learnTyped(reply.text);
     if (this.content) {
-      const text = this.learnTyped(reply.text);
       Object.assign(attributes, {
         [`${SC.LLM_OUTPUT_MESSAGES}.0.${SC.MESSAGE_ROLE}`]:    "assistant",
         [`${SC.LLM_OUTPUT_MESSAGES}.0.${SC.MESSAGE_CONTENT}`]: text,

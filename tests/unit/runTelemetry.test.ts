@@ -128,6 +128,23 @@ describe("RunTelemetry", () => {
     expect(chat.attributes["llm.token_count.total"]).toBe(12);
   });
 
+  it("with ORBIT_OTEL_CONTENT=false a typed password is still dots where the model repeats it", async () => {
+    process.env.ORBIT_OTEL_CONTENT = "false";
+    const password = "Hunter2-pass!";
+    const t = new RunTelemetry("Log in", noMask, INFO);
+    t.startStep(1);
+    t.stepPage(PAGE);
+    await ask(t.tracingClient(client({ text: JSON.stringify({ actions: [{ action: "type", orbitId: 2, text: password }] }) }), { provider: "gemini", model: "m" }));
+    t.stepDecision(`I will type ${password}`, []);
+    t.note(`retrying with ${password}`);
+    t.endStep("ok");
+    t.endRun({ success: true, steps: 1, answer: `Logged in with ${password}` });
+
+    const all = JSON.stringify(rec.spans().map((s) => [s.attributes, s.events, s.status]));
+    expect(all).not.toContain("Hunter2");
+    expect(rec.one("orbit.run").attributes["output.value"]).toBe("Logged in with ••••••");
+  });
+
   it("a bad ORBIT_OTEL_CONTENT doesn't fail the run: it warns and leaves prompts out", async () => {
     process.env.ORBIT_OTEL_CONTENT = "nope";
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
