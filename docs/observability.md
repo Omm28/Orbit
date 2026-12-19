@@ -166,9 +166,12 @@ Orbit's library traces into whatever OpenTelemetry SDK your app registers. You d
 ```ts
 import { NodeTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import { resourceFromAttributes } from "@opentelemetry/resources";
 import { Agent } from "orbit";
 
 const provider = new NodeTracerProvider({
+  // The Phoenix project the traces go under; without it, Phoenix files them under "default".
+  resource: resourceFromAttributes({ "openinference.project.name": "my-app" }),
   // Your collector's OTLP/HTTP URL. With no url, the exporter uses localhost:4318, which is not Phoenix.
   spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: "http://localhost:6006/v1/traces" }))],
 });
