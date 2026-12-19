@@ -168,10 +168,15 @@ import { NodeTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { Agent } from "orbit";
 
-new NodeTracerProvider({ spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter())] }).register();
+const provider = new NodeTracerProvider({
+  // Your collector's OTLP/HTTP URL. With no url, the exporter uses localhost:4318, which is not Phoenix.
+  spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: "http://localhost:6006/v1/traces" }))],
+});
+provider.register();
 
 const result = await new Agent({ headless: true }).run("Find the price of …");
 console.log(result.traceId); // the run's trace
+await provider.shutdown();   // send the spans before the process exits, or they are lost
 ```
 
 If your code has a span active when it calls `run()` (a request handler, a test case), Orbit's run becomes its child. Or let Orbit set things up the way the CLI does:
@@ -181,7 +186,8 @@ import { Agent, startTelemetry } from "orbit";
 
 const telemetry = startTelemetry({ enabled: true });  // Phoenix on localhost:6006 by default
 const result = await new Agent().run("…");
-console.log(telemetry?.traceUrl(result.traceId!));
+// The Phoenix link, once the trace is in; undefined if it could not be sent (a warning says why).
+console.log(await telemetry?.traceLine(result.traceId!));
 await telemetry?.shutdown();                          // send what is left before exiting
 ```
 
