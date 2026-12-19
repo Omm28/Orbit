@@ -8,6 +8,8 @@
 //  npm run eval -- --live                real-website subset (by hand, never in CI)
 //
 //  Env equivalents: EVAL_RUNS, EVAL_ONLY, EVAL_RECORD=true, EVAL_LIVE=true
+//  ORBIT_OTEL=true sends each run to Phoenix as a trace, tagged with the
+//  task, the run and whether it passed (docs/observability.md).
 // ──────────────────────────────────────────────────
 
 import "dotenv/config";
@@ -16,7 +18,10 @@ import fs   from "fs";
 import { execSync } from "child_process";
 import { parseArgs as parseFlags } from "util";
 import { pathToFileURL } from "url";
+import { SpanStatusCode, context, trace } from "@opentelemetry/api";
+import { OpenInferenceSpanKind, SemanticConventions as SC } from "@arizeai/openinference-semantic-conventions";
 import { Agent } from "../../src/agent/Agent";
+import { Telemetry, startTelemetry } from "../../src/telemetry/setup";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { logger } from "../../src/utils/logger";
 import { envInt } from "../../src/utils/env";
@@ -71,6 +76,8 @@ async function main() {
 
   // Evals run unattended: guardrail prompts must answer "no".
   process.env.NON_INTERACTIVE = "true";
+  telemetry = startTelemetry();
+  const tracer = trace.getTracer("orbit-evals");
   if (record) fs.mkdirSync(recordingsDir, { recursive: true });
 
   const provider = (process.env.LLM_PROVIDER ?? "gemini").toLowerCase() as Provider;
@@ -95,14 +102,22 @@ async function main() {
       const policy = { ...DEFAULT_POLICY, allowFileUrls: !live };
       const agent = new Agent({ headless: true, maxSteps: MAX_STEPS, maxRetries: 2, recordVideo: record, videoDir: recordingsDir, policy });
 
+      // The run's trace sits under this span, which records the grade.
+      const evalSpan = tracer.startSpan(`eval ${task.id}`, { attributes: {
+        [SC.OPENINFERENCE_SPAN_KIND]: OpenInferenceSpanKind.CHAIN,
+        [SC.INPUT_VALUE]:             prompt,
+        "orbit.eval.task_id":         task.id,
+        "orbit.eval.category":        task.category,
+        "orbit.eval.run":             run,
+      } });
       const started = Date.now();
       let result: Awaited<ReturnType<Agent["run"]>>;
       try {
-        result = await agent.run(prompt, {
+        result = await context.with(trace.setSpan(context.active(), evalSpan), () => agent.run(prompt, {
           inspectFinalState: task.inspect
             ? async ({ page }) => (page ? task.inspect!(page) : { inspectionError: "no open page" })
             : undefined,
-        });
+        }));
       } catch (err: any) {
         result = { success: false, stepCount: 0, visitedUrls: [], error: err.message ?? String(err) };
       }
@@ -110,11 +125,21 @@ async function main() {
       // An outage or a spent quota measures the provider, not the model: stop
       // without a report rather than publish those runs as failures.
       if (result.error?.startsWith("Model unavailable")) {
+        evalSpan.setStatus({ code: SpanStatusCode.ERROR, message: "Provider unavailable: not graded" });
+        evalSpan.end();
         logger.error(`Stopped at ${task.id} run ${run}: ${result.error}`);
         logger.error("No report written: the runs so far would mix model failures with provider outages.");
+        await telemetry?.shutdown();
         process.exit(1);
       }
       const { passed, failures } = grade(result, task.expect);
+      evalSpan.setAttributes({
+        [SC.OUTPUT_VALUE]:     passed ? "pass" : `fail: ${failures.join("; ")}`,
+        "orbit.eval.passed":   passed,
+        "orbit.eval.failures": failures,
+      });
+      evalSpan.setStatus(passed ? { code: SpanStatusCode.OK } : { code: SpanStatusCode.ERROR, message: failures.join("; ") });
+      evalSpan.end();
 
       let recording = result.metrics?.recordingPath;
       if (record && recording && fs.existsSync(recording)) {
@@ -172,9 +197,13 @@ async function main() {
 
   // Non-zero exit when anything failed, so CI shows it.
   process.exitCode = t.passes === t.runs ? 0 : 1;
+  await telemetry?.shutdown();
 }
 
-main().catch((err) => {
+let telemetry: Telemetry | undefined;
+
+main().catch(async (err) => {
   logger.error(`Eval runner failed: ${err.message ?? err}`);
+  await telemetry?.shutdown();
   process.exit(2);
 });
