@@ -25,13 +25,16 @@ export interface OrbitMcpOptions {
   afterRun?: () => Promise<boolean>;
 }
 
+/** The server, and a way to wait for the run in progress, if any. */
+export type OrbitMcpServer = McpServer & { idle(): Promise<void> };
+
 const BROWSE_DESCRIPTION =
   "Carry out a task in a real web browser (Chromium) and return the result. " +
   "Give a complete instruction including the starting URL, e.g. \"Go to https://en.wikipedia.org/wiki/Playwright_(software) " +
   "and find who develops it\". Navigation is limited to the domains in Orbit's safety policy, and payment, " +
   "account-deletion and similar actions are blocked. Pass outputSchema (a JSON Schema) to get structured data back.";
 
-export function createOrbitMcpServer(options: OrbitMcpOptions = {}): McpServer {
+export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpServer {
   const makeAgent = options.makeAgent ?? ((o: AgentOptions) => new Agent(o));
   const maxStepsLimit = options.maxStepsLimit ?? 30;
   const server = new McpServer({ name: "orbit", version: require("../../package.json").version });
@@ -77,5 +80,5 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): McpServer {
     },
   );
 
-  return server;
+  return Object.assign(server, { idle: () => queue.then(() => undefined) });
 }

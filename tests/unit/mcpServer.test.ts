@@ -32,6 +32,27 @@ describe("MCP server", () => {
     expect(textOf(await client.callTool({ name: "browse", arguments: { task: "t" } })).traceId).toBeUndefined();
   });
 
+  it("idle() waits for the run in progress", async () => {
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    let started!: () => void;
+    const runStarted = new Promise<void>((resolve) => { started = resolve; });
+    const server = createOrbitMcpServer({ makeAgent: () => ({ run: async () => { started(); await running; return ok(); } }) });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(clientSide);
+    const call = client.callTool({ name: "browse", arguments: { task: "t" } });
+    await runStarted;
+    let idle = false;
+    const waiting = server.idle().then(() => { idle = true; });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(idle).toBe(false);
+    finish();
+    await call;
+    await waiting;
+    expect(idle).toBe(true);
+  });
 
   it("lists one browse tool with a task parameter", async () => {
     const client = await connect(() => ({ run: async () => ok() }));

@@ -28,8 +28,11 @@ async function main(): Promise<void> {
   const telemetry = startTelemetry();
   const server = createOrbitMcpServer({ afterRun: telemetry && (() => telemetry.flush()) });
   const transport = new StdioServerTransport();
-  // The client closed the connection: send what is left and say if it could not go.
-  process.stdin.once("end", () => { void telemetry?.shutdown().finally(() => process.exit(0)); });
+  // The client closed the connection: let a run in progress finish (so its
+  // trace is whole), send what is left, and say if it could not go.
+  process.stdin.once("end", () => {
+    void server.idle().then(() => telemetry?.shutdown()).finally(() => process.exit(0));
+  });
   await server.connect(transport);
   logger.info(`Orbit MCP server ready on stdio (tool: browse). Files go under ${root}.`);
 }
