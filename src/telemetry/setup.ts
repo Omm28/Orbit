@@ -131,7 +131,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
 
   const config = telemetryConfig();
 
-  // Said once, at the start or at the end, whichever finds the problem first.
+  // Said once, when the first problem is found: at the start, or when a batch fails.
   let warned = false;
   const warn = (problem: string, unreachable = false) => {
     if (warned) return;
@@ -164,7 +164,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   };
 
   const exporter = new ReportingExporter(
-    new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }), downNow, wentDown);
+    new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }), downNow, wentDown, (problem) => warn(problem));
   const provider = new NodeTracerProvider({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]:       config.service,
@@ -267,12 +267,15 @@ class ReportingExporter implements SpanExporter {
     /** What is wrong with the collector's address now; undefined when something listens. */
     private readonly downNow: () => Promise<string | undefined>,
     private readonly wentDown: (problem: string) => void,
+    /** Told of every failure as it happens (the warning is said once), not only at shutdown. */
+    private readonly onFailure: (problem: string) => void,
   ) {}
 
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
     const { ExportResultCode } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
     const failed = (problem: string) => {
       this.failure ??= problem;
+      this.onFailure(problem);
       for (const span of spans) this.failedTraces.add(span.spanContext().traceId);
       for (const id of this.failedTraces) {
         if (this.failedTraces.size <= MAX_FAILED_TRACES) break;

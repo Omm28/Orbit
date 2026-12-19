@@ -138,6 +138,8 @@ describe("startTelemetry", () => {
       run.endRun({ success: true, steps: 0 });
       // No link to a trace that did not go in.
       expect(await telemetry.traceLine(run.traceId!)).toBeUndefined();
+      // Said when the batch failed, not left for the end of a server that may run for days.
+      expect(warn).toHaveBeenCalledTimes(1);
       await telemetry.shutdown();
     } finally {
       server.closeAllConnections();
