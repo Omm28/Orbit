@@ -59,6 +59,9 @@ describe("a run's OpenTelemetry trace", () => {
     expect(new Set(rec.spans().map((s) => s.spanContext().traceId)).size).toBe(1);
     expect(kindOf(run)).toBe("AGENT");
     expect(run.attributes).toMatchObject({ "orbit.outcome": "blocked", "orbit.steps": 3, "orbit.model": "scripted", "orbit.violation.stage": "pre-action" });
+    // No answer, so no output and no output type.
+    expect(run.attributes["output.value"]).toBeUndefined();
+    expect(run.attributes["output.mime_type"]).toBeUndefined();
     expect(run.status.code).toBe(SpanStatusCode.ERROR);
 
     const steps = named("step ");

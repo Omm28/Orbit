@@ -296,7 +296,7 @@ export class RunTelemetry {
     const outcome = end.success ? "success" : end.violation ? "blocked" : "failed";
     this.set(this.runSpan, {
       [SC.OUTPUT_VALUE]:          end.data !== undefined ? JSON.stringify(end.data) : end.answer,
-      [SC.OUTPUT_MIME_TYPE]:      end.data !== undefined ? "application/json" : "text/plain",
+      [SC.OUTPUT_MIME_TYPE]:      end.data !== undefined ? "application/json" : end.answer !== undefined ? "text/plain" : undefined,
       "orbit.outcome":            outcome,
       "orbit.success":            end.success,
       "orbit.steps":              end.steps,
