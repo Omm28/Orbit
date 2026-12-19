@@ -166,16 +166,36 @@ describe("in an app with its own OpenTelemetry SDK", () => {
 });
 
 describe("with tracing off", () => {
-  it("loads no OpenTelemetry code: the library, the CLI's setup and a run's agent cost nothing extra", () => {
-    // A fresh process: this one has the SDK loaded by the tests above.
-    const root = path.join(__dirname, "../..");
+  // A fresh process each: this one has the SDK loaded by the tests above.
+  // The run fails before a browser opens (a {{secret}} that isn't set), but
+  // after the point where Agent.run decides whether to trace.
+  const root = path.join(__dirname, "../..");
+  const loadedBy = (env: Record<string, string>) => {
     const script = `
       require("ts-node").register({ transpileOnly: true });
-      require("./src/index");
-      require("./src/telemetry/setup").startTelemetry();
-      console.log(JSON.stringify(Object.keys(require.cache).filter((f) => /@opentelemetry|@arizeai/.test(f))));`;
-    const loaded = JSON.parse(execFileSync(process.execPath, ["-e", script], { cwd: root, env: { ...process.env, ORBIT_OTEL: "" } }).toString());
-    expect(loaded).toEqual([]);
-  }, 30_000);
-});
+      const { Agent, startTelemetry } = require("./src/index");
+      startTelemetry();
+      const llm = { name: "never called", chat: async () => { throw new Error("no model call expected"); } };
+      new Agent({ llm, headless: true }).run("Type {{secret:ORBIT_TEST_UNSET_SECRET}}").then((result) => {
+        if (result.success) throw new Error("the run should fail on the missing secret");
+        console.log("RESULT " + JSON.stringify({
+          otel: Object.keys(require.cache).filter((f) => /@opentelemetry|@arizeai/.test(f)).length,
+          runTelemetry: Object.keys(require.cache).some((f) => /RunTelemetry/.test(f)),
+          traced: result.traceId !== undefined,
+        }));
+      });`;
+    const out = execFileSync(process.execPath, ["-e", script], { cwd: root, env: { ...process.env, ...env } }).toString();
+    return JSON.parse(out.split("\n").find((line) => line.startsWith("RESULT "))!.slice("RESULT ".length));
+  };
 
+  it("loads no OpenTelemetry code, through the library, the CLI's setup and a whole run", () => {
+    expect(loadedBy({ ORBIT_OTEL: "", PHOENIX_COLLECTOR_ENDPOINT: "http://127.0.0.1:9" }))
+      .toEqual({ otel: 0, runTelemetry: false, traced: false });
+  }, 60_000);
+
+  it("(the same run with tracing on does load it, so the check above can fail)", () => {
+    const on = loadedBy({ ORBIT_OTEL: "true", PHOENIX_COLLECTOR_ENDPOINT: "http://127.0.0.1:9" });
+    expect(on.otel).toBeGreaterThan(0);
+    expect(on).toMatchObject({ runTelemetry: true, traced: true });
+  }, 60_000);
+});
