@@ -1,4 +1,4 @@
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import http from "http";
 import path from "path";
 import net from "net";
@@ -393,6 +393,27 @@ describe("in an app with its own OpenTelemetry SDK", () => {
       delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
       await app.stop();
     }
+  });
+});
+
+describe("a malformed collector URL, as the CLI and the MCP server meet it", () => {
+  const root = path.join(__dirname, "../..");
+  const start = (file: string, args: string[]) => spawnSync(process.execPath, ["-r", "ts-node/register/transpile-only", path.join(root, file), ...args], {
+    cwd: root, input: "", encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, ORBIT_OTEL: "true", PHOENIX_COLLECTOR_ENDPOINT: "localhost:6006", LLM_PROVIDER: "ollama", LLM_BACKUP_PROVIDER: "" },
+  });
+  const said = 'PHOENIX_COLLECTOR_ENDPOINT must be an http(s) URL such as http://localhost:6006, got "localhost:6006".';
+
+  it("is a usage error for the CLI: exit 2, before the task runs", () => {
+    const r = start("src/cli.ts", ["--headless", "say done"]);
+    expect(r.stderr).toContain(`orbit: ${said}`);
+    expect(r.status).toBe(2);
+  });
+
+  it("stops the MCP server at start-up, saying why", () => {
+    const r = start("src/mcp/stdio.ts", []);
+    expect(r.stderr).toContain(`MCP server failed: ${said}`);
+    expect(r.status).toBe(1);
   });
 });
 
