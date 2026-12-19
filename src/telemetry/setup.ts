@@ -1,0 +1,193 @@
+// ──────────────────────────────────────────────────
+//  Orbit – Sending traces: the OpenTelemetry SDK
+//
+//  The CLI, the MCP server and the eval runner call startTelemetry() when
+//  ORBIT_OTEL=true (or --otel). It registers an SDK that sends Orbit's spans
+//  over OTLP/HTTP, by default to Arize Phoenix on this machine. A library
+//  user can call it too, or register their own SDK instead: Orbit's spans
+//  go to whichever is registered (see RunTelemetry).
+//
+//  Where traces go, first match wins:
+//    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT   the full URL, as is
+//    OTEL_EXPORTER_OTLP_ENDPOINT          + /v1/traces
+//    PHOENIX_COLLECTOR_ENDPOINT           + /v1/traces
+//    http://localhost:6006/v1/traces      Phoenix's default
+//
+//  A collector that cannot be reached never fails a run: the spans are
+//  dropped and one warning says where they could not go. A quick connection
+//  check at the start gives that warning before the run instead of after it,
+//  and spares the end of the run the exporter's retries.
+// ──────────────────────────────────────────────────
+
+import net from "net";
+import type { ExportResult } from "@opentelemetry/core";
+import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
+import { envFlag } from "../utils/env";
+import { logger } from "../utils/logger";
+
+const VERSION: string = require("../../package.json").version;
+export const PHOENIX_DEFAULT = "http://localhost:6006";
+/** How long the end of a run may wait for the last spans to be sent. */
+const FLUSH_TIMEOUT_MS = 5_000;
+/** How long the start-up check waits for the collector to accept a connection. */
+const CONNECT_TIMEOUT_MS = 1_000;
+
+export interface TelemetryConfig {
+  /** The OTLP/HTTP traces URL. */
+  endpoint:    string;
+  /** Phoenix's web UI, when the endpoint is a Phoenix; undefined for other collectors. */
+  phoenixUrl?: string;
+  /** The Phoenix project the traces are filed under. */
+  project:     string;
+  service:     string;
+  headers:     Record<string, string>;
+}
+
+export interface Telemetry {
+  readonly config: TelemetryConfig;
+  /** Settles when the start-up connection check is done; true when the collector answered. */
+  readonly reachable: Promise<boolean>;
+  /** A link that opens this trace in Phoenix, when the collector is a Phoenix. */
+  traceUrl(traceId: string): string | undefined;
+  /** Sends the spans still waiting and stops; warns once if any could not be sent. Never throws. */
+  shutdown(): Promise<void>;
+}
+
+/** Where traces would go, read from the environment. */
+export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): TelemetryConfig {
+  const value = (name: string) => env[name]?.trim() || undefined;
+  const base = (url: string) => url.replace(/\/+$/, "");
+  const traces = value("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+  const otlp = value("OTEL_EXPORTER_OTLP_ENDPOINT");
+  const phoenix = value("PHOENIX_COLLECTOR_ENDPOINT");
+
+  const endpoint = traces ?? `${base(otlp ?? phoenix ?? PHOENIX_DEFAULT)}/v1/traces`;
+  // Only a Phoenix gets a UI link: a generic OTLP endpoint may be anything.
+  const phoenixUrl = traces || otlp ? undefined : base(phoenix ?? PHOENIX_DEFAULT);
+  const apiKey = value("PHOENIX_API_KEY");
+  return {
+    endpoint,
+    phoenixUrl,
+    project: value("PHOENIX_PROJECT_NAME") ?? "orbit",
+    service: value("OTEL_SERVICE_NAME") ?? "orbit",
+    headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+  };
+}
+
+let started: Telemetry | undefined;
+
+/**
+ * Registers the OpenTelemetry SDK, when asked: `enabled` (the CLI's --otel),
+ * else ORBIT_OTEL. Returns undefined when tracing is off or OTEL_SDK_DISABLED
+ * is set. Calling it again returns the same instance.
+ */
+export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry | undefined {
+  if (started) return started;
+  if (!(options.enabled ?? envFlag("ORBIT_OTEL", false))) return undefined;
+  if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") return undefined;
+
+  // Loaded only now: the SDK takes over half a second to load, which a run
+  // without tracing should not pay (see registered.ts).
+  const { trace } = require("@opentelemetry/api") as typeof import("@opentelemetry/api");
+  const { SEMRESATTRS_PROJECT_NAME } = require("@arizeai/openinference-semantic-conventions") as typeof import("@arizeai/openinference-semantic-conventions");
+  const { NodeTracerProvider, BatchSpanProcessor } = require("@opentelemetry/sdk-trace-node") as typeof import("@opentelemetry/sdk-trace-node");
+  const { OTLPTraceExporter } = require("@opentelemetry/exporter-trace-otlp-proto") as typeof import("@opentelemetry/exporter-trace-otlp-proto");
+  const { resourceFromAttributes } = require("@opentelemetry/resources") as typeof import("@opentelemetry/resources");
+  const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = require("@opentelemetry/semantic-conventions") as typeof import("@opentelemetry/semantic-conventions");
+
+  const config = telemetryConfig();
+  const exporter = new ReportingExporter(new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }));
+  const provider = new NodeTracerProvider({
+    resource: resourceFromAttributes({
+      [ATTR_SERVICE_NAME]:       config.service,
+      [ATTR_SERVICE_VERSION]:    VERSION,
+      [SEMRESATTRS_PROJECT_NAME]: config.project,
+    }),
+    // Sent every second, so a run that is killed halfway still shows the steps it finished.
+    spanProcessors: [new BatchSpanProcessor(exporter, { scheduledDelayMillis: 1_000 })],
+  });
+  provider.register();
+  logger.info(`Sending OpenTelemetry traces to ${config.endpoint} (project "${config.project}").`);
+
+  // Said once, at the start or at the end, whichever finds the problem first.
+  let warned = false;
+  const warn = (problem: string) => {
+    if (warned) return;
+    warned = true;
+    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ` +
+      (config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?"));
+  };
+  const reachable = canConnect(config.endpoint).then((problem) => {
+    if (problem) warn(problem);
+    return !problem;
+  });
+
+  const telemetry: Telemetry = {
+    config,
+    reachable,
+    traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
+    async shutdown() {
+      if (started !== telemetry) return;
+      started = undefined;
+      // Nothing answered at the start: don't sit through the exporter's retries.
+      const wait = (await reachable) ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), wait); });
+      try {
+        const result = await Promise.race([provider.shutdown().then(() => "done" as const), timeout]);
+        if (result === "timeout") exporter.failure ??= "timed out";
+      } catch (err) {
+        exporter.failure ??= err instanceof Error ? err.message : String(err);
+      } finally {
+        clearTimeout(timer);
+        // Back to the no-op provider, so a later startTelemetry() can register again.
+        trace.disable();
+      }
+      if (exporter.failure) warn(exporter.failure);
+    },
+  };
+  started = telemetry;
+  return telemetry;
+}
+
+/** Whether something accepts connections at the URL's host and port: undefined if so, else what went wrong. */
+function canConnect(url: string): Promise<string | undefined> {
+  let host: string, port: number;
+  try {
+    const parsed = new URL(url);
+    host = parsed.hostname.replace(/^\[|\]$/g, "");
+    port = Number(parsed.port) || (parsed.protocol === "https:" ? 443 : 80);
+  } catch {
+    return Promise.resolve("not a valid URL");
+  }
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (problem?: string) => { socket.destroy(); resolve(problem); };
+    socket.setTimeout(CONNECT_TIMEOUT_MS, () => done(`no answer from ${host}:${port}`));
+    socket.once("connect", () => done());
+    socket.once("error", (err: NodeJS.ErrnoException) => done(err.code === "ECONNREFUSED" ? `nothing is listening on ${host}:${port}` : err.message));
+  });
+}
+
+/** Passes spans on, remembering the first failure so the run can say so once. */
+class ReportingExporter implements SpanExporter {
+  failure?: string;
+
+  constructor(private readonly inner: SpanExporter) {}
+
+  export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
+    const { ExportResultCode } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
+    this.inner.export(spans, (result) => {
+      if (result.code !== ExportResultCode.SUCCESS) this.failure ??= result.error?.message ?? "export failed";
+      done(result);
+    });
+  }
+
+  shutdown(): Promise<void> {
+    return this.inner.shutdown();
+  }
+
+  forceFlush(): Promise<void> {
+    return this.inner.forceFlush?.() ?? Promise.resolve();
+  }
+}

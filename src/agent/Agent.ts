@@ -14,6 +14,8 @@ import { FallbackClient } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { PROVIDERS, Provider, modelFor } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
+import type { RunTelemetry } from "../telemetry/RunTelemetry";
+import { tracerRegistered } from "../telemetry/registered";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
 import { runId } from "../utils/runId";
@@ -105,6 +107,8 @@ export interface AgentRunResult {
   finalState?:  unknown;
   /** The HTML trace, when tracing was on. */
   tracePath?:   string;
+  /** The run's OpenTelemetry trace id, when an OpenTelemetry SDK is recording (ORBIT_OTEL, or your own). */
+  traceId?:     string;
   metrics?:     MetricsSummary;
 }
 
@@ -164,7 +168,9 @@ export class Agent {
     const id = runId(task);
     const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
     const provider = (this.provider ?? process.env.LLM_PROVIDER ?? "gemini").toLowerCase();
-    const model = this.llm ? (this.llm.name ?? "custom model") : (PROVIDERS as readonly string[]).includes(provider) ? `${provider} / ${modelFor(provider as Provider)}` : provider;
+    const knownProvider = !this.llm && (PROVIDERS as readonly string[]).includes(provider);
+    const modelName = this.llm ? (this.llm.name ?? "custom model") : knownProvider ? modelFor(provider as Provider) : provider;
+    const model = knownProvider ? `${provider} / ${modelName}` : modelName;
 
     progress.header(task, model);
     logger.info(`Task: "${task}" (${model})`);
@@ -176,6 +182,13 @@ export class Agent {
     let finalState: unknown;
     let secrets = Secrets.none();
     let deactivate = () => {};
+    // OpenTelemetry spans, when an SDK is registered to collect them (see
+    // telemetry/registered.ts). They mask with whatever secrets are known by
+    // then: none until the task's are read.
+    const telemetry: RunTelemetry | undefined = tracerRegistered()
+      ? new (await import("../telemetry/RunTelemetry")).RunTelemetry(
+        task, (text) => secrets.mask(text), { runId: id, model, provider: this.llm ? "custom" : provider, maxSteps: this.options.maxSteps })
+      : undefined;
 
     try {
       // Policy and model first, so a bad policy path or a missing API key
@@ -183,7 +196,11 @@ export class Agent {
       const policy = this.resolvePolicy();
       secrets = Secrets.fromTask(task);
       deactivate = secrets.activate();
-      const llm = secrets.maskingClient(this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined));
+      const client = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
+      // Tracing inside masking: the spans record the messages as the model gets them, masked.
+      const llm = secrets.maskingClient(telemetry
+        ? telemetry.tracingClient(client, { provider: this.llm ? "custom" : provider, model: modelName })
+        : client);
       await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
       const context = this.browser.getContext();
 
@@ -213,6 +230,7 @@ export class Agent {
         recorder,
         checkOutput,
         secrets,
+        telemetry,
       }, runOptions.outputSchema);
       await run.execute();
       error = run.lastError;
@@ -266,6 +284,13 @@ export class Agent {
       if (tracePath) progress.print(`Trace  ${tracePath}`);
       if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
 
+      telemetry?.endRun({
+        success, steps: stepCount, answer: run?.answer, data: run?.data, error,
+        violation: violation && { stage: violation.stage, reason: violation.reason },
+        tokens: { prompt: metricsSummary.promptTokens, completion: metricsSummary.completionTokens, estimated: metricsSummary.tokensEstimated },
+        costUsd: metricsSummary.costUsd,
+      });
+
       // The caller (the CLI's --json, an MCP client) gets no secret either. finalState
       // is left as read: it is the caller's own inspection of the page.
       return {
@@ -279,9 +304,12 @@ export class Agent {
         data:        secrets.maskDeep(run?.data),
         finalState,
         tracePath,
+        traceId: telemetry?.traceId,
         metrics: metricsSummary,
       };
     } finally {
+      // A throw above still ends the run's span (a second call does nothing).
+      telemetry?.endRun();
       deactivate();
     }
   }

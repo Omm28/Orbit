@@ -15,12 +15,16 @@ import { PACKAGE_ROOT as root } from "./loadEnv";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createOrbitMcpServer } from "./server";
 import { logger, logToStderr } from "../utils/logger";
+import { startTelemetry } from "../telemetry/setup";
 
 // stdout carries the MCP protocol: every log line must go to stderr.
 // (Approval prompts are refused by the server itself: see createOrbitMcpServer.)
 logToStderr();
 
 async function main(): Promise<void> {
+  // ORBIT_OTEL=true in the client's env: each browse call becomes a trace.
+  // Spans are sent every second, so a call's trace is out soon after it ends.
+  startTelemetry();
   const server = createOrbitMcpServer();
   await server.connect(new StdioServerTransport());
   logger.info(`Orbit MCP server ready on stdio (tool: browse). Files go under ${root}.`);

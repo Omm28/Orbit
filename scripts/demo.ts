@@ -3,6 +3,8 @@
 //    npm run demo               a scripted model; no API key needed
 //    npm run demo -- --live     your configured model (LLM_PROVIDER in .env)
 //    npm run demo -- --headless no browser window
+//    npm run demo -- --otel     also send an OpenTelemetry trace to Phoenix
+//                               (start it first: docs/observability.md)
 //
 //  Serves a made-up store on 127.0.0.1 and asks Orbit to buy the cheapest
 //  laptop. Everything except the model's replies is real: the browser, the
@@ -17,7 +19,8 @@ import http from "http";
 import path from "path";
 import { parseArgs } from "util";
 import { Agent } from "../src/agent/Agent";
-import { setOutputMode } from "../src/utils/logger";
+import { progress, setOutputMode } from "../src/utils/logger";
+import { startTelemetry } from "../src/telemetry/setup";
 import { exitCode } from "../src/cliArgs";
 import { LLMClient } from "../src/llm/LLMClient";
 import { idOf, scriptedModel } from "../tests/support/scriptedModel";
@@ -25,7 +28,7 @@ import { idOf, scriptedModel } from "../tests/support/scriptedModel";
 const TASK = "Find the cheapest laptop on the demo store and buy it";
 const PORT = 4173;
 
-const { values } = parseArgs({ options: { live: { type: "boolean" }, headless: { type: "boolean" }, verbose: { type: "boolean" } } });
+const { values } = parseArgs({ options: { live: { type: "boolean" }, headless: { type: "boolean" }, verbose: { type: "boolean" }, otel: { type: "boolean" } } });
 
 /** Serves the one-page store for every path, so links and forms are real navigations. */
 function serveStore(): Promise<{ url: string; close: () => void }> {
@@ -63,6 +66,7 @@ function scriptedShopper(storeUrl: string): LLMClient {
 
 async function main(): Promise<void> {
   setOutputMode(values.verbose ? "verbose" : "progress");
+  const telemetry = startTelemetry({ enabled: values.otel || undefined });
   const store = await serveStore();
   try {
     const agent = new Agent({
@@ -75,9 +79,11 @@ async function main(): Promise<void> {
       nonInteractive: !process.stdin.isTTY,
     });
     const result = await agent.run(`${TASK} (${store.url})`);
+    if (result.traceId) progress.print(`Phoenix  ${telemetry?.traceUrl(result.traceId) ?? result.traceId}`);
     process.exitCode = exitCode(result);
   } finally {
     store.close();
+    await telemetry?.shutdown();
   }
 }
 

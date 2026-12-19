@@ -45,7 +45,7 @@ export function setting(name: Setting): number {
 }
 
 /** The on/off settings. "yes" or "1" used to read as off without a word. */
-const FLAGS = ["HEADLESS", "RECORD_VIDEO", "ORBIT_VISION", "ORBIT_TRACE", "NON_INTERACTIVE"] as const;
+const FLAGS = ["HEADLESS", "RECORD_VIDEO", "ORBIT_VISION", "ORBIT_TRACE", "NON_INTERACTIVE", "ORBIT_OTEL", "ORBIT_OTEL_CONTENT"] as const;
 
 /** An on/off setting: true/false, 1/0, yes/no or on/off, any case. Unset or empty gives the default. */
 export function envFlag(name: (typeof FLAGS)[number], fallback: boolean): boolean {

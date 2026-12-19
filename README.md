@@ -152,6 +152,8 @@ Options:
   --trace                 Write an HTML + JSON trace of the run
   --trace-dir <dir>       Where traces go (default ./traces)
   --record                Save a screen recording (.webm)
+  --otel                  Send an OpenTelemetry trace of the run (default: to Phoenix
+                          at localhost:6006; the same as ORBIT_OTEL=true)
   --voice                 Say the task, and answer Orbit's questions, out loud
                           (opens a small window; needs GEMINI_API_KEY for speech to text)
   --non-interactive       Never ask questions; blocked actions are refused

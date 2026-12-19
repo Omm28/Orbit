@@ -54,4 +54,13 @@ describe("envFlag", () => {
     process.env.HEADLESS = "maybe";
     expect(() => checkSettings()).toThrow(/HEADLESS must be true or false, got "maybe"/);
   });
+
+  it.each(["ORBIT_OTEL", "ORBIT_OTEL_CONTENT"])("checks %s before a run too: a typo is not silently off", (name) => {
+    process.env[name] = "yse";
+    try {
+      expect(() => checkSettings()).toThrow(new RegExp(`${name} must be true or false`));
+    } finally {
+      delete process.env[name];
+    }
+  });
 });

@@ -17,5 +17,7 @@ export type { LLMClient, LLMReply, TokenUsage } from "./llm/LLMClient";
 export type { AgentAction, ChatMessage, PageSnapshot } from "./types";
 export type { RunTrace } from "./trace/Trace";
 export type { MetricsSummary } from "./utils/metrics";
+export { startTelemetry, telemetryConfig } from "./telemetry/setup";
+export type { Telemetry, TelemetryConfig } from "./telemetry/setup";
 export { setOutputMode } from "./utils/logger";
 export type { OutputMode } from "./utils/logger";

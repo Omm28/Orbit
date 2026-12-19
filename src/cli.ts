@@ -9,7 +9,7 @@ import "./loadEnv";
 import fs from "fs";
 import path from "path";
 import { Agent, summarizeResult } from "./agent/Agent";
-import { logToStderr, progress, setOutputMode } from "./utils/logger";
+import { logToStderr, logger, progress, setOutputMode } from "./utils/logger";
 import { PROVIDERS, missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
 import { readLine } from "./utils/hitl";
@@ -17,6 +17,7 @@ import { checkSettings, envFlag } from "./utils/env";
 import { loadPolicy } from "./agent/Policy";
 import { Secrets } from "./agent/secrets";
 import { VoicePanel } from "./voice/VoicePanel";
+import { Telemetry, startTelemetry } from "./telemetry/setup";
 import { Transcriber, geminiTranscriber } from "./voice/speech";
 
 function readSchema(file: string): object {
@@ -69,15 +70,21 @@ async function run(opts: CliOptions): Promise<number> {
       throw new UsageError(err.message);
     }
   }
-  const voice = transcribe ? await VoicePanel.open({ transcribe }) : undefined;
+  const telemetry = startTelemetry({ enabled: opts.otel || undefined });
   try {
-    return await runTask(opts, provider, outputSchema, voice);
+    const voice = transcribe ? await VoicePanel.open({ transcribe }) : undefined;
+    try {
+      return await runTask(opts, provider, outputSchema, voice, telemetry);
+    } finally {
+      await voice?.close();
+    }
   } finally {
-    await voice?.close();
+    // Sends the last spans; says so once if the collector could not be reached.
+    await telemetry?.shutdown();
   }
 }
 
-async function runTask(opts: CliOptions, provider: string, outputSchema: object | undefined, voice?: VoicePanel): Promise<number> {
+async function runTask(opts: CliOptions, provider: string, outputSchema: object | undefined, voice?: VoicePanel, telemetry?: Telemetry): Promise<number> {
   // Ask for the task only when someone is there to answer: at the keyboard, or in the voice window.
   const ask = !opts.nonInteractive && process.stdin.isTTY;
   let task = opts.task;
@@ -109,6 +116,11 @@ async function runTask(opts: CliOptions, provider: string, outputSchema: object 
     approve:     voice ? (question) => voice.approve(question) : undefined,
   });
   const result = await agent.run(task, { outputSchema });
+  if (result.traceId) {
+    const link = telemetry?.traceUrl(result.traceId);
+    progress.print(link ? `Phoenix  ${link}` : `OTel   trace ${result.traceId}`);
+    logger.info(`OpenTelemetry trace: ${link ?? result.traceId}`);
+  }
   if (voice) {
     await voice.done(result.success ? `Done. ${result.answer ?? ""}`.trim()
       : result.violation ? "Stopped before a risky action." : `Stopped: ${result.error ?? "the task failed"}.`);
@@ -116,7 +128,7 @@ async function runTask(opts: CliOptions, provider: string, outputSchema: object 
   }
 
   if (opts.json) {
-    const summary = { ...summarizeResult(result), tracePath: result.tracePath, metrics: result.metrics };
+    const summary = { ...summarizeResult(result), tracePath: result.tracePath, traceId: result.traceId, metrics: result.metrics };
     process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
   } else if (result.data !== undefined) {
     // The result itself goes to stdout in every output mode.

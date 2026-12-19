@@ -17,6 +17,8 @@ Options:
   --trace                 Write an HTML + JSON trace of the run
   --trace-dir <dir>       Where traces go (default ./traces)
   --record                Save a screen recording (.webm)
+  --otel                  Send an OpenTelemetry trace of the run (default: to Phoenix
+                          at localhost:6006; the same as ORBIT_OTEL=true)
   --voice                 Say the task, and answer Orbit's questions, out loud
                           (opens a small window; needs GEMINI_API_KEY for speech to text)
   --non-interactive       Never ask questions; blocked actions are refused
@@ -40,6 +42,7 @@ export interface CliOptions {
   trace:          boolean;
   traceDir?:      string;
   record:         boolean;
+  otel:           boolean;
   nonInteractive: boolean;
   voice:          boolean;
   json:           boolean;
@@ -70,6 +73,7 @@ export function parseCli(argv: string[]): CliCommand {
         trace:             { type: "boolean" },
         "trace-dir":       { type: "string" },
         record:            { type: "boolean" },
+        otel:              { type: "boolean" },
         "non-interactive": { type: "boolean" },
         voice:             { type: "boolean" },
         json:              { type: "boolean" },
@@ -113,6 +117,7 @@ export function parseCli(argv: string[]): CliCommand {
       trace:          values.trace ?? false,
       traceDir:       values["trace-dir"],
       record:         values.record ?? false,
+      otel:           values.otel ?? false,
       nonInteractive: values["non-interactive"] ?? false,
       voice:          values.voice ?? false,
       json:           values.json ?? false,
