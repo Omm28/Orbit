@@ -51,7 +51,7 @@ That opens the run in Phoenix. To trace every run without the flag, put `ORBIT_O
 If Phoenix isn't running, Orbit says so before the run starts and carries on: a trace that can't be sent never fails a task.
 
 ```
-   ! Could not send the OpenTelemetry trace to http://localhost:6006/v1/traces (nothing is listening on localhost:6006). Is Phoenix running? Start it with: phoenix serve
+   ! Can't send OpenTelemetry traces to http://localhost:6006/v1/traces (nothing is listening on localhost:6006). Is Phoenix running? Start it with: phoenix serve
 ```
 
 ## What you're looking at
@@ -202,7 +202,7 @@ await telemetry?.shutdown();                          // send what is left befor
 ORBIT_OTEL=true npm run eval -- --only signup,hard-pricing
 ```
 
-**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId`, left out when any part of that trace could not be sent. A server started before Phoenix, or one whose Phoenix stops, warns once that nothing is listening, drops the spans of runs made meanwhile, and sends traces again as soon as Phoenix answers (checked at most once a second).
+**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId`, left out when any part of that trace could not be sent. A server started before Phoenix, or one whose Phoenix stops, warns once that nothing is listening, drops the spans of runs made meanwhile, and sends traces again as soon as Phoenix answers (checked at most once a second). Each kind of problem is warned about once, so a server that started first still says so if Phoenix, once up, refuses its key.
 
 ## Questions Phoenix can answer
 
@@ -243,8 +243,8 @@ The **Traces** tab lists whole runs with their status, latency and cost, and **M
 
 | You see | What to do |
 | --- | --- |
-| `Could not send the OpenTelemetry trace … nothing is listening on localhost:6006` | Phoenix isn't running. Start it (see step 1) and run again. |
-| `Could not send … (Unauthorized). Check PHOENIX_API_KEY.` | The Phoenix needs a key, or a different one: set `PHOENIX_API_KEY`. |
+| `Can't send OpenTelemetry traces … nothing is listening on localhost:6006` | Phoenix isn't running. Start it (see step 1) and run again. |
+| `Can't send … (Unauthorized). Check PHOENIX_API_KEY.` | The Phoenix needs a key, or a different one: set `PHOENIX_API_KEY`. |
 | `… did not answer in time` or `… refused the trace` | Phoenix (or the collector) is up but the trace did not go in: check the address, and its own log. |
 | No `Phoenix` line after the run | Tracing isn't on: add `--otel` or `ORBIT_OTEL=true`, and check that `OTEL_SDK_DISABLED` isn't set. |
 | The link opens Phoenix but no trace | The trace was filed under another project: check `PHOENIX_PROJECT_NAME`, or open **Projects** in Phoenix. |

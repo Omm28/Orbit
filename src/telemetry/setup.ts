@@ -131,12 +131,15 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
 
   const config = telemetryConfig();
 
-  // Said once, when the first problem is found: at the start, or when a batch fails.
-  let warned = false;
+  // Said when a problem is found (at the start, or when a batch fails), once
+  // per kind: a collector that flaps warns once, but a server that started
+  // before Phoenix still hears about a bad key once Phoenix is up.
+  const warned = new Set<string>();
   const warn = (problem: string, unreachable = false) => {
-    if (warned) return;
-    warned = true;
-    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, unreachable, config)}`);
+    const hint = hintFor(problem, unreachable, config);
+    if (warned.has(hint)) return;
+    warned.add(hint);
+    logger.warn(`Can't send OpenTelemetry traces to ${config.endpoint} (${problem}). ${hint}`);
   };
 
   // Is anything listening? Checked at the start, then, while nothing is,
@@ -164,7 +167,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   };
 
   const exporter = new ReportingExporter(
-    new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }), downNow, wentDown, (problem) => warn(problem));
+    new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }), downNow, wentDown, warn);
   const provider = new NodeTracerProvider({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]:       config.service,
@@ -216,15 +219,16 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), wait); });
       try {
         const result = await Promise.race([provider.shutdown().then(() => "done" as const), timeout]);
-        if (result === "timeout") exporter.failure ??= "Request timed out";
+        // A failed batch has warned already; these are the ones only shutdown sees.
+        if (result === "timeout") warn("Request timed out");
       } catch (err) {
-        exporter.failure ??= err instanceof Error ? err.message : String(err);
+        // The provider passes on a failed batch's error, already warned about.
+        if (!exporter.failure) warn(err instanceof Error ? err.message : String(err));
       } finally {
         clearTimeout(timer);
         // Back to the no-op provider, so a later startTelemetry() can register again.
         trace.disable();
       }
-      if (exporter.failure) warn(exporter.failure);
     },
   };
   started = telemetry;
@@ -267,15 +271,15 @@ class ReportingExporter implements SpanExporter {
     /** What is wrong with the collector's address now; undefined when something listens. */
     private readonly downNow: () => Promise<string | undefined>,
     private readonly wentDown: (problem: string) => void,
-    /** Told of every failure as it happens (the warning is said once), not only at shutdown. */
-    private readonly onFailure: (problem: string) => void,
+    /** Told of every failure as it happens, not only at shutdown; unreachable when nothing listened. */
+    private readonly onFailure: (problem: string, unreachable: boolean) => void,
   ) {}
 
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
     const { ExportResultCode } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
-    const failed = (problem: string) => {
+    const failed = (problem: string, unreachable: boolean) => {
       this.failure ??= problem;
-      this.onFailure(problem);
+      this.onFailure(problem, unreachable);
       for (const span of spans) this.failedTraces.add(span.spanContext().traceId);
       for (const id of this.failedTraces) {
         if (this.failedTraces.size <= MAX_FAILED_TRACES) break;
@@ -284,13 +288,13 @@ class ReportingExporter implements SpanExporter {
     };
     void this.downNow().then((problem) => {
       if (problem) {
-        failed(problem);
+        failed(problem, true);
         return done({ code: ExportResultCode.FAILED, error: new Error(problem) });
       }
       this.inner.export(spans, (result) => {
         if (result.code !== ExportResultCode.SUCCESS) {
           const problem = result.error?.message ?? "export failed";
-          failed(problem);
+          failed(problem, false);
           if (/ECONNREFUSED/.test(problem)) this.wentDown(problem);
         }
         done(result);

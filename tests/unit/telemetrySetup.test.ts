@@ -105,7 +105,7 @@ describe("startTelemetry", () => {
     // Said at the start, before the run.
     expect(await telemetry.reachable).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ` +
+    expect(warn.mock.calls[0][0]).toBe(`Can't send OpenTelemetry traces to http://127.0.0.1:${port}/v1/traces ` +
       `(nothing is listening on 127.0.0.1:${port}). Is Phoenix running? Start it with: phoenix serve`);
     // No link to a trace that never got there.
     expect(await telemetry.traceLine("0af7651916cd43dd8448eb211c80319c")).toBeUndefined();
@@ -146,7 +146,7 @@ describe("startTelemetry", () => {
       server.close();
     }
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ${said}`);
+    expect(warn.mock.calls[0][0]).toBe(`Can't send OpenTelemetry traces to http://127.0.0.1:${port}/v1/traces ${said}`);
   }, 15_000);
 });
 
@@ -197,6 +197,31 @@ describe("flush(traceId): did this run's trace get there?", () => {
       expect(received.join("")).toContain("after up");
       expect(await telemetry.traceLine(afterUp.traceId!)).toContain(afterUp.traceId);
       await telemetry.shutdown();
+    } finally {
+      server.close();
+    }
+  }, 15_000);
+
+  it("warns once per kind of problem: down at the start, then a bad key once Phoenix is up", async () => {
+    const port = await freePort();
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const telemetry = startTelemetry({ enabled: true })!;
+    expect(await telemetry.reachable).toBe(false);
+    expect(await telemetry.flush(run("while down").traceId!)).toBe(false);
+    expect(await telemetry.flush(run("still down").traceId!)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/Is Phoenix running\?/);
+
+    const { server } = collector(() => 401);
+    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_100)); // past the once-a-second re-check
+      expect(await telemetry.flush(run("bad key").traceId!)).toBe(false);
+      expect(await telemetry.flush(run("bad key again").traceId!)).toBe(false);
+      await telemetry.shutdown();
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[1][0]).toMatch(/\(Unauthorized\)\. Check PHOENIX_API_KEY\.$/);
     } finally {
       server.close();
     }
