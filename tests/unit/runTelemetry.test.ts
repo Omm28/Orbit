@@ -44,7 +44,7 @@ describe("RunTelemetry with no OpenTelemetry SDK registered", () => {
 describe("RunTelemetry", () => {
   let rec: SpanRecorder;
   beforeEach(() => { rec = recordSpans(); });
-  afterEach(async () => { delete process.env.ORBIT_OTEL_CONTENT; await rec.stop(); });
+  afterEach(async () => { delete process.env.ORBIT_OTEL_CONTENT; vi.unstubAllEnvs(); await rec.stop(); });
 
   it("builds one trace: run → step → model call and action → guardrail, each with its OpenInference kind", async () => {
     const t = new RunTelemetry("Delete my account", noMask, INFO);
@@ -245,7 +245,6 @@ describe("RunTelemetry", () => {
     const all = JSON.stringify(rec.spans().map((s) => [s.attributes, s.events, s.status]));
     for (const piece of ["bcdef", "123456", "tok-"]) expect(all).not.toContain(piece);
     expect(rec.one("orbit.run").attributes["orbit.error"]).toBe("Typing f••••••iled: •••••• rejected");
-    vi.unstubAllEnvs();
   });
 
   it("files the run under the caller's active span, so an eval or a request can hold it", () => {
