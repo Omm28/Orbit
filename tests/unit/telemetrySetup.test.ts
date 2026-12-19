@@ -134,7 +134,10 @@ describe("startTelemetry", () => {
     try {
       const telemetry = startTelemetry({ enabled: true })!;
       expect(await telemetry.reachable).toBe(true);
-      new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 }).endRun({ success: true, steps: 0 });
+      const run = new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
+      run.endRun({ success: true, steps: 0 });
+      // No link to a trace that did not go in.
+      expect(await telemetry.traceLine(run.traceId!)).toBeUndefined();
       await telemetry.shutdown();
     } finally {
       server.closeAllConnections();

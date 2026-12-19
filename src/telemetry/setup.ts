@@ -52,8 +52,8 @@ export interface Telemetry {
   traceUrl(traceId: string): string | undefined;
   /**
    * The line to print after a run: the Phoenix link, or the trace id for
-   * another collector. Undefined when the collector could not be reached at
-   * the start, since the trace never got there (the warning said so).
+   * another collector. Sends the run's spans first, and is undefined when
+   * they did not get there (the warning says why).
    */
   traceLine(traceId: string): Promise<string | undefined>;
   /** Sends the spans finished so far, waiting at most a few seconds. Never throws. */
@@ -154,16 +154,17 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     reachable,
     traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
     async traceLine(traceId) {
-      if (!(await reachable)) return undefined;
+      await telemetry.flush();
+      if (!(await reachable) || exporter.failure) return undefined;
       const link = telemetry.traceUrl(traceId);
       return link ? `Phoenix  ${link}` : `OTel     trace ${traceId}`;
     },
     async flush() {
       if (started !== telemetry || !(await reachable)) return;
       let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, FLUSH_TIMEOUT_MS); });
+      const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), FLUSH_TIMEOUT_MS); });
       try {
-        await Promise.race([provider.forceFlush(), timeout]);
+        if (await Promise.race([provider.forceFlush().then(() => "done" as const), timeout]) === "timeout") exporter.failure ??= "Request timed out";
       } catch {
         // The exporter records the failure; shutdown() reports it.
       } finally {
@@ -173,13 +174,14 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     async shutdown() {
       if (started !== telemetry) return;
       started = undefined;
-      // Nothing answered at the start: don't sit through the exporter's retries.
-      const wait = (await reachable) ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
+      // Nothing answered at the start, or sending already failed: don't sit
+      // through the exporter's retries.
+      const wait = (await reachable) && !exporter.failure ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), wait); });
       try {
         const result = await Promise.race([provider.shutdown().then(() => "done" as const), timeout]);
-        if (result === "timeout") exporter.failure ??= "timed out";
+        if (result === "timeout") exporter.failure ??= "Request timed out";
       } catch (err) {
         exporter.failure ??= err instanceof Error ? err.message : String(err);
       } finally {

@@ -88,7 +88,7 @@ From the start of a run to Phoenix, step by step:
 2. **`Agent.run()`** checks whether any SDK is registered (see [registered.ts](../src/telemetry/registered.ts)). If one is, it creates a **`RunTelemetry`** for the run. If none is, it skips tracing entirely, so a run without tracing loads no OpenTelemetry code at all.
 3. **`RunTelemetry`** ([RunTelemetry.ts](../src/telemetry/RunTelemetry.ts)) opens the `orbit.run` span. As the loop in [AgentRun.ts](../src/agent/AgentRun.ts) works, it adds a span for each step, each model call and each action, plus a span for each guardrail that stops something. It masks every string with the run's secrets before setting it.
 4. **The model call** gets its span from a wrapper around the model client. That wrapper sits *inside* the secrets' masking wrapper, so the messages it records are the masked ones the model actually received.
-5. **The SDK** batches finished spans and sends them every second over OTLP/HTTP as protobuf. When the run ends, `shutdown()` sends the rest (waiting at most a few seconds) and the CLI prints the link.
+5. **The SDK** batches finished spans and sends them every second over OTLP/HTTP as protobuf. When the run ends, the CLI sends the rest (waiting at most a few seconds) and prints the link only if they arrived; otherwise one warning says why.
 6. **Phoenix** stores the spans in the `orbit` project, and its `/redirects/traces/<id>` page opens the trace the link names.
 
 ## What each span records
