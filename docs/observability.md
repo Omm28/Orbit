@@ -202,7 +202,7 @@ await telemetry?.shutdown();                          // send what is left befor
 ORBIT_OTEL=true npm run eval -- --only signup,hard-pricing
 ```
 
-**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId`, left out when any part of that trace could not be sent. A server started before Phoenix, or one whose Phoenix stops, warns once that nothing is listening, drops the spans of runs made meanwhile, and sends traces again as soon as Phoenix answers (checked at most once a second). Each kind of problem is warned about once, so a server that started first still says so if Phoenix, once up, refuses its key.
+**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId`, left out when any part of that trace could not be sent. A server started before Phoenix, or one whose Phoenix stops, warns once that nothing is listening, drops the spans of runs made meanwhile, and sends traces again as soon as Phoenix answers (checked at most once a second). An outage of only a few seconds may not be noticed at all: the exporter's own retries then deliver the trace, and that call's result waits for them. Each kind of problem is warned about once, so a server that started first still says so if Phoenix, once up, refuses its key.
 
 ## Questions Phoenix can answer
 
