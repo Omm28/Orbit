@@ -22,11 +22,15 @@ import { startTelemetry } from "../telemetry/setup";
 logToStderr();
 
 async function main(): Promise<void> {
-  // ORBIT_OTEL=true in the client's env: each browse call becomes a trace.
-  // Spans are sent every second, so a call's trace is out soon after it ends.
-  startTelemetry();
-  const server = createOrbitMcpServer();
-  await server.connect(new StdioServerTransport());
+  // ORBIT_OTEL=true in the client's env: each browse call becomes a trace,
+  // sent before its result is returned, since a client may stop the server
+  // straight after.
+  const telemetry = startTelemetry();
+  const server = createOrbitMcpServer({ afterRun: telemetry && (() => telemetry.flush()) });
+  const transport = new StdioServerTransport();
+  // The client closed the connection: send what is left and say if it could not go.
+  process.stdin.once("end", () => { void telemetry?.shutdown().finally(() => process.exit(0)); });
+  await server.connect(transport);
   logger.info(`Orbit MCP server ready on stdio (tool: browse). Files go under ${root}.`);
 }
 
