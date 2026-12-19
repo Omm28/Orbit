@@ -58,9 +58,9 @@ export interface Telemetry {
   traceLine(traceId: string): Promise<string | undefined>;
   /**
    * Sends the spans finished so far, waiting at most a few seconds. True if
-   * every batch since the last flush got there. Never throws.
+   * every span of this trace that was sent got there. Never throws.
    */
-  flush(): Promise<boolean>;
+  flush(traceId: string): Promise<boolean>;
   /** Sends the spans still waiting and stops; warns once if any could not be sent. Never throws. */
   shutdown(): Promise<void>;
 }
@@ -71,7 +71,7 @@ export interface Telemetry {
  */
 function hintFor(problem: string, unreachable: boolean, config: TelemetryConfig): string {
   const name = config.phoenixUrl ? "Phoenix" : "The collector";
-  if (unreachable) return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
+  if (unreachable || /ECONNREFUSED/.test(problem)) return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
   if (/unauthori[sz]ed|forbidden|\b40[13]\b/i.test(problem)) {
     return config.phoenixUrl ? "Check PHOENIX_API_KEY." : "Check the auth header in OTEL_EXPORTER_OTLP_HEADERS.";
   }
@@ -128,7 +128,41 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = require("@opentelemetry/semantic-conventions") as typeof import("@opentelemetry/semantic-conventions");
 
   const config = telemetryConfig();
-  const exporter = new ReportingExporter(new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }));
+
+  // Said once, at the start or at the end, whichever finds the problem first.
+  let warned = false;
+  const warn = (problem: string, unreachable = false) => {
+    if (warned) return;
+    warned = true;
+    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, unreachable, config)}`);
+  };
+
+  // Is anything listening? Checked at the start, then, while nothing is,
+  // again before sending, once a second at most: a long-running process (the
+  // MCP server) may start before Phoenix does, or Phoenix may stop. While
+  // nothing listens, spans are dropped at once instead of retried, which
+  // would hold up the exit by seconds.
+  let down: Promise<string | undefined> = canConnect(config.endpoint);
+  let checkedAt = Date.now();
+  const reachable = down.then((problem) => {
+    if (problem) warn(problem, true);
+    return !problem;
+  });
+  const downNow = async (): Promise<string | undefined> => {
+    if ((await down) && Date.now() - checkedAt >= CONNECT_TIMEOUT_MS) {
+      checkedAt = Date.now();
+      down = canConnect(config.endpoint);
+    }
+    return down;
+  };
+  const wentDown = (problem: string) => {
+    down = Promise.resolve(problem);
+    checkedAt = Date.now();
+    warn(problem, true);
+  };
+
+  const exporter = new ReportingExporter(
+    new OTLPTraceExporter({ url: config.endpoint, headers: config.headers, timeoutMillis: FLUSH_TIMEOUT_MS }), downNow, wentDown);
   const provider = new NodeTracerProvider({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]:       config.service,
@@ -141,43 +175,17 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   provider.register();
   logger.info(`Sending OpenTelemetry traces to ${config.endpoint} (project "${config.project}").`);
 
-  // Said once, at the start or at the end, whichever finds the problem first.
-  let warned = false;
-  const warn = (problem: string, unreachable = false) => {
-    if (warned) return;
-    warned = true;
-    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, unreachable, config)}`);
-  };
-  const reachable = canConnect(config.endpoint).then((problem) => {
-    if (problem) warn(problem, true);
-    return !problem;
-  });
-  // Whether the collector answers now. A long-running process (the MCP
-  // server) may start before Phoenix does: checked again, once a second at
-  // most, until it answers.
-  let answering = reachable;
-  let checkedAt = 0;
-  const answersNow = async (): Promise<boolean> => {
-    if (await answering) return true;
-    if (Date.now() - checkedAt >= CONNECT_TIMEOUT_MS) {
-      checkedAt = Date.now();
-      answering = canConnect(config.endpoint).then((problem) => !problem);
-    }
-    return answering;
-  };
-
   const telemetry: Telemetry = {
     config,
     reachable,
     traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
     async traceLine(traceId) {
-      if (!(await telemetry.flush())) return undefined;
+      if (!(await telemetry.flush(traceId))) return undefined;
       const link = telemetry.traceUrl(traceId);
       return link ? `Phoenix  ${link}` : `OTel     trace ${traceId}`;
     },
-    async flush() {
-      // Nothing listening: don't sit through the exporter's retries.
-      if (started !== telemetry || !(await answersNow())) return false;
+    async flush(traceId) {
+      if (started !== telemetry) return false;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), FLUSH_TIMEOUT_MS); });
       try {
@@ -185,15 +193,15 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
           exporter.failure ??= "Request timed out";
           return false;
         }
-        // Every batch since the last flush, so a trace sent in parts counts
-        // only if all its parts got there; and only those, so a server that
-        // runs for days can lose one batch and send the next.
-        return !exporter.failedSinceFlush;
+        // This trace's own batches: another run's failure (one made while
+        // Phoenix was down, say) says nothing about this one. And not while
+        // nothing is listening, whatever was or wasn't sent.
+        return !exporter.failedTraces.has(traceId) && !(await downNow());
       } catch {
         return false; // the exporter recorded why; shutdown() reports it
       } finally {
         clearTimeout(timer);
-        exporter.failedSinceFlush = false;
+        exporter.failedTraces.delete(traceId);
       }
     },
     async shutdown() {
@@ -201,7 +209,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
       started = undefined;
       // Nothing answered at the start, or sending already failed: don't sit
       // through the exporter's retries.
-      const wait = (await answersNow()) && !exporter.failure ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
+      const wait = !(await downNow()) && !exporter.failure ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), wait); });
       try {
@@ -240,23 +248,48 @@ function canConnect(url: string): Promise<string | undefined> {
   });
 }
 
-/** Passes spans on, remembering the first failure so the run can say so once. */
-class ReportingExporter implements SpanExporter {
-  /** The first failure, for the one warning. */
-  failure?: string;
-  /** Whether an export failed since flush() last asked. */
-  failedSinceFlush = false;
+/** At most this many failed trace ids are remembered (a server that runs for weeks). */
+const MAX_FAILED_TRACES = 1_000;
 
-  constructor(private readonly inner: SpanExporter) {}
+/**
+ * Passes spans on; drops them at once while nothing is listening; remembers
+ * the first failure, for the one warning, and which traces lost spans.
+ */
+class ReportingExporter implements SpanExporter {
+  failure?: string;
+  /** Traces with a batch that did not get there, until flush() asks about them. */
+  readonly failedTraces = new Set<string>();
+
+  constructor(
+    private readonly inner: SpanExporter,
+    /** What is wrong with the collector's address now; undefined when something listens. */
+    private readonly downNow: () => Promise<string | undefined>,
+    private readonly wentDown: (problem: string) => void,
+  ) {}
 
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
     const { ExportResultCode } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
-    this.inner.export(spans, (result) => {
-      if (result.code !== ExportResultCode.SUCCESS) {
-        this.failedSinceFlush = true;
-        this.failure ??= result.error?.message ?? "export failed";
+    const failed = (problem: string) => {
+      this.failure ??= problem;
+      for (const span of spans) this.failedTraces.add(span.spanContext().traceId);
+      for (const id of this.failedTraces) {
+        if (this.failedTraces.size <= MAX_FAILED_TRACES) break;
+        this.failedTraces.delete(id);
       }
-      done(result);
+    };
+    void this.downNow().then((problem) => {
+      if (problem) {
+        failed(problem);
+        return done({ code: ExportResultCode.FAILED, error: new Error(problem) });
+      }
+      this.inner.export(spans, (result) => {
+        if (result.code !== ExportResultCode.SUCCESS) {
+          const problem = result.error?.message ?? "export failed";
+          failed(problem);
+          if (/ECONNREFUSED/.test(problem)) this.wentDown(problem);
+        }
+        done(result);
+      });
     });
   }
 

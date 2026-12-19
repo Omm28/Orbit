@@ -148,66 +148,137 @@ describe("startTelemetry", () => {
   }, 15_000);
 });
 
-describe("flush(): did the run's trace get there?", () => {
+describe("flush(traceId): did this run's trace get there?", () => {
   const run = (task: string) => {
     const t = new RunTelemetry(task, (x) => x, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
     t.endRun({ success: true, steps: 0 });
     return t;
   };
-
-  it("yes, once a collector that was not running at the start is up (an MCP server started before Phoenix)", async () => {
-    // Find a free port, leave it closed for the start-up check, then listen on it.
+  const freePort = async () => {
     const probe = net.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const { port } = probe.address() as AddressInfo;
     await new Promise((resolve) => probe.close(resolve));
-    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
-    vi.spyOn(logger, "warn").mockImplementation(() => {});
-    const telemetry = startTelemetry({ enabled: true })!;
-    expect(await telemetry.reachable).toBe(false);
-
+    return port;
+  };
+  const collector = (answer: () => number = () => 200) => {
     const received: string[] = [];
     const server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => { received.push(Buffer.concat(chunks).toString("latin1")); res.writeHead(200).end(); });
+      req.on("end", () => {
+        const status = answer();
+        if (status === 200) received.push(Buffer.concat(chunks).toString("latin1"));
+        res.writeHead(status).end();
+      });
     });
+    return { server, received };
+  };
+  // Another trace's id: flushing for it sends whatever is waiting.
+  const OTHER = "0".repeat(31) + "1";
+
+  it("no for a run made while Phoenix was down, then yes for the next one once it is up (an MCP server started first)", async () => {
+    const port = await freePort();
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const telemetry = startTelemetry({ enabled: true })!;
+    expect(await telemetry.reachable).toBe(false);
+    const whileDown = run("while down");
+    expect(await telemetry.flush(whileDown.traceId!)).toBe(false);
+
+    const { server, received } = collector();
     await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
     try {
       await new Promise((resolve) => setTimeout(resolve, 1_100)); // past the once-a-second re-check
-      const t = run("late collector");
-      expect(await telemetry.flush()).toBe(true);
-      expect(received.join("")).toContain("late collector");
-      expect(await telemetry.traceLine(t.traceId!)).toContain(t.traceId);
+      const afterUp = run("after up");
+      expect(await telemetry.flush(afterUp.traceId!)).toBe(true);
+      expect(received.join("")).toContain("after up");
+      expect(await telemetry.traceLine(afterUp.traceId!)).toContain(afterUp.traceId);
       await telemetry.shutdown();
     } finally {
       server.close();
     }
   }, 15_000);
 
-  it("no, when any batch of it was refused; and yes again for the next run once batches go in", async () => {
-    let refuse = true;
-    const server = http.createServer((req, res) => {
-      req.resume();
-      req.on("end", () => res.writeHead(refuse ? 400 : 200).end());
-    });
+  it("no when part of the trace was refused; another run's refusal does not count against it", async () => {
+    let status = 400;
+    const { server } = collector(() => status);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     vi.spyOn(logger, "warn").mockImplementation(() => {});
     const telemetry = startTelemetry({ enabled: true })!;
     try {
-      run("first part");
-      await new Promise((resolve) => setTimeout(resolve, 1_500)); // the 1-second batch goes out, refused
-      refuse = false;
-      run("second part");
-      expect(await telemetry.flush()).toBe(false); // the second part went in; the first did not
-      run("next run");
-      expect(await telemetry.flush()).toBe(true);
+      // A run whose first step goes out (refused) before the rest (accepted).
+      const split = new RunTelemetry("split", (x) => x, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
+      split.startStep(1);
+      split.endStep("ok");
+      const refused = run("refused whole");
+      await telemetry.flush(OTHER);
+      status = 200;
+      split.endRun({ success: true, steps: 1 });
+      expect(await telemetry.flush(split.traceId!)).toBe(false);
+      // Refused earlier, asked about only now: still no.
+      expect(await telemetry.flush(refused.traceId!)).toBe(false);
+      const next = run("next");
+      expect(await telemetry.flush(next.traceId!)).toBe(true);
       await telemetry.shutdown();
     } finally {
       server.close();
     }
   }, 15_000);
+
+  it("notices Phoenix stopping mid-life: says to start it, and drops later spans without retrying", async () => {
+    const { server } = collector();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const telemetry = startTelemetry({ enabled: true })!;
+    const before = run("before");
+    expect(await telemetry.flush(before.traceId!)).toBe(true);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+
+    const during = run("while stopped");
+    expect(await telemetry.flush(during.traceId!)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/ECONNREFUSED.*\)\. Is Phoenix running\? Start it with: phoenix serve$/);
+    // Known to be down now: the next run's spans are dropped at once.
+    const started = Date.now();
+    const later = run("later");
+    expect(await telemetry.flush(later.traceId!)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(500);
+    await telemetry.shutdown();
+  }, 20_000);
+
+  it("does not hold up the exit when nothing is listening, however long the run", () => {
+    // A fresh process, timed to its exit: the exporter's retry timers used to keep it alive for seconds.
+    const root = path.join(__dirname, "../..");
+    const script = `
+      require("ts-node").register({ transpileOnly: true });
+      const { startTelemetry } = require("./src/telemetry/setup");
+      const { RunTelemetry } = require("./src/telemetry/RunTelemetry");
+      const telemetry = startTelemetry({ enabled: true });
+      const t = new RunTelemetry("t", (x) => x, { runId: "r", model: "m", provider: "gemini", maxSteps: 3 });
+      let step = 0;
+      const timer = setInterval(() => {
+        // Three steps, a second apart: each batch goes out while nothing listens.
+        if (++step <= 3) { t.startStep(step); t.endStep("ok"); return; }
+        clearInterval(timer);
+        t.endRun({ success: true, steps: 3 });
+        telemetry.shutdown().then(() => { globalThis.shutdownAt = Date.now(); console.log("SHUTDOWN " + Date.now()); });
+      }, 1000);`;
+    const port = 9; // discard: nothing listens
+    const started = Date.now();
+    const out = execFileSync(process.execPath, ["-e", script], {
+      cwd: root, env: { ...process.env, PHOENIX_COLLECTOR_ENDPOINT: `http://127.0.0.1:${port}`, ORBIT_OTEL: "" },
+    }).toString();
+    const exitedAt = Date.now();
+    const shutdownAt = Number(out.split("\n").find((l) => l.startsWith("SHUTDOWN "))!.slice("SHUTDOWN ".length));
+    expect(shutdownAt - started).toBeLessThan(12_000);
+    // Nothing left running once shutdown() is done.
+    expect(exitedAt - shutdownAt).toBeLessThan(1_000);
+  }, 30_000);
 });
 
 describe("startTelemetry's settings check", () => {

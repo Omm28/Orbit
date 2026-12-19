@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   // sent before its result is returned, since a client may stop the server
   // straight after.
   const telemetry = startTelemetry();
-  const server = createOrbitMcpServer({ afterRun: telemetry && (() => telemetry.flush()) });
+  const server = createOrbitMcpServer({ afterRun: telemetry && ((traceId) => telemetry.flush(traceId)) });
   const transport = new StdioServerTransport();
   // The client closed the connection: once a run in progress has finished
   // (so its trace is whole), send what is left and say if it could not go.

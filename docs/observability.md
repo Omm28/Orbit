@@ -202,7 +202,7 @@ await telemetry?.shutdown();                          // send what is left befor
 ORBIT_OTEL=true npm run eval -- --only signup,hard-pricing
 ```
 
-**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId` (left out when the trace could not be sent). A server started before Phoenix warns once that nothing is listening, then sends its traces as soon as Phoenix is up.
+**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId`, left out when any part of that trace could not be sent. A server started before Phoenix, or one whose Phoenix stops, warns once that nothing is listening, drops the spans of runs made meanwhile, and sends traces again as soon as Phoenix answers (checked at most once a second).
 
 ## Questions Phoenix can answer
 
@@ -227,7 +227,8 @@ The **Traces** tab lists whole runs with their status, latency and cost, and **M
 - **Parents are passed explicitly.** Each span is created under the run's or the step's context directly, not whatever happens to be "active". The tree is right even in an app that never registered a context manager.
 - **Masking happens where a string becomes an attribute.** It is one function every attribute goes through, with tests that fail when it is bypassed. Masking at the exporter would be too late, because spans can be read by other processors first, and masking only at each call site would be easy to miss once.
 - **A guardrail gets a span only when it stops something.** A span for every passed check would double the size of every trace and say nothing. The ones that fire are the ones worth seeing, together with how long the answer took (the span lasts while Orbit waits for you).
-- **A collector that's down is found before the run, not after.** A one-second connection check at start-up warns at once and lets the end of the run skip the exporter's retries, which would otherwise hold up exit by about four seconds.
+- **A collector that's down costs nothing.** A one-second connection check at start-up warns before the run. While nothing is listening, spans are dropped at once instead of retried: the exporter's retries would otherwise keep the process alive for seconds after the run (a test times this in a fresh process). When a collector that was up stops, the first batch to fail still waits out one request (up to five seconds); later ones are dropped at once.
+- **Delivery is judged per trace.** The CLI prints a link, and the MCP server returns a trace id, only when every batch of that run's trace went in. One run's lost spans don't count against the next.
 - **Versions are pinned to what Node 20 runs.** Newer OpenTelemetry exporters (0.300+) require Node 22, and the SDK 2.x line requires `@opentelemetry/api` below 1.10. `package.json` pins the newest versions that fit both.
 
 ## Limits

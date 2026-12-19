@@ -22,7 +22,7 @@ export interface OrbitMcpOptions {
    * trace (see stdio.ts). False when it could not be sent; the result then
    * carries no trace id.
    */
-  afterRun?: () => Promise<boolean>;
+  afterRun?: (traceId: string) => Promise<boolean>;
 }
 
 /** The server, and a way to wait for the run in progress, if any. */
@@ -60,7 +60,7 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
         const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, nonInteractive: true });
         const result = await agent.run(task, { outputSchema });
         // A client may close the server as soon as it has the result.
-        const sent = options.afterRun ? await options.afterRun() : true;
+        const sent = result.traceId && options.afterRun ? await options.afterRun(result.traceId) : true;
         return sent ? result : { ...result, traceId: undefined };
       });
       queue = run.catch(() => undefined);
