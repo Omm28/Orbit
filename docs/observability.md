@@ -199,7 +199,7 @@ await telemetry?.shutdown();                          // send what is left befor
 ORBIT_OTEL=true npm run eval -- --only signup,hard-pricing
 ```
 
-**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId` (left out when the trace could not be sent).
+**MCP server.** Add `"ORBIT_OTEL": "true"` to the server's `env` in your MCP client's config, and each `browse` call becomes a trace. The trace is sent before the result is returned, so a client that stops the server right after loses nothing, and the result carries its `traceId` (left out when the trace could not be sent). A server started before Phoenix warns once that nothing is listening, then sends its traces as soon as Phoenix is up.
 
 ## Questions Phoenix can answer
 

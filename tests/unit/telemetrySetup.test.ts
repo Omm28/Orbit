@@ -148,6 +148,68 @@ describe("startTelemetry", () => {
   }, 15_000);
 });
 
+describe("flush(): did the run's trace get there?", () => {
+  const run = (task: string) => {
+    const t = new RunTelemetry(task, (x) => x, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
+    t.endRun({ success: true, steps: 0 });
+    return t;
+  };
+
+  it("yes, once a collector that was not running at the start is up (an MCP server started before Phoenix)", async () => {
+    // Find a free port, leave it closed for the start-up check, then listen on it.
+    const probe = net.createServer();
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+    const { port } = probe.address() as AddressInfo;
+    await new Promise((resolve) => probe.close(resolve));
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const telemetry = startTelemetry({ enabled: true })!;
+    expect(await telemetry.reachable).toBe(false);
+
+    const received: string[] = [];
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => { received.push(Buffer.concat(chunks).toString("latin1")); res.writeHead(200).end(); });
+    });
+    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_100)); // past the once-a-second re-check
+      const t = run("late collector");
+      expect(await telemetry.flush()).toBe(true);
+      expect(received.join("")).toContain("late collector");
+      expect(await telemetry.traceLine(t.traceId!)).toContain(t.traceId);
+      await telemetry.shutdown();
+    } finally {
+      server.close();
+    }
+  }, 15_000);
+
+  it("no, when any batch of it was refused; and yes again for the next run once batches go in", async () => {
+    let refuse = true;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => res.writeHead(refuse ? 400 : 200).end());
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const telemetry = startTelemetry({ enabled: true })!;
+    try {
+      run("first part");
+      await new Promise((resolve) => setTimeout(resolve, 1_500)); // the 1-second batch goes out, refused
+      refuse = false;
+      run("second part");
+      expect(await telemetry.flush()).toBe(false); // the second part went in; the first did not
+      run("next run");
+      expect(await telemetry.flush()).toBe(true);
+      await telemetry.shutdown();
+    } finally {
+      server.close();
+    }
+  }, 15_000);
+});
+
 describe("startTelemetry's settings check", () => {
   it("rejects a bad ORBIT_OTEL_CONTENT before anything runs", () => {
     process.env.ORBIT_OTEL_CONTENT = "nope";
