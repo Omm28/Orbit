@@ -81,8 +81,8 @@ export class RunTelemetry {
   readonly traceId?: string;
   private step?: { span: Span; context: Context; number: number };
   private page?: PageSnapshot;
-  /** What the model typed into password fields this step, to hide wherever it repeats it. */
-  private typedThisStep = new Set<string>();
+  /** What the model typed into password fields so far, to hide wherever it repeats it later. */
+  private typedPasswords = new Set<string>();
   private ended = false;
   /** Prompt and reply text on the model spans. Off with ORBIT_OTEL_CONTENT=false. */
   private readonly content: boolean;
@@ -118,7 +118,6 @@ export class RunTelemetry {
     this.set(span, { [SC.OPENINFERENCE_SPAN_KIND]: OpenInferenceSpanKind.CHAIN, "orbit.step": number });
     this.step = { span, context: trace.setSpan(this.runContext, span), number };
     this.page = undefined;
-    this.typedThisStep.clear();
   }
 
   /** The page the model is about to be shown, already masked. */
@@ -245,15 +244,15 @@ export class RunTelemetry {
   }
 
   /**
-   * The text with whatever the model typed into a password field this step
-   * replaced by dots. The model's raw reply (and a repair round's copy of
+   * The text with whatever the model has typed into a password field in
+   * this run replaced by dots. The model's raw reply (and a repair round's copy of
    * it) holds that text as written, and its reason or plan may repeat it;
    * the prompt never does.
    */
   private hideTyped(text: string): string {
-    if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedThisStep.add(typed);
+    if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedPasswords.add(typed);
     let out = text;
-    for (const typed of this.typedThisStep) {
+    for (const typed of this.typedPasswords) {
       // As it appears inside the JSON reply: escaped.
       const escaped = JSON.stringify(typed).slice(1, -1);
       out = out.split(escaped).join(DOTS);
