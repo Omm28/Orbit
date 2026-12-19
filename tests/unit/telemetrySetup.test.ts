@@ -345,6 +345,23 @@ describe("startTelemetry's settings check", () => {
     }
   });
 
+  it("never prints a user name or password written into the collector URL", async () => {
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = "http://user:s3cret-pw@127.0.0.1:9/";
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    try {
+      const telemetry = startTelemetry({ enabled: true })!;
+      await telemetry.reachable;
+      const said = JSON.stringify([warn.mock.calls, info.mock.calls, telemetry.traceUrl("0af7651916cd43dd8448eb211c80319c")]);
+      expect(said).not.toContain("s3cret");
+      expect(said).not.toContain("user@");
+      expect(telemetry.traceUrl("0af7651916cd43dd8448eb211c80319c")).toBe("http://127.0.0.1:9/redirects/traces/0af7651916cd43dd8448eb211c80319c");
+      await telemetry.shutdown();
+    } finally {
+      delete process.env.PHOENIX_COLLECTOR_ENDPOINT;
+    }
+  });
+
   // .invalid never resolves: no test reaches the internet.
   it.each(["http://localhost:6006", "https://phoenix.example.invalid/s/me", "http://127.0.0.1:4318/"])("accepts %s", async (value) => {
     process.env.PHOENIX_COLLECTOR_ENDPOINT = value;

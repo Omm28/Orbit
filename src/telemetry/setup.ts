@@ -120,6 +120,18 @@ function checkUrls(env: NodeJS.ProcessEnv = process.env): void {
   }
 }
 
+/** A URL as printed: without a user name or password, which are sent but never shown. */
+function shown(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.username && !parsed.password) return url;
+    parsed.username = parsed.password = "";
+    return parsed.href.replace(/\/$/, url.endsWith("/") ? "/" : "");
+  } catch {
+    return url;
+  }
+}
+
 let started: Telemetry | undefined;
 
 /**
@@ -159,7 +171,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     const hint = hintFor(problem, unreachable, config);
     if (warned.has(hint)) return;
     warned.add(hint);
-    logger.warn(`Can't send OpenTelemetry traces to ${config.endpoint} (${problem}). ${hint}`);
+    logger.warn(`Can't send OpenTelemetry traces to ${shown(config.endpoint)} (${problem}). ${hint}`);
   };
 
   // Is anything listening? Checked at the start, then, while nothing is,
@@ -198,12 +210,12 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     spanProcessors: [new BatchSpanProcessor(exporter, { scheduledDelayMillis: 1_000 })],
   });
   provider.register();
-  logger.info(`Sending OpenTelemetry traces to ${config.endpoint} (project "${config.project}").`);
+  logger.info(`Sending OpenTelemetry traces to ${shown(config.endpoint)} (project "${config.project}").`);
 
   const telemetry: Telemetry = {
     config,
     reachable,
-    traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
+    traceUrl: (traceId) => config.phoenixUrl && `${shown(config.phoenixUrl)}/redirects/traces/${traceId}`,
     async traceLine(traceId) {
       if (!(await telemetry.flush(traceId))) return undefined;
       const link = telemetry.traceUrl(traceId);
