@@ -27,6 +27,7 @@ import { LLMClient, LLMReply } from "../llm/LLMClient";
 import { AgentAction, ChatMessage, PageSnapshot, Subtask } from "../types";
 import { redact } from "../agent/describe";
 import { envFlag } from "../utils/env";
+import { logger } from "../utils/logger";
 
 const TRACER = "orbit";
 const VERSION: string = require("../../package.json").version;
@@ -59,6 +60,20 @@ export interface RunEnd {
   costUsd?:    number;
 }
 
+/**
+ * ORBIT_OTEL_CONTENT. startTelemetry() rejects a bad value up front; an app
+ * with its own SDK gets a warning, and prompts are left out, rather than a
+ * run that fails over a tracing setting.
+ */
+function contentSetting(): boolean {
+  try {
+    return envFlag("ORBIT_OTEL_CONTENT", true);
+  } catch (err) {
+    logger.warn(`${err instanceof Error ? err.message : String(err)} Prompts and replies are left out of the trace.`);
+    return false;
+  }
+}
+
 export class RunTelemetry {
   private readonly runSpan: Span;
   private readonly runContext: Context;
@@ -75,7 +90,7 @@ export class RunTelemetry {
    *   once the secrets are read (a task whose secret is missing still gets a span)
    */
   constructor(task: string, private readonly mask: (text: string) => string, info: RunInfo) {
-    this.content = envFlag("ORBIT_OTEL_CONTENT", true);
+    this.content = contentSetting();
     // The caller's active span (an eval, a request handler) becomes the parent.
     const parent = context.active();
     this.runSpan = tracer().startSpan("orbit.run", {}, parent);

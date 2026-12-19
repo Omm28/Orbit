@@ -148,6 +148,17 @@ describe("startTelemetry", () => {
   }, 15_000);
 });
 
+describe("startTelemetry's settings check", () => {
+  it("rejects a bad ORBIT_OTEL_CONTENT before anything runs", () => {
+    process.env.ORBIT_OTEL_CONTENT = "nope";
+    try {
+      expect(() => startTelemetry({ enabled: true })).toThrow('ORBIT_OTEL_CONTENT must be true or false, got "nope".');
+    } finally {
+      delete process.env.ORBIT_OTEL_CONTENT;
+    }
+  });
+});
+
 describe("in an app with its own OpenTelemetry SDK", () => {
   it("leaves the app's SDK alone: no second exporter, no Phoenix link, and the app still traces afterwards", async () => {
     const app = recordSpans();

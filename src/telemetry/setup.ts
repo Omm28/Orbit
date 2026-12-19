@@ -109,6 +109,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   if (started) return started;
   if (!(options.enabled ?? envFlag("ORBIT_OTEL", false))) return undefined;
   if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") return undefined;
+  envFlag("ORBIT_OTEL_CONTENT", true); // a bad value is a usage error here, before the run
   if (tracerRegistered()) {
     logger.info("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
     return undefined;

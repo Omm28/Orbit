@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpanStatusCode, context, trace } from "@opentelemetry/api";
 import { RunTelemetry } from "../../src/telemetry/RunTelemetry";
 import { LLMClient, LLMReply } from "../../src/llm/LLMClient";
 import { PageSnapshot } from "../../src/types";
+import { logger } from "../../src/utils/logger";
 import { SpanRecorder, everything, idOfSpan, kindOf, parentOf, recordSpans } from "../support/memorySpans";
 
 const INFO = { runId: "run-1", model: "gemini / gemini-test", provider: "gemini", maxSteps: 5 };
@@ -124,6 +125,18 @@ describe("RunTelemetry", () => {
     expect(everything([chat])).not.toContain("the prompt");
     expect(everything([chat])).not.toContain("the reply");
     expect(chat.attributes["llm.token_count.total"]).toBe(12);
+  });
+
+  it("a bad ORBIT_OTEL_CONTENT doesn't fail the run: it warns and leaves prompts out", async () => {
+    process.env.ORBIT_OTEL_CONTENT = "nope";
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const t = new RunTelemetry("task", noMask, INFO);
+    t.startStep(1);
+    await ask(t.tracingClient(client({ text: "the reply" }), { provider: "gemini", model: "m" }), "the prompt");
+    t.endRun({ success: true, steps: 1 });
+    expect(warn).toHaveBeenCalledWith('ORBIT_OTEL_CONTENT must be true or false, got "nope". Prompts and replies are left out of the trace.');
+    expect(everything([rec.one("chat m")])).not.toContain("the prompt");
+    warn.mockRestore();
   });
 
   it("masks every string it records with the run's masking", async () => {
