@@ -170,6 +170,8 @@ describe("RunTelemetry", () => {
       { action: "type", orbitId: 1, text: "alice" },
     ] });
     await ask(t.tracingClient(client({ text: reply }), { provider: "gemini", model: "m" }));
+    // The model's reason and plan for the step may repeat it.
+    t.stepDecision(`Typing ${password} into the password field`, [{ title: `Log in with ${password}`, status: "in_progress" }]);
     // A repair round sends the bad reply back as an assistant message, here with text around it.
     const llm = t.tracingClient(client({ text: "{}" }), { provider: "gemini", model: "m" });
     await llm.chat([{ role: "user", content: "p" }, { role: "assistant", content: `Sure: ${reply} done` }, { role: "user", content: "fix it" }]);

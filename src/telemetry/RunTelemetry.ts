@@ -81,6 +81,8 @@ export class RunTelemetry {
   readonly traceId?: string;
   private step?: { span: Span; context: Context; number: number };
   private page?: PageSnapshot;
+  /** What the model typed into password fields this step, to hide wherever it repeats it. */
+  private typedThisStep = new Set<string>();
   private ended = false;
   /** Prompt and reply text on the model spans. Off with ORBIT_OTEL_CONTENT=false. */
   private readonly content: boolean;
@@ -116,6 +118,7 @@ export class RunTelemetry {
     this.set(span, { [SC.OPENINFERENCE_SPAN_KIND]: OpenInferenceSpanKind.CHAIN, "orbit.step": number });
     this.step = { span, context: trace.setSpan(this.runContext, span), number };
     this.page = undefined;
+    this.typedThisStep.clear();
   }
 
   /** The page the model is about to be shown, already masked. */
@@ -135,8 +138,8 @@ export class RunTelemetry {
   stepDecision(thought: string | undefined, subtasks: Subtask[]): void {
     if (!this.step) return;
     this.set(this.step.span, {
-      [SC.OUTPUT_VALUE]: thought,
-      "orbit.plan":      subtasks.length ? JSON.stringify(subtasks) : undefined,
+      [SC.OUTPUT_VALUE]: thought && this.hideTyped(thought),
+      "orbit.plan":      subtasks.length ? this.hideTyped(JSON.stringify(subtasks)) : undefined,
     });
   }
 
@@ -242,15 +245,15 @@ export class RunTelemetry {
   }
 
   /**
-   * The text with whatever the model typed into a password field on the
-   * current page replaced by dots. The model's raw reply (and a repair
-   * round's copy of it) holds that text as written; the prompt never does.
+   * The text with whatever the model typed into a password field this step
+   * replaced by dots. The model's raw reply (and a repair round's copy of
+   * it) holds that text as written, and its reason or plan may repeat it;
+   * the prompt never does.
    */
   private hideTyped(text: string): string {
-    const page = this.page;
-    if (!page) return text;
+    if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedThisStep.add(typed);
     let out = text;
-    for (const typed of typedIntoPasswords(text, page)) {
+    for (const typed of this.typedThisStep) {
       // As it appears inside the JSON reply: escaped.
       const escaped = JSON.stringify(typed).slice(1, -1);
       out = out.split(escaped).join(DOTS);
