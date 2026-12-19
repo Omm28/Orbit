@@ -50,6 +50,12 @@ export interface Telemetry {
   readonly reachable: Promise<boolean>;
   /** A link that opens this trace in Phoenix, when the collector is a Phoenix. */
   traceUrl(traceId: string): string | undefined;
+  /**
+   * The line to print after a run: the Phoenix link, or the trace id for
+   * another collector. Undefined when the collector could not be reached at
+   * the start, since the trace never got there (the warning said so).
+   */
+  traceLine(traceId: string): Promise<string | undefined>;
   /** Sends the spans finished so far, waiting at most a few seconds. Never throws. */
   flush(): Promise<void>;
   /** Sends the spans still waiting and stops; warns once if any could not be sent. Never throws. */
@@ -141,6 +147,11 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     config,
     reachable,
     traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
+    async traceLine(traceId) {
+      if (!(await reachable)) return undefined;
+      const link = telemetry.traceUrl(traceId);
+      return link ? `Phoenix  ${link}` : `OTel     trace ${traceId}`;
+    },
     async flush() {
       if (started !== telemetry || !(await reachable)) return;
       let timer: NodeJS.Timeout | undefined;

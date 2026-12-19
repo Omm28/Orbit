@@ -79,7 +79,8 @@ async function main(): Promise<void> {
       nonInteractive: !process.stdin.isTTY,
     });
     const result = await agent.run(`${TASK} (${store.url})`);
-    if (result.traceId) progress.print(`Phoenix  ${telemetry?.traceUrl(result.traceId) ?? result.traceId}`);
+    const traceLine = result.traceId && await telemetry?.traceLine(result.traceId);
+    if (traceLine) progress.print(traceLine);
     process.exitCode = exitCode(result);
   } finally {
     store.close();

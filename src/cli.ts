@@ -116,10 +116,10 @@ async function runTask(opts: CliOptions, provider: string, outputSchema: object 
     approve:     voice ? (question) => voice.approve(question) : undefined,
   });
   const result = await agent.run(task, { outputSchema });
-  if (result.traceId) {
-    const link = telemetry?.traceUrl(result.traceId);
-    progress.print(link ? `Phoenix  ${link}` : `OTel   trace ${result.traceId}`);
-    logger.info(`OpenTelemetry trace: ${link ?? result.traceId}`);
+  const traceLine = result.traceId && await telemetry?.traceLine(result.traceId);
+  if (traceLine) {
+    progress.print(traceLine);
+    logger.info(`OpenTelemetry trace: ${traceLine}`);
   }
   if (voice) {
     await voice.done(result.success ? `Done. ${result.answer ?? ""}`.trim()

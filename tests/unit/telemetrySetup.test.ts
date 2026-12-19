@@ -79,6 +79,7 @@ describe("startTelemetry", () => {
       const run = new RunTelemetry("Find the price", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
       run.endRun({ success: true, steps: 0, answer: "$42" });
       expect(telemetry.traceUrl(run.traceId!)).toBe(`http://127.0.0.1:${port}/redirects/traces/${run.traceId}`);
+      expect(await telemetry.traceLine(run.traceId!)).toBe(`Phoenix  http://127.0.0.1:${port}/redirects/traces/${run.traceId}`);
       await telemetry.shutdown();
     } finally {
       server.close();
@@ -106,6 +107,8 @@ describe("startTelemetry", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ` +
       `(nothing is listening on 127.0.0.1:${port}). Is Phoenix running? Start it with: phoenix serve`);
+    // No link to a trace that never got there.
+    expect(await telemetry.traceLine("0af7651916cd43dd8448eb211c80319c")).toBeUndefined();
 
     new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 }).endRun({ success: true, steps: 0 });
     const started = Date.now();
