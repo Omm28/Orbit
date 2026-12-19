@@ -56,8 +56,8 @@ export interface Telemetry {
    * they did not get there (the warning says why).
    */
   traceLine(traceId: string): Promise<string | undefined>;
-  /** Sends the spans finished so far, waiting at most a few seconds. Never throws. */
-  flush(): Promise<void>;
+  /** Sends the spans finished so far, waiting at most a few seconds; true if they all got there. Never throws. */
+  flush(): Promise<boolean>;
   /** Sends the spans still waiting and stops; warns once if any could not be sent. Never throws. */
   shutdown(): Promise<void>;
 }
@@ -155,19 +155,24 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     reachable,
     traceUrl: (traceId) => config.phoenixUrl && `${config.phoenixUrl}/redirects/traces/${traceId}`,
     async traceLine(traceId) {
-      await telemetry.flush();
-      if (!(await reachable) || exporter.failure) return undefined;
+      if (!(await telemetry.flush())) return undefined;
       const link = telemetry.traceUrl(traceId);
       return link ? `Phoenix  ${link}` : `OTel     trace ${traceId}`;
     },
     async flush() {
-      if (started !== telemetry || !(await reachable)) return;
+      if (started !== telemetry || !(await reachable)) return false;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), FLUSH_TIMEOUT_MS); });
       try {
-        if (await Promise.race([provider.forceFlush().then(() => "done" as const), timeout]) === "timeout") exporter.failure ??= "Request timed out";
+        if (await Promise.race([provider.forceFlush().then(() => "done" as const), timeout]) === "timeout") {
+          exporter.failure ??= "Request timed out";
+          return false;
+        }
+        // The last export, not the first failure: a server that runs for days
+        // can lose one batch and send the next.
+        return !exporter.lastFailed;
       } catch {
-        // The exporter records the failure; shutdown() reports it.
+        return false; // the exporter recorded why; shutdown() reports it
       } finally {
         clearTimeout(timer);
       }
@@ -218,14 +223,18 @@ function canConnect(url: string): Promise<string | undefined> {
 
 /** Passes spans on, remembering the first failure so the run can say so once. */
 class ReportingExporter implements SpanExporter {
+  /** The first failure, for the one warning. */
   failure?: string;
+  /** Whether the most recent export failed. */
+  lastFailed = false;
 
   constructor(private readonly inner: SpanExporter) {}
 
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
     const { ExportResultCode } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
     this.inner.export(spans, (result) => {
-      if (result.code !== ExportResultCode.SUCCESS) this.failure ??= result.error?.message ?? "export failed";
+      this.lastFailed = result.code !== ExportResultCode.SUCCESS;
+      if (this.lastFailed) this.failure ??= result.error?.message ?? "export failed";
       done(result);
     });
   }

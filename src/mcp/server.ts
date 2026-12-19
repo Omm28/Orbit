@@ -17,8 +17,12 @@ export interface OrbitMcpOptions {
   makeAgent?: AgentFactory;
   /** Upper bound on maxSteps a caller may ask for. */
   maxStepsLimit?: number;
-  /** Called after each run, before the result is returned: sends the run's trace (see stdio.ts). */
-  afterRun?: () => Promise<void>;
+  /**
+   * Called after each run, before the result is returned: sends the run's
+   * trace (see stdio.ts). False when it could not be sent; the result then
+   * carries no trace id.
+   */
+  afterRun?: () => Promise<boolean>;
 }
 
 const BROWSE_DESCRIPTION =
@@ -51,12 +55,10 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): McpServer {
       const run = queue.then(async () => {
         // Nobody can answer an approval prompt here: blocked actions are refused.
         const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, nonInteractive: true });
-        try {
-          return await agent.run(task, { outputSchema });
-        } finally {
-          // A client may close the server as soon as it has the result.
-          await options.afterRun?.();
-        }
+        const result = await agent.run(task, { outputSchema });
+        // A client may close the server as soon as it has the result.
+        const sent = options.afterRun ? await options.afterRun() : true;
+        return sent ? result : { ...result, traceId: undefined };
       });
       queue = run.catch(() => undefined);
 

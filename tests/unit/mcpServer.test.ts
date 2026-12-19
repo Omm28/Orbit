@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createOrbitMcpServer, AgentFactory } from "../../src/mcp/server";
+import { createOrbitMcpServer, AgentFactory, OrbitMcpOptions } from "../../src/mcp/server";
 import { SafetyViolation } from "../../src/agent/SafetyViolation";
 import { AgentRunResult } from "../../src/agent/Agent";
 
-async function connect(makeAgent: AgentFactory) {
-  const server = createOrbitMcpServer({ makeAgent });
+async function connect(makeAgent: AgentFactory, options: Omit<OrbitMcpOptions, "makeAgent"> = {}) {
+  const server = createOrbitMcpServer({ makeAgent, ...options });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -20,6 +20,19 @@ const ok = (extra: Partial<AgentRunResult> = {}): AgentRunResult =>
 const textOf = (r: any) => JSON.parse(r.content[0].text);
 
 describe("MCP server", () => {
+  it("returns the run's trace id once its trace is sent, and none when it could not be", async () => {
+    const TRACE = "0af7651916cd43dd8448eb211c80319c";
+    let sends = true;
+    const order: string[] = [];
+    const client = await connect(() => ({ run: async () => { order.push("run"); return ok({ traceId: TRACE }); } }),
+      { afterRun: async () => { order.push("send trace"); return sends; } });
+    expect(textOf(await client.callTool({ name: "browse", arguments: { task: "t" } })).traceId).toBe(TRACE);
+    expect(order).toEqual(["run", "send trace"]);
+    sends = false;
+    expect(textOf(await client.callTool({ name: "browse", arguments: { task: "t" } })).traceId).toBeUndefined();
+  });
+
+
   it("lists one browse tool with a task parameter", async () => {
     const client = await connect(() => ({ run: async () => ok() }));
     const { tools } = await client.listTools();
