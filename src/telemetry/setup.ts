@@ -108,9 +108,10 @@ export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): Telemetry
  * the exporter throw after the connection check blamed Phoenix.
  */
 function checkUrls(env: NodeJS.ProcessEnv = process.env): void {
-  for (const name of ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT", "PHOENIX_COLLECTOR_ENDPOINT"]) {
-    const raw = env[name]?.trim();
-    if (!raw) continue;
+  // Only the one that is used: the first set, as in telemetryConfig.
+  const name = ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT", "PHOENIX_COLLECTOR_ENDPOINT"].find((n) => env[n]?.trim());
+  if (name) {
+    const raw = env[name]!.trim();
     let url: URL | undefined;
     try { url = new URL(raw); } catch { url = undefined; }
     if (!url || !/^https?:$/.test(url.protocol) || !url.hostname) {
@@ -133,11 +134,11 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") return undefined;
   // Bad values are usage errors here, before the run, not a crash or a wrong hint later.
   envFlag("ORBIT_OTEL_CONTENT", true);
-  checkUrls();
   if (tracerRegistered()) {
     logger.info("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
     return undefined;
   }
+  checkUrls(); // only when Orbit sends the traces itself
 
   // Loaded only now: the SDK and exporter take about a third of a second to load, which a run
   // without tracing should not pay (see registered.ts).

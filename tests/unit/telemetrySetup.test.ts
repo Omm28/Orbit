@@ -333,7 +333,20 @@ describe("startTelemetry's settings check", () => {
     }
   });
 
-  it.each(["http://localhost:6006", "https://app.phoenix.arize.com/s/me", "http://127.0.0.1:4318/"])("accepts %s", async (value) => {
+  it("checks only the setting that is used: the first one set", () => {
+    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "http://127.0.0.1:9/v1/traces";
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "junk";
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      return startTelemetry({ enabled: true })!.shutdown();
+    } finally {
+      delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+      delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    }
+  });
+
+  // .invalid never resolves: no test reaches the internet.
+  it.each(["http://localhost:6006", "https://phoenix.example.invalid/s/me", "http://127.0.0.1:4318/"])("accepts %s", async (value) => {
     process.env.PHOENIX_COLLECTOR_ENDPOINT = value;
     vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -350,6 +363,8 @@ describe("in an app with its own OpenTelemetry SDK", () => {
   it("leaves the app's SDK alone: no second exporter, no Phoenix link, and the app still traces afterwards", async () => {
     const app = recordSpans();
     const info = vi.spyOn(logger, "info");
+    // Orbit doesn't send anything itself, so its collector settings don't matter.
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "collector:4318";
     try {
       expect(startTelemetry({ enabled: true })).toBeUndefined();
       expect(info).toHaveBeenCalledWith("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
@@ -358,6 +373,7 @@ describe("in an app with its own OpenTelemetry SDK", () => {
       trace.getTracer("app").startSpan("the app's own").end();
       expect(app.one("the app's own")).toBeDefined();
     } finally {
+      delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
       await app.stop();
     }
   });
