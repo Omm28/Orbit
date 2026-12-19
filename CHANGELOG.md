@@ -5,6 +5,7 @@
 Changes from using Orbit the way a new user meets it: the README, the demo, the terminal, the trace and the install. `DEVELOPMENT.md` ("After v2: a review from the user's side") explains the interesting ones.
 
 ### For users
+- `--otel` (or `ORBIT_OTEL=true`) sends each run to Arize Phoenix, or any OpenTelemetry backend, as one trace: run, steps, model calls with their prompts, tokens and cost, actions, and the guardrails that stopped them with who answered. The terminal prints a link to the trace. Secrets are masked in every span; `ORBIT_OTEL_CONTENT=false` leaves prompts out. The library traces into an app's own OpenTelemetry setup, and with `ORBIT_OTEL=true` the MCP server and each eval run trace too. See `docs/observability.md`.
 - `--voice`: say the task in a small window, correct it before it runs, and answer the guardrails' questions out loud. Only a clear yes approves; the window and the terminal show what was heard. Speech to text goes through Gemini; Orbit doesn't talk back. The `Agent` takes an `approve` function for the same purpose.
 - `npm run demo`: a local store run that needs no API key. The README animation is that run.
 - The terminal shows a step-by-step view: the plan, the model's one-line reason, each action in words (`click [4] "Buy now"`), and a one-line summary. `--verbose` brings back the full log.

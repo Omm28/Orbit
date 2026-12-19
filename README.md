@@ -72,6 +72,14 @@ Each step shows the plan, the model's one-line reason, and each action in words.
   <img src="docs/media/trace.png" alt="Orbit's trace viewer: the run summary (blocked by a guardrail, 4 steps, 2.3 s), then step 4 with the model's reason, the plan, the blocked Buy now click with a screenshot of the page and the button outlined in red, and the list of six numbered elements the model saw" width="760">
 </p>
 
+### …and, with `--otel`, a trace in Phoenix
+
+`--otel` sends the same run to [Arize Phoenix](https://github.com/Arize-ai/phoenix) (or any OpenTelemetry backend) as one trace: run → step → model call and action → the guardrail that stopped it, with the exact prompts, tokens, cost and latency of every model call, and who answered each guardrail. Secrets are masked in it the same way. Start Phoenix locally with `uvx --from arize-phoenix phoenix serve`, then open the link Orbit prints. How it fits together, what each span holds and how to point it elsewhere: [docs/observability.md](docs/observability.md).
+
+<p align="center">
+  <img src="docs/media/phoenix-guardrail.png" alt="Phoenix showing an Orbit run as a tree of steps, model calls and actions, with the guardrail that stopped the Buy now click selected: its question, the refusal, and who decided" width="760">
+</p>
+
 ## How it works
 
 1. **Look.** Before each step Orbit scans the page, including shadow DOM and same-origin iframes, and numbers every element a person could use: `[4] input "Search products"`, `[5] button "Search"`.
@@ -123,7 +131,7 @@ The Llama run also found a real bug: a text-only Ollama model rejected the scree
 
 The three longest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 307 unit tests, and 87 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
+No API key is needed for the tests: 327 unit tests, and 91 browser tests that run the whole agent loop in real Chromium against a scripted model, run in CI on every push.
 
 ## Use it
 
