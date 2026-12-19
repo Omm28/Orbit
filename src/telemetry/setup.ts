@@ -28,8 +28,10 @@ import { logger } from "../utils/logger";
 
 const VERSION: string = require("../../package.json").version;
 export const PHOENIX_DEFAULT = "http://localhost:6006";
-/** How long the end of a run may wait for the last spans to be sent. */
+/** How long one export may take: the exporter's own deadline. */
 const FLUSH_TIMEOUT_MS = 5_000;
+/** How long flush() and shutdown() wait: a second past that, so the exporter's own result decides. */
+const FLUSH_WAIT_MS = FLUSH_TIMEOUT_MS + 1_000;
 /** How long the start-up check waits for the collector to accept a connection. */
 const CONNECT_TIMEOUT_MS = 1_000;
 
@@ -187,7 +189,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     async flush(traceId) {
       if (started !== telemetry) return false;
       let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), FLUSH_TIMEOUT_MS); });
+      const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), FLUSH_WAIT_MS); });
       try {
         if (await Promise.race([provider.forceFlush().then(() => "done" as const), timeout]) === "timeout") {
           exporter.failure ??= "Request timed out";
@@ -209,7 +211,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
       started = undefined;
       // Nothing answered at the start, or sending already failed: don't sit
       // through the exporter's retries.
-      const wait = !(await downNow()) && !exporter.failure ? FLUSH_TIMEOUT_MS + 1_000 : CONNECT_TIMEOUT_MS;
+      const wait = !(await downNow()) && !exporter.failure ? FLUSH_WAIT_MS : CONNECT_TIMEOUT_MS;
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), wait); });
       try {
