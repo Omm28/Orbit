@@ -115,6 +115,25 @@ describe("startTelemetry", () => {
     await telemetry.shutdown(); // a second call does nothing
     expect(warn).toHaveBeenCalledTimes(1);
   }, 15_000);
+
+  it("a collector that refuses the key says, once, to check the key", async () => {
+    const server = http.createServer((req, res) => { req.resume(); req.on("end", () => res.writeHead(401).end()); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
+    const warn = vi.spyOn(logger, "warn");
+    try {
+      const telemetry = startTelemetry({ enabled: true })!;
+      expect(await telemetry.reachable).toBe(true);
+      new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 }).endRun({ success: true, steps: 0 });
+      await telemetry.shutdown();
+    } finally {
+      server.close();
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ` +
+      "(Unauthorized). Check PHOENIX_API_KEY.");
+  }, 15_000);
 });
 
 describe("with tracing off", () => {

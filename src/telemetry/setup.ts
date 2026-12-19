@@ -54,6 +54,14 @@ export interface Telemetry {
 }
 
 /** Where traces would go, read from the environment. */
+/** What to try, given why the trace could not be sent. */
+function hintFor(problem: string, config: TelemetryConfig): string {
+  if (/unauthori[sz]ed|forbidden|\b40[13]\b/i.test(problem)) {
+    return config.phoenixUrl ? "Check PHOENIX_API_KEY." : "Check the auth header in OTEL_EXPORTER_OTLP_HEADERS.";
+  }
+  return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
+}
+
 export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): TelemetryConfig {
   const value = (name: string) => env[name]?.trim() || undefined;
   const base = (url: string) => url.replace(/\/+$/, "");
@@ -114,8 +122,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   const warn = (problem: string) => {
     if (warned) return;
     warned = true;
-    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ` +
-      (config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?"));
+    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, config)}`);
   };
   const reachable = canConnect(config.endpoint).then((problem) => {
     if (problem) warn(problem);
