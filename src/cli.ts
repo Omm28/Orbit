@@ -70,7 +70,13 @@ async function run(opts: CliOptions): Promise<number> {
       throw new UsageError(err.message);
     }
   }
-  const telemetry = startTelemetry({ enabled: opts.otel || undefined });
+  let telemetry: Telemetry | undefined;
+  try {
+    telemetry = startTelemetry({ enabled: opts.otel || undefined });
+  } catch (err: any) {
+    // It throws only for a bad setting (a collector URL that isn't one).
+    throw new UsageError(err.message ?? String(err));
+  }
   try {
     const voice = transcribe ? await VoicePanel.open({ transcribe }) : undefined;
     try {

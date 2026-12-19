@@ -102,6 +102,23 @@ export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): Telemetry
   };
 }
 
+/**
+ * The collector settings must be http(s) URLs with a host. "localhost:6006"
+ * (no scheme) would otherwise be tried on port 80, and "htp//x" would make
+ * the exporter throw after the connection check blamed Phoenix.
+ */
+function checkUrls(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT", "PHOENIX_COLLECTOR_ENDPOINT"]) {
+    const raw = env[name]?.trim();
+    if (!raw) continue;
+    let url: URL | undefined;
+    try { url = new URL(raw); } catch { url = undefined; }
+    if (!url || !/^https?:$/.test(url.protocol) || !url.hostname) {
+      throw new Error(`${name} must be an http(s) URL such as http://localhost:6006, got "${raw}".`);
+    }
+  }
+}
+
 let started: Telemetry | undefined;
 
 /**
@@ -114,7 +131,9 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
   if (started) return started;
   if (!(options.enabled ?? envFlag("ORBIT_OTEL", false))) return undefined;
   if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") return undefined;
-  envFlag("ORBIT_OTEL_CONTENT", true); // a bad value is a usage error here, before the run
+  // Bad values are usage errors here, before the run, not a crash or a wrong hint later.
+  envFlag("ORBIT_OTEL_CONTENT", true);
+  checkUrls();
   if (tracerRegistered()) {
     logger.info("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
     return undefined;

@@ -244,6 +244,7 @@ The **Traces** tab lists whole runs with their status, latency and cost, and **M
 | You see | What to do |
 | --- | --- |
 | `Can't send OpenTelemetry traces … nothing is listening on localhost:6006` | Phoenix isn't running. Start it (see step 1) and run again. |
+| `PHOENIX_COLLECTOR_ENDPOINT must be an http(s) URL …` | The address is missing its `http://` (or is mistyped). Orbit stops before the run (the MCP server, at start-up) rather than send traces nowhere. The same goes for the two `OTEL_EXPORTER_OTLP_*` settings. |
 | `Can't send … (Unauthorized). Check PHOENIX_API_KEY.` | The Phoenix needs a key, or a different one: set `PHOENIX_API_KEY`. |
 | `… did not answer in time` or `… refused the trace` | Phoenix (or the collector) is up but the trace did not go in: check the address, and its own log. |
 | No `Phoenix` line after the run | Tracing isn't on: add `--otel` or `ORBIT_OTEL=true`, and check that `OTEL_SDK_DISABLED` isn't set. |

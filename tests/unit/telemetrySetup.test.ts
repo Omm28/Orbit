@@ -317,6 +317,33 @@ describe("startTelemetry's settings check", () => {
       delete process.env.ORBIT_OTEL_CONTENT;
     }
   });
+
+  it.each([
+    ["PHOENIX_COLLECTOR_ENDPOINT", "htp//x"],
+    ["PHOENIX_COLLECTOR_ENDPOINT", "localhost:6006"],
+    ["PHOENIX_COLLECTOR_ENDPOINT", "http://exa mple"],
+    ["OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://collector:4318"],
+    ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "collector/v1/traces"],
+  ])("rejects %s=%s before anything runs, instead of blaming Phoenix and crashing", (name, value) => {
+    process.env[name] = value;
+    try {
+      expect(() => startTelemetry({ enabled: true })).toThrow(`${name} must be an http(s) URL such as http://localhost:6006, got "${value}".`);
+    } finally {
+      delete process.env[name];
+    }
+  });
+
+  it.each(["http://localhost:6006", "https://app.phoenix.arize.com/s/me", "http://127.0.0.1:4318/"])("accepts %s", async (value) => {
+    process.env.PHOENIX_COLLECTOR_ENDPOINT = value;
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const telemetry = startTelemetry({ enabled: true });
+      expect(telemetry).toBeDefined();
+      await telemetry!.shutdown();
+    } finally {
+      delete process.env.PHOENIX_COLLECTOR_ENDPOINT;
+    }
+  });
 });
 
 describe("in an app with its own OpenTelemetry SDK", () => {
