@@ -58,9 +58,13 @@ export class Executor {
     opts: { approved?: boolean; activeSubtask?: string } = {},
   ): Promise<StepResult> {
     const approved = !!opts.approved;
-    return this.execute(action, currentSnapshot, {
-      checkBefore: !approved, approved, activeSubtask: opts.activeSubtask,
+    // An approved navigate was a yes to that very URL: let it load rather
+    // than ask again at the network guard. Where it redirects is still checked.
+    const url = approved && action.action === "navigate" ? absoluteUrl(action.url) : undefined;
+    const run = () => this.execute(action, currentSnapshot, {
+      checkBefore: !approved, approved, allowedUrl: url, activeSubtask: opts.activeSubtask,
     });
+    return url && this.navigationGuard ? this.navigationGuard.allowingOnly(url, run) : run();
   }
 
   /**
@@ -270,4 +274,9 @@ export class Executor {
         break;
     }
   }
+}
+
+/** The URL as the browser will request it ("https://site.com" → "https://site.com/"), or undefined if it is not absolute. */
+function absoluteUrl(url: string): string | undefined {
+  try { return new URL(url).href; } catch { return undefined; }
 }

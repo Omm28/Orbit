@@ -8,6 +8,7 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 - `--voice`: say the task in a small window, correct it before it runs, and answer the guardrails' questions out loud. Only a clear yes approves; the window and the terminal show what was heard. Speech to text goes through Gemini; Orbit doesn't talk back. The `Agent` takes an `approve` function for the same purpose.
 - `npm run demo`: a local store run that needs no API key. The README animation is that run.
 - The terminal shows a step-by-step view: the plan, the model's one-line reason, each action in words (`click [4] "Buy now"`), and a one-line summary. `--verbose` brings back the full log.
+- Approving "open this site" no longer asks a second time when the page loads; where it redirects is still checked.
 - `--allow <domain>` lets one run visit a site outside the allowlist, and a block says how to use it.
 - The trace viewer shows the model's reason per step, screenshots inline, step times and the element list the model saw. Passwords are masked in traces.
 - A missing or rejected API key says which variable to set and where to get a key. A missing key is checked before the browser opens: one line, exit 2. Provider errors are one sentence, not a JSON dump.

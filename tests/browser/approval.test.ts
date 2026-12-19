@@ -111,6 +111,23 @@ describe("approval and the network guard", () => {
     await ctx.close();
   });
 
+  it("approving a navigate to another site loads it without asking again, and still checks where it redirects", async () => {
+    const { ctx, pm, executor, page } = await setup();
+    const snap = await pm.snapshot();
+    // No trailing slash: the browser requests "https://offsite.test/".
+    const open = { action: "navigate" as const, url: "https://offsite.test" };
+    expect((await executor.run(open, snap)).violation?.stage).toBe("pre-action");
+    const approved = await executor.run(open, snap, { approved: true });
+    expect(approved.violation).toBeUndefined();
+    expect(page.url()).toBe("https://offsite.test/");
+
+    const toRedirect = { action: "navigate" as const, url: "https://offsite.test/redirect" };
+    const redirected = await executor.run(toRedirect, snap, { approved: true });
+    expect(redirected.violation?.stage).toBe("network");
+    expect(redirected.violation?.url).toBe("https://offsite.test/after-redirect");
+    await ctx.close();
+  });
+
   it("approving a risky click does not also approve the page it opens: a checkout elsewhere still asks", async () => {
     const { ctx, pm, page, executor } = await setup();
     await page.setContent(`<form method="post" action="https://offsite.test/checkout"><button>Buy now</button></form>`);
