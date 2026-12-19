@@ -33,26 +33,29 @@ describe("askYesNo", () => {
 
   it("answers no instead of hanging when stdin is closed, and asks on stderr", () => {
     const script = `require("ts-node/register/transpile-only");
-      require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))})
-        .askYesNo("Allow?").then((a) => process.stdout.write("ANSWER=" + a));`;
+      const hitl = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      hitl.askYesNo("Allow?").then((a) => process.stdout.write("ANSWER=" + a + " ANSWERED=" + hitl.lastQuestionAnswered()));`;
     const r = spawnSync(process.execPath, ["-e", script], { input: "", encoding: "utf8", timeout: 20_000 });
-    expect(r.stdout).toBe("ANSWER=false");
+    // Nobody answered: the trace says so instead of "the user said no".
+    expect(r.stdout).toBe("ANSWER=false ANSWERED=false");
     expect(r.stderr).toContain("Allow? [y/N]");
   });
 
   it("reads each answer in turn when they arrive together, then exits", () => {
     // Piped answers all arrive before the second question is asked; none may be lost.
     const script = `require("ts-node/register/transpile-only");
-      const { askYesNo } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      const { askYesNo, lastQuestionAnswered } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
       (async () => {
-        const a = await askYesNo("First?");
+        const out = [];
+        out.push(await askYesNo("First?"), lastQuestionAnswered());
         await new Promise((r) => setTimeout(r, 200));
-        const b = await askYesNo("Second?");
-        const c = await askYesNo("Third?");
-        process.stdout.write([a, b, c].join(","));
+        out.push(await askYesNo("Second?"), lastQuestionAnswered());
+        out.push(await askYesNo("Third?"), lastQuestionAnswered());
+        process.stdout.write(out.join(","));
       })();`;
     const r = spawnSync(process.execPath, ["-e", script], { input: "y\nyes\n", encoding: "utf8", timeout: 20_000 });
-    expect(r.stdout).toBe("true,true,false");
+    // The first answer is read live, the second was queued, the third finds stdin ended.
+    expect(r.stdout).toBe("true,true,true,true,false,false");
     expect(r.status).toBe(0);
   });
 });

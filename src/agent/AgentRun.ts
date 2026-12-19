@@ -16,7 +16,7 @@ import { keyHelp } from "../llm/models";
 import { TraceRecorder } from "../trace/Trace";
 import type { ActionSpan, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
-import { askYesNo, isNonInteractive, readLine } from "../utils/hitl";
+import { askYesNo, isNonInteractive, lastQuestionAnswered, readLine } from "../utils/hitl";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
@@ -411,7 +411,9 @@ export class AgentRun {
         yes = { error };
         throw error;
       } finally {
-        decided?.(yes, tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user");
+        // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
+        decided?.(yes, tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback"
+          : lastQuestionAnswered() ? "user" : "non-interactive");
       }
       if (!yes) {
         // A pre-action block stops before anything ran, so there is no picture yet:
