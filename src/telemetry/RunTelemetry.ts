@@ -17,8 +17,9 @@
 //  the tree holds even without a context manager.
 //
 //  Nothing leaves this file unmasked: every string goes through the run's
-//  secret masking, and text typed into a password field is replaced by dots
-//  in the model's raw reply, as it is in the HTML trace.
+//  secret masking, and text the model typed into a password field is dots
+//  wherever it appears in free text: its raw reply, reasons, plan, notes,
+//  answer and errors.
 // ──────────────────────────────────────────────────
 
 import { Attributes, AttributeValue, Context, Span, SpanStatusCode, context, trace } from "@opentelemetry/api";
@@ -73,6 +74,14 @@ function contentSetting(): boolean {
     return false;
   }
 }
+
+/** Attributes whose values come from Orbit's own fixed lists, never from the page or the model's text. */
+const FIXED_KEYS = new Set<string>([
+  SC.OPENINFERENCE_SPAN_KIND, SC.INPUT_MIME_TYPE, SC.OUTPUT_MIME_TYPE, SC.LLM_MODEL_NAME, SC.LLM_PROVIDER, SC.AGENT_NAME, SC.TOOL_NAME,
+  "orbit.run_id", "orbit.model", "orbit.provider", "orbit.outcome", "orbit.step.outcome", "orbit.action.outcome",
+  "orbit.guardrail.stage", "orbit.guardrail.decision", "orbit.guardrail.decided_by",
+]);
+const isFixed = (key: string) => FIXED_KEYS.has(key) || key.startsWith("gen_ai.") || /^llm\.(input|output)_messages\.\d+\.message\.role$/.test(key);
 
 export class RunTelemetry {
   private readonly runSpan: Span;
@@ -244,10 +253,9 @@ export class RunTelemetry {
   }
 
   /**
-   * The text with whatever the model has typed into a password field in
-   * this run replaced by dots. The model's raw reply (and a repair round's copy of
-   * it) holds that text as written, and its reason or plan may repeat it;
-   * the prompt never does.
+   * Learns what the model typed into a password field from its raw reply,
+   * then hides it. The reply (and a repair round's copy of it) holds that
+   * text as written; Orbit's own prompt shows it as dots.
    */
   private hideTyped(text: string): string {
     if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedPasswords.add(typed);
@@ -324,18 +332,22 @@ export class RunTelemetry {
     return this.step ?? { span: this.runSpan, context: this.runContext };
   }
 
-  /** Sets attributes, masking every string and dropping undefined ones. */
-  /** Every string a span gets goes through here: the run's secrets, and passwords the model typed. */
+  /** Free text a span gets: the run's secrets, and the passwords the model typed, which it may repeat anywhere. */
   private clean(text: string): string {
     return this.mask(this.hideKnown(text));
   }
 
+  /**
+   * Sets attributes, dropping undefined ones. Free text goes through clean();
+   * values Orbit fills from a fixed list (kinds, MIME types, model names, ids,
+   * outcomes) only through the secrets' masking, which ignores short values:
+   * a one-letter password must not turn "text/plain" into "text/pl••••••in".
+   */
   private set(span: Span, attributes: Record<string, AttributeValue | undefined>): void {
     if (!span.isRecording()) return;
     for (const [key, value] of Object.entries(attributes)) {
       if (value === undefined) continue;
-      // The model may repeat a typed password anywhere, its final answer included.
-      span.setAttribute(key, typeof value === "string" ? this.clean(value) : value);
+      span.setAttribute(key, typeof value !== "string" ? value : isFixed(key) ? this.mask(value) : this.clean(value));
     }
   }
 

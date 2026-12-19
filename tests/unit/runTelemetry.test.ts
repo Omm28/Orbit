@@ -193,6 +193,27 @@ describe("RunTelemetry", () => {
       .toBe(reply.replace(JSON.stringify(password).slice(1, -1), "••••••"));
   });
 
+  it("a one-letter password is dots in free text, but leaves Orbit's fixed values whole", async () => {
+    const info = { ...INFO, runId: "2026-12-20T00-00-00_log_in_as_alice", model: "gemini / gemini-3.1-flash-lite" };
+    const t = new RunTelemetry("Log in", noMask, info);
+    t.startStep(1);
+    t.stepPage(PAGE);
+    const reply = JSON.stringify({ actions: [{ action: "type", orbitId: 2, text: "a" }] });
+    await ask(t.tracingClient(client({ text: reply, model: "gemini-3.1-flash-lite" }), { provider: "gemini", model: "gemini-3.1-flash-lite" }), "the page");
+    t.endRun({ success: true, steps: 1, answer: "Logged in as alice" });
+
+    const chat = rec.one("chat gemini-3.1-flash-lite");
+    expect(chat.attributes).toMatchObject({
+      "llm.model_name": "gemini-3.1-flash-lite", "gen_ai.operation.name": "chat",
+      "output.mime_type": "application/json", "input.mime_type": "text/plain",
+      "llm.output_messages.0.message.role": "assistant",
+    });
+    const run = rec.one("orbit.run");
+    expect(run.attributes).toMatchObject({ "orbit.run_id": info.runId, "orbit.model": info.model, "orbit.outcome": "success", "output.mime_type": "text/plain" });
+    // Free text: over-hidden, the safe way.
+    expect(run.attributes["output.value"]).toBe("Logged in ••••••s ••••••lice");
+  });
+
   it("files the run under the caller's active span, so an eval or a request can hold it", () => {
     const parent = trace.getTracer("caller").startSpan("eval signup");
     context.with(trace.setSpan(context.active(), parent), () => new RunTelemetry("task", noMask, INFO).endRun({ success: true, steps: 0 }));
