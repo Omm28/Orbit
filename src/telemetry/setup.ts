@@ -62,12 +62,18 @@ export interface Telemetry {
   shutdown(): Promise<void>;
 }
 
-/** What to try, given why the trace could not be sent. */
-function hintFor(problem: string, config: TelemetryConfig): string {
+/**
+ * What to try, given why the trace could not be sent: `unreachable` when
+ * nothing accepted the connection at the start, else the exporter's error.
+ */
+function hintFor(problem: string, unreachable: boolean, config: TelemetryConfig): string {
+  const name = config.phoenixUrl ? "Phoenix" : "The collector";
+  if (unreachable) return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
   if (/unauthori[sz]ed|forbidden|\b40[13]\b/i.test(problem)) {
     return config.phoenixUrl ? "Check PHOENIX_API_KEY." : "Check the auth header in OTEL_EXPORTER_OTLP_HEADERS.";
   }
-  return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
+  if (/timed? ?out/i.test(problem)) return `${name} accepted the connection but did not answer in time: is the address the right one?`;
+  return `${name} is running but refused the trace: its log says why.`;
 }
 
 /** Where traces would go, read from the environment. */
@@ -133,13 +139,13 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
 
   // Said once, at the start or at the end, whichever finds the problem first.
   let warned = false;
-  const warn = (problem: string) => {
+  const warn = (problem: string, unreachable = false) => {
     if (warned) return;
     warned = true;
-    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, config)}`);
+    logger.warn(`Could not send the OpenTelemetry trace to ${config.endpoint} (${problem}). ${hintFor(problem, unreachable, config)}`);
   };
   const reachable = canConnect(config.endpoint).then((problem) => {
-    if (problem) warn(problem);
+    if (problem) warn(problem, true);
     return !problem;
   });
 

@@ -120,8 +120,13 @@ describe("startTelemetry", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   }, 15_000);
 
-  it("a collector that refuses the key says, once, to check the key", async () => {
-    const server = http.createServer((req, res) => { req.resume(); req.on("end", () => res.writeHead(401).end()); });
+  it.each([
+    ["refuses the key", 401, "(Unauthorized). Check PHOENIX_API_KEY."],
+    ["fails", 500, "(Internal Server Error). Phoenix is running but refused the trace: its log says why."],
+    ["never answers", 0, "(Request timed out). Phoenix accepted the connection but did not answer in time: is the address the right one?"],
+  ])("a collector that %s says so once, with what to check", async (_, status, said) => {
+    // status 0: accept the request and never answer.
+    const server = http.createServer((req, res) => { req.resume(); req.on("end", () => { if (status) res.writeHead(status).end(); }); });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
     process.env.PHOENIX_COLLECTOR_ENDPOINT = `http://127.0.0.1:${port}`;
@@ -132,11 +137,11 @@ describe("startTelemetry", () => {
       new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 }).endRun({ success: true, steps: 0 });
       await telemetry.shutdown();
     } finally {
+      server.closeAllConnections();
       server.close();
     }
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ` +
-      "(Unauthorized). Check PHOENIX_API_KEY.");
+    expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ${said}`);
   }, 15_000);
 });
 

@@ -233,7 +233,8 @@ The **Traces** tab lists whole runs with their status, latency and cost, and **M
 | You see | What to do |
 | --- | --- |
 | `Could not send the OpenTelemetry trace … nothing is listening on localhost:6006` | Phoenix isn't running. Start it (see step 1) and run again. |
-| `Could not send … (Unauthorized). Check PHOENIX_API_KEY.` | The Phoenix needs a key, or a different one: set `PHOENIX_API_KEY`. The trace link printed above it won't find the run. |
+| `Could not send … (Unauthorized). Check PHOENIX_API_KEY.` | The Phoenix needs a key, or a different one: set `PHOENIX_API_KEY`. |
+| `… did not answer in time` or `… refused the trace` | Phoenix (or the collector) is up but the trace did not go in: check the address, and its own log. |
 | No `Phoenix` line after the run | Tracing isn't on: add `--otel` or `ORBIT_OTEL=true`, and check that `OTEL_SDK_DISABLED` isn't set. |
 | The link opens Phoenix but no trace | The trace was filed under another project: check `PHOENIX_PROJECT_NAME`, or open **Projects** in Phoenix. |
 | Prompts are missing from model spans | `ORBIT_OTEL_CONTENT=false` is set. |
