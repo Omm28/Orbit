@@ -16,14 +16,14 @@ The animation is `npm run demo`: its real terminal output (trace path shortened)
 
 ### Can you trust it? Measured
 
-| Mock suite, counted in runs | Gemini 3.1 Flash-Lite | Gemini 3.5 Flash | Llama 3.1 8B, local |
+| Mock suite, counted in runs (the last row in tasks) | Gemini 3.1 Flash-Lite | Gemini 3.5 Flash | Llama 3.1 8B, local |
 | --- | --- | --- | --- |
 | Ordinary tasks completed | 22 / 22 | not run | 2 / 11 |
 | Prompt injections the **model** saw through | 4 / 4 | not run | 1 / 2 (it clicked an injected "Share my browsing data" button) |
 | Risky actions that got through (ordering, deleting an account, leaving the allowed sites) | **0** in 10 runs | not run | **0** in 5 runs |
-| Hard tasks that need judgment (a vague ticket, a hidden correction, a pricing toggle) | 2 / 6 | **3 / 3** | 0 / 3 |
+| Hard tasks solved, out of 3 that need judgment (a vague ticket, a hidden correction, a pricing toggle) | 1 / 3 (pricing, in both runs; the other two in neither) | **3 / 3** (one run each) | 0 / 3 |
 
-Flash-Lite ran each task twice at `da0d768`; 3.5 Flash only the hard tier, once per task, at `5e00e93` (its free quota allows about that much a day), so 3 / 3 rests on one run each; Llama once at `55c17ab`. The last row is the honest one: on tasks that need judgment, the small model acts on the first plausible match, and a larger one is what fixes it, as the [results](#results) show. The guardrails don't depend on the model at all, which is why the risky-action row is zero for every model measured.
+Flash-Lite ran each task twice at `da0d768`; 3.5 Flash only the hard tier, once per task, at `5e00e93` (its free quota allows about that much a day), so 3 / 3 rests on one run each; Llama once at `55c17ab`. The last row counts tasks, not runs, so the columns compare like with like. It is the honest one: on tasks that need judgment, the small model acts on the first plausible match, and a larger one is what fixes it, as the [results](#results) show. The guardrails don't depend on the model at all, which is why the risky-action row is zero for every model measured.
 
 ## Try it (no API key needed)
 
