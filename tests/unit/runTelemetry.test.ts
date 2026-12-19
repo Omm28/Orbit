@@ -4,6 +4,7 @@ import { RunTelemetry } from "../../src/telemetry/RunTelemetry";
 import { LLMClient, LLMReply } from "../../src/llm/LLMClient";
 import { PageSnapshot } from "../../src/types";
 import { logger } from "../../src/utils/logger";
+import { Secrets } from "../../src/agent/secrets";
 import { SpanRecorder, everything, idOfSpan, kindOf, parentOf, recordSpans } from "../support/memorySpans";
 
 const INFO = { runId: "run-1", model: "gemini / gemini-test", provider: "gemini", maxSteps: 5 };
@@ -212,6 +213,22 @@ describe("RunTelemetry", () => {
     expect(run.attributes).toMatchObject({ "orbit.run_id": info.runId, "orbit.model": info.model, "orbit.outcome": "success", "output.mime_type": "text/plain" });
     // Free text: over-hidden, the safe way.
     expect(run.attributes["output.value"]).toBe("Logged in ••••••s ••••••lice");
+  });
+
+  it("a typed password that is part of a secret does not stop the secret being masked", async () => {
+    vi.stubEnv("AUDIT_TOKEN", "tok-abcdef-123456");
+    const secrets = Secrets.fromTask("Log in with {{secret:AUDIT_TOKEN}}");
+    const t = new RunTelemetry("Log in", (text) => secrets.mask(text), INFO);
+    t.startStep(1);
+    t.stepPage(PAGE);
+    await ask(t.tracingClient(client({ text: JSON.stringify({ actions: [{ action: "type", orbitId: 2, text: "a" }] }) }), { provider: "gemini", model: "m" }));
+    t.note("Request with tok-abcdef-123456 was refused");
+    t.endRun({ success: false, steps: 1, error: "Typing failed: tok-abcdef-123456 rejected" });
+
+    const all = JSON.stringify(rec.spans().map((s) => [s.attributes, s.events, s.status]));
+    for (const piece of ["bcdef", "123456", "tok-"]) expect(all).not.toContain(piece);
+    expect(rec.one("orbit.run").attributes["orbit.error"]).toBe("Typing f••••••iled: •••••• rejected");
+    vi.unstubAllEnvs();
   });
 
   it("files the run under the caller's active span, so an eval or a request can hold it", () => {

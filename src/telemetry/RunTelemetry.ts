@@ -146,8 +146,8 @@ export class RunTelemetry {
   stepDecision(thought: string | undefined, subtasks: Subtask[]): void {
     if (!this.step) return;
     this.set(this.step.span, {
-      [SC.OUTPUT_VALUE]: thought && this.hideTyped(thought),
-      "orbit.plan":      subtasks.length ? this.hideTyped(JSON.stringify(subtasks)) : undefined,
+      [SC.OUTPUT_VALUE]: thought && this.learnTyped(thought),
+      "orbit.plan":      subtasks.length ? this.learnTyped(JSON.stringify(subtasks)) : undefined,
     });
   }
 
@@ -203,11 +203,11 @@ export class RunTelemetry {
     if (!this.content) return attributes;
     messages.forEach((m, i) => {
       attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_ROLE}`] = m.role;
-      attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_CONTENT}`] = this.hideTyped(m.content);
+      attributes[`${SC.LLM_INPUT_MESSAGES}.${i}.${SC.MESSAGE_CONTENT}`] = this.learnTyped(m.content);
     });
     const last = messages[messages.length - 1];
     if (last) {
-      attributes[SC.INPUT_VALUE] = this.hideTyped(last.content);
+      attributes[SC.INPUT_VALUE] = this.learnTyped(last.content);
       attributes[SC.INPUT_MIME_TYPE] = "text/plain";
     }
     return attributes;
@@ -241,7 +241,7 @@ export class RunTelemetry {
       }
     }
     if (this.content) {
-      const text = this.hideTyped(reply.text);
+      const text = this.learnTyped(reply.text);
       Object.assign(attributes, {
         [`${SC.LLM_OUTPUT_MESSAGES}.0.${SC.MESSAGE_ROLE}`]:    "assistant",
         [`${SC.LLM_OUTPUT_MESSAGES}.0.${SC.MESSAGE_CONTENT}`]: text,
@@ -253,13 +253,14 @@ export class RunTelemetry {
   }
 
   /**
-   * Learns what the model typed into a password field from its raw reply,
-   * then hides it. The reply (and a repair round's copy of it) holds that
-   * text as written; Orbit's own prompt shows it as dots.
+   * Learns what the model typed into a password field from its raw reply
+   * (and a repair round's copy of it), which holds that text as written;
+   * Orbit's own prompt shows it as dots. Returns the text as it is: set()
+   * hides it, after the secrets' masking.
    */
-  private hideTyped(text: string): string {
+  private learnTyped(text: string): string {
     if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedPasswords.add(typed);
-    return this.hideKnown(text);
+    return text;
   }
 
   /** The text with every password typed so far replaced by dots, as written or JSON-escaped. */
@@ -332,9 +333,14 @@ export class RunTelemetry {
     return this.step ?? { span: this.runSpan, context: this.runContext };
   }
 
-  /** Free text a span gets: the run's secrets, and the passwords the model typed, which it may repeat anywhere. */
+  /**
+   * Free text a span gets: the run's secrets, then the passwords the model
+   * typed, which it may repeat anywhere. Secrets first: dots put inside a
+   * secret by a password that is part of it would stop the masking from
+   * finding the rest.
+   */
   private clean(text: string): string {
-    return this.mask(this.hideKnown(text));
+    return this.hideKnown(this.mask(text));
   }
 
   /**
