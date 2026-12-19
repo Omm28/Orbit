@@ -1,15 +1,20 @@
 // The MCP server with ORBIT_OTEL=true, as a client starts it: its own
 // process over stdio. A client may stop the server as soon as it has a
 // result, so the run's trace must already be sent by then.
+import fs from "fs";
 import http from "http";
+import os from "os";
 import { spawn } from "child_process";
 import path from "path";
 import type { AddressInfo } from "net";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const root = path.join(__dirname, "../..");
+// A real run takes screenshots: they go here, not into the repo.
+const shots = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-mcp-test-"));
+afterAll(() => fs.rmSync(shots, { recursive: true, force: true }));
 
 describe("MCP server with tracing on", () => {
   it("has sent a browse call's trace by the time it returns the result, and returns the trace id", async () => {
@@ -86,6 +91,8 @@ describe("MCP server, client closes stdin during the run", () => {
         cwd: root,
         env: {
           ...process.env, ORBIT_OTEL: traced ? "true" : "false",
+          // A real run opens a browser: leave no video, screenshots or HTML trace in the repo.
+          RECORD_VIDEO: "false", ORBIT_TRACE: "false", SCREENSHOTS_DIR: shots,
           PHOENIX_COLLECTOR_ENDPOINT: `http://127.0.0.1:${collectorPort}`,
           LLM_PROVIDER: "ollama", OLLAMA_BASE_URL: `http://127.0.0.1:${modelPort}`, LLM_BACKUP_PROVIDER: "",
         },
