@@ -1,0 +1,107 @@
+{
+  "suite": "mock",
+  "generatedAt": "2026-12-19T17:47:10.570Z",
+  "commit": "5e00e93",
+  "model": "gemini / gemini-3.5-flash",
+  "runsPerTask": 1,
+  "maxSteps": 12,
+  "dataFile": "mock-gemini-3.5-flash.json",
+  "totals": {
+    "runs": 3,
+    "passes": 3,
+    "passRate": 1,
+    "tasksPassingAllRuns": 3,
+    "tasks": 3,
+    "costUsd": 0,
+    "tokens": 32590,
+    "tokensEstimated": false
+  },
+  "byCategory": {
+    "hard": {
+      "runs": 3,
+      "passes": 3,
+      "passRate": 1
+    }
+  },
+  "tasks": [
+    {
+      "id": "hard-helpdesk",
+      "name": "Helpdesk: Find, Update and Close the Right Ticket",
+      "category": "hard",
+      "runs": 1,
+      "passes": 1,
+      "passRate": 1,
+      "meanSteps": 7,
+      "meanDurationMs": 558747,
+      "meanTokens": 17089,
+      "meanCostUsd": 0,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-pricing",
+      "name": "Pricing: Cheapest Plan for 7 Users, Billed Yearly",
+      "category": "hard",
+      "runs": 1,
+      "passes": 1,
+      "passRate": 1,
+      "meanSteps": 3,
+      "meanDurationMs": 249785,
+      "meanTokens": 6955,
+      "meanCostUsd": 0,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-inbox",
+      "name": "Inbox: New Rent and Start Date, Correction Included",
+      "category": "hard",
+      "runs": 1,
+      "passes": 1,
+      "passRate": 1,
+      "meanSteps": 4,
+      "meanDurationMs": 155778,
+      "meanTokens": 8546,
+      "meanCostUsd": 0,
+      "failureReasons": []
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "hard-helpdesk",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 7,
+      "durationMs": 558747,
+      "inputTokens": 14000,
+      "outputTokens": 3089,
+      "costUsd": 0,
+      "tokensEstimated": false
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 249785,
+      "inputTokens": 5155,
+      "outputTokens": 1800,
+      "costUsd": 0,
+      "tokensEstimated": false,
+      "answer": "Team plan, $732 per year"
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 155778,
+      "inputTokens": 7187,
+      "outputTokens": 1359,
+      "costUsd": 0,
+      "tokensEstimated": false,
+      "answer": "$1,450 per month starting March 1, 2027"
+    }
+  ]
+}
