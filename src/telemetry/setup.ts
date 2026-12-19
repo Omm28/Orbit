@@ -23,6 +23,7 @@ import net from "net";
 import type { ExportResult } from "@opentelemetry/core";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
 import { envFlag } from "../utils/env";
+import { tracerRegistered } from "./registered";
 import { logger } from "../utils/logger";
 
 const VERSION: string = require("../../package.json").version;
@@ -53,7 +54,6 @@ export interface Telemetry {
   shutdown(): Promise<void>;
 }
 
-/** Where traces would go, read from the environment. */
 /** What to try, given why the trace could not be sent. */
 function hintFor(problem: string, config: TelemetryConfig): string {
   if (/unauthori[sz]ed|forbidden|\b40[13]\b/i.test(problem)) {
@@ -62,6 +62,7 @@ function hintFor(problem: string, config: TelemetryConfig): string {
   return config.phoenixUrl ? "Is Phoenix running? Start it with: phoenix serve" : "Is the collector running?";
 }
 
+/** Where traces would go, read from the environment. */
 export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): TelemetryConfig {
   const value = (name: string) => env[name]?.trim() || undefined;
   const base = (url: string) => url.replace(/\/+$/, "");
@@ -86,13 +87,18 @@ let started: Telemetry | undefined;
 
 /**
  * Registers the OpenTelemetry SDK, when asked: `enabled` (the CLI's --otel),
- * else ORBIT_OTEL. Returns undefined when tracing is off or OTEL_SDK_DISABLED
- * is set. Calling it again returns the same instance.
+ * else ORBIT_OTEL. Returns undefined when tracing is off, OTEL_SDK_DISABLED
+ * is set, or the app has registered its own SDK (Orbit's spans then go to
+ * that one, and it is left alone). Calling it again returns the same instance.
  */
 export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry | undefined {
   if (started) return started;
   if (!(options.enabled ?? envFlag("ORBIT_OTEL", false))) return undefined;
   if (process.env.OTEL_SDK_DISABLED?.trim().toLowerCase() === "true") return undefined;
+  if (tracerRegistered()) {
+    logger.info("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
+    return undefined;
+  }
 
   // Loaded only now: the SDK takes over half a second to load, which a run
   // without tracing should not pay (see registered.ts).

@@ -8,6 +8,7 @@ import { trace } from "@opentelemetry/api";
 import { startTelemetry, telemetryConfig } from "../../src/telemetry/setup";
 import { RunTelemetry } from "../../src/telemetry/RunTelemetry";
 import { logger } from "../../src/utils/logger";
+import { recordSpans } from "../support/memorySpans";
 
 const ENV = ["ORBIT_OTEL", "OTEL_SDK_DISABLED", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT",
   "PHOENIX_COLLECTOR_ENDPOINT", "PHOENIX_API_KEY", "PHOENIX_PROJECT_NAME", "OTEL_SERVICE_NAME"];
@@ -134,6 +135,23 @@ describe("startTelemetry", () => {
     expect(warn.mock.calls[0][0]).toBe(`Could not send the OpenTelemetry trace to http://127.0.0.1:${port}/v1/traces ` +
       "(Unauthorized). Check PHOENIX_API_KEY.");
   }, 15_000);
+});
+
+describe("in an app with its own OpenTelemetry SDK", () => {
+  it("leaves the app's SDK alone: no second exporter, no Phoenix link, and the app still traces afterwards", async () => {
+    const app = recordSpans();
+    const info = vi.spyOn(logger, "info");
+    try {
+      expect(startTelemetry({ enabled: true })).toBeUndefined();
+      expect(info).toHaveBeenCalledWith("An OpenTelemetry SDK is already registered: Orbit's spans go to it.");
+      new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 }).endRun({ success: true, steps: 0 });
+      expect(app.one("orbit.run")).toBeDefined();
+      trace.getTracer("app").startSpan("the app's own").end();
+      expect(app.one("the app's own")).toBeDefined();
+    } finally {
+      await app.stop();
+    }
+  });
 });
 
 describe("with tracing off", () => {
