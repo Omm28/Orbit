@@ -176,13 +176,18 @@ describe("RunTelemetry", () => {
     t.startStep(2);
     t.stepPage(PAGE);
     t.stepDecision(`Logged in with ${password}, now opening settings`, []);
+    // ...and its final answer, a note, or an action's error.
+    t.note(`Retrying the login with ${password}`);
+    const finish = t.startAction({ action: "finish", answer: `Your password ${password} works` }, "finish", PAGE);
+    finish.end("finish", { answer: `Your password ${password} works` });
     // A repair round sends the bad reply back as an assistant message, here with text around it.
     const llm = t.tracingClient(client({ text: "{}" }), { provider: "gemini", model: "m" });
     await llm.chat([{ role: "user", content: "p" }, { role: "assistant", content: `Sure: ${reply} done` }, { role: "user", content: "fix it" }]);
-    t.endRun({ success: true, steps: 1 });
+    t.endRun({ success: true, steps: 1, answer: `Your password ${password} works` });
 
     const all = everything(rec.spans());
     expect(all).not.toContain("nter");
+    expect(rec.one("orbit.run").attributes["output.value"]).toBe("Your password •••••• works");
     expect(all).toContain("alice"); // an ordinary field is left as typed
     expect(rec.spans().filter((s) => s.name === "chat m")[0].attributes["llm.output_messages.0.message.content"])
       .toBe(reply.replace(JSON.stringify(password).slice(1, -1), "••••••"));

@@ -152,7 +152,7 @@ export class RunTelemetry {
 
   /** Something worth knowing that is not an action: a retry, a rollback, a model error. */
   note(text: string): void {
-    this.current().span.addEvent("orbit.note", { message: this.mask(text) });
+    this.current().span.addEvent("orbit.note", { message: this.clean(text) });
   }
 
   // ── Model calls ─────────────────────────────────
@@ -251,6 +251,11 @@ export class RunTelemetry {
    */
   private hideTyped(text: string): string {
     if (this.page) for (const typed of typedIntoPasswords(text, this.page)) this.typedPasswords.add(typed);
+    return this.hideKnown(text);
+  }
+
+  /** The text with every password typed so far replaced by dots, as written or JSON-escaped. */
+  private hideKnown(text: string): string {
     let out = text;
     for (const typed of this.typedPasswords) {
       // As it appears inside the JSON reply: escaped.
@@ -320,21 +325,27 @@ export class RunTelemetry {
   }
 
   /** Sets attributes, masking every string and dropping undefined ones. */
+  /** Every string a span gets goes through here: the run's secrets, and passwords the model typed. */
+  private clean(text: string): string {
+    return this.mask(this.hideKnown(text));
+  }
+
   private set(span: Span, attributes: Record<string, AttributeValue | undefined>): void {
     if (!span.isRecording()) return;
     for (const [key, value] of Object.entries(attributes)) {
       if (value === undefined) continue;
-      span.setAttribute(key, typeof value === "string" ? this.mask(value) : value);
+      // The model may repeat a typed password anywhere, its final answer included.
+      span.setAttribute(key, typeof value === "string" ? this.clean(value) : value);
     }
   }
 
   private finish(span: Span, error?: string): void {
-    span.setStatus(error === undefined ? { code: SpanStatusCode.OK } : { code: SpanStatusCode.ERROR, message: this.mask(error) });
+    span.setStatus(error === undefined ? { code: SpanStatusCode.OK } : { code: SpanStatusCode.ERROR, message: this.clean(error) });
     span.end();
   }
 
   private fail(span: Span, err: unknown): void {
-    const message = this.mask(err instanceof Error ? err.message : String(err));
+    const message = this.clean(err instanceof Error ? err.message : String(err));
     span.addEvent("exception", {
       "exception.type":    err instanceof Error ? err.name : typeof err,
       "exception.message": message,

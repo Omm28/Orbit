@@ -123,7 +123,7 @@ The resource (what every span says about its source) holds `service.name` = `orb
 The same rules as the terminal, the HTML trace and the model's prompt:
 
 - **`{{secret:NAME}}` values.** Every string attribute value, event and status message goes through the run's masking before it is set. Span names hold only fixed words, the action's type and the model's name, never page or task text. That catches the value as typed, JSON-escaped and URL-encoded (see [secrets.ts](../src/agent/secrets.ts)). The model wrapper also sees only messages the masking client has already cleaned.
-- **Text typed into a password field**, even when it wasn't a `{{secret}}`. It becomes dots in the action's parameters and description, *and* in the model's raw reply, where the model wrote it, and in a repair round's copy of that reply.
+- **Text typed into a password field**, even when it wasn't a `{{secret}}`. It becomes dots in the action's parameters and description, in the model's raw reply, where the model wrote it, and anywhere the model repeats it later in the run: its reasons, notes, final answer. A password written into the task itself in plain text is still in the task (the run's `input.value`) and in every prompt, because the task is what the model is given: write it as `{{secret:NAME}}` instead.
 - **Screenshots are never sent**: a model span only counts them (`orbit.llm.images`).
 - **Prompts and replies can be left out entirely**: `ORBIT_OTEL_CONTENT=false` keeps the spans, timings, tokens and costs, but drops the messages. Use it when the traces go to a shared or hosted backend.
 - **By default nothing leaves the machine**: the default endpoint is Phoenix on `localhost`.
