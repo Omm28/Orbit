@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────────
 //  Orbit – Is anyone collecting spans?
-//  Loading @opentelemetry/api costs about 80 ms. A run with no OpenTelemetry
+//  Loading @opentelemetry/api costs about 60 ms. A run with no OpenTelemetry
 //  SDK registered (most runs) has nothing to send spans to, so the agent
 //  loads its tracing only when one is. The API keeps its registry on a
 //  global symbol; reading that needs no import.

@@ -115,7 +115,7 @@ export function startTelemetry(options: { enabled?: boolean } = {}): Telemetry |
     return undefined;
   }
 
-  // Loaded only now: the SDK takes over half a second to load, which a run
+  // Loaded only now: the SDK and exporter take about a third of a second to load, which a run
   // without tracing should not pay (see registered.ts).
   const { trace } = require("@opentelemetry/api") as typeof import("@opentelemetry/api");
   const { SEMRESATTRS_PROJECT_NAME } = require("@arizeai/openinference-semantic-conventions") as typeof import("@arizeai/openinference-semantic-conventions");
