@@ -355,8 +355,12 @@ export class ActionSpan {
     private readonly finish: (span: Span, error?: string) => void,
   ) {}
 
-  /** A guardrail stopped the action; returns how to record the answer. */
-  guardrail(stage: string, reason: string, question: string, url?: string): (approved: boolean, decidedBy: Decider) => void {
+  /**
+   * A span for a guardrail that stopped this action. Call what it returns
+   * with the answer, or `{ error }` when asking failed (an approve function
+   * that threw): nobody refused then, so it is not recorded as a refusal.
+   */
+  guardrail(stage: string, reason: string, question: string, url?: string): (approved: boolean | { error: unknown }, decidedBy: Decider) => void {
     const span = tracer().startSpan(`guardrail ${stage}`, {}, this.context);
     this.set(span, {
       [SC.OPENINFERENCE_SPAN_KIND]: OpenInferenceSpanKind.GUARDRAIL,
@@ -368,6 +372,12 @@ export class ActionSpan {
       "orbit.guardrail.url":        url,
     });
     return (approved, decidedBy) => {
+      if (typeof approved !== "boolean") {
+        const error = approved.error instanceof Error ? approved.error.message : String(approved.error);
+        this.set(span, { "orbit.guardrail.decision": "error", "orbit.guardrail.decided_by": decidedBy, "orbit.guardrail.error": error });
+        this.finish(span, error);
+        return;
+      }
       this.set(span, {
         [SC.OUTPUT_VALUE]:             approved ? "approved" : "refused",
         "orbit.guardrail.decision":    approved ? "approved" : "refused",

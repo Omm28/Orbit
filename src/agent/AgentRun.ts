@@ -402,11 +402,14 @@ export class AgentRun {
       if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
-      let yes = false;
+      let yes: boolean | { error: unknown } = false;
       try {
         yes = tooMany || unattended ? false
           : this.settings.approve ? await this.settings.approve(question)
           : await askYesNo(question, { nonInteractive: this.settings.nonInteractive });
+      } catch (error) {
+        yes = { error };
+        throw error;
       } finally {
         decided?.(yes, tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user");
       }

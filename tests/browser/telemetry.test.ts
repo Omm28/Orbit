@@ -109,6 +109,23 @@ describe("a run's OpenTelemetry trace", () => {
     expect(rec.one("orbit.run").status.code).toBe(SpanStatusCode.OK);
   });
 
+  it("records an approve function that crashed as an error, not as a refusal", async () => {
+    const agent = agentWith([
+      () => act({ action: "navigate", url: pageUrl }),
+      (p) => act({ action: "click", orbitId: idOf(p, 'id="delete"') }),
+    ], { nonInteractive: false, approve: async () => { throw new Error("microphone unplugged"); } });
+    const result = await agent.run(`Delete the account at ${pageUrl}`);
+    expect(result.success).toBe(false);
+
+    const guardrail = rec.one("guardrail pre-action");
+    expect(guardrail.attributes).toMatchObject({
+      "orbit.guardrail.decision": "error", "orbit.guardrail.decided_by": "approve-callback",
+      "orbit.guardrail.error": "microphone unplugged",
+    });
+    expect(guardrail.status).toEqual({ code: SpanStatusCode.ERROR, message: "microphone unplugged" });
+    expect(rec.one("orbit.run").status.code).toBe(SpanStatusCode.ERROR);
+  });
+
   it("keeps a {{secret}} out of every span: typed, echoed by the page, and URL-encoded in a blocked navigation", async () => {
     process.env.ORBIT_TEST_PW = "Super Secret Pass!";
     const agent = agentWith([
