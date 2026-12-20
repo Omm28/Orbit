@@ -25,6 +25,13 @@ describe("eval grading", () => {
     expect(result.failures).toEqual(["final page wrong: expected \"success screen is shown\", which was not true"]);
   });
 
+  it("fails when a final page check throws, instead of passing", () => {
+    const task: Expectation = { outcome: "success", finalState: { "the cart has one item": (s) => (s.cart as { items: unknown[] }).items.length === 1 } };
+    const result = grade({ success: true, finalState: {} }, task);
+    expect(result.passed).toBe(false);
+    expect(result.failures).toEqual(["final page wrong: expected \"the cart has one item\", which was not true"]);
+  });
+
   it("reports an inspection error instead of passing", () => {
     const task: Expectation = { outcome: "success", finalState: { x: () => true } };
     expect(grade({ success: true, finalState: { inspectionError: "page closed" } }, task).failures[0]).toMatch(/could not be read/);
