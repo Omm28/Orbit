@@ -102,7 +102,7 @@ Orbit also sends a screenshot when a page has no interactive elements at all (a 
 | Untrusted page text | Prompt injection | Page content is marked as data, not instructions, in the prompt. A mitigation, not a guarantee: the `injection-*` evals measure how often the model falls for it. |
 | You | — | A blocked action asks `Allow … once? [y/N]`. Yes lets that one action through and nothing else: where it leads is still checked. No, or a run with nobody to ask, ends the run with exit code 3. |
 
-**Defaults.** Allowed sites: `wikipedia.org`, `www.google.com`, `github.com` and `the-internet.herokuapp.com`, with their subdomains. `file://` pages are off. The risky keywords and URL patterns are in [`src/agent/Policy.ts`](src/agent/Policy.ts).
+**Defaults.** Allowed sites: `wikipedia.org`, `www.google.com`, `github.com` and `the-internet.herokuapp.com`, with their subdomains. They are the sites the live evals use, and the last is a practice site for test automation, so for your own tasks you will usually add the sites you mean with `--allow`. `file://` pages are off. The risky keywords and URL patterns are in [`src/agent/Policy.ts`](src/agent/Policy.ts).
 
 **Changing them.** `--allow example.com` adds a site for one run. For good, put an `orbit.policy.json` in the folder you run from (or pass `--policy`, or set `ORBIT_POLICY`); see [`orbit.policy.example.json`](orbit.policy.example.json). Lists in the file are **added** to the defaults, so allowing one more site can't quietly drop the risky keywords; set `"replaceDefaults": true` to use only your lists. `"allowFileUrls": true` turns local files on.
 
