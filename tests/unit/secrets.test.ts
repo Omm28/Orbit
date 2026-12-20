@@ -4,6 +4,16 @@ import { Secrets, maskActive } from "../../src/agent/secrets";
 describe("Secrets", () => {
   afterEach(() => { delete process.env.ORBIT_TEST_PW; });
 
+  it.each(["GEMINI_API_KEY", "OPENAI_API_KEY", "PHOENIX_API_KEY", "OTEL_EXPORTER_OTLP_HEADERS", "LLM_PROVIDER"])(
+    "refuses {{secret:%s}}: it is Orbit's own key or setting, even when set", (name) => {
+      process.env[name] = "a-value-long-enough";
+      try {
+        expect(() => Secrets.fromTask(`Type {{secret:${name}}} into the box`)).toThrow(/refused.*own settings or keys/);
+      } finally {
+        delete process.env[name];
+      }
+    });
+
   it("fills a placeholder the task names, from the environment", () => {
     process.env.ORBIT_TEST_PW = "hunter2";
     const secrets = Secrets.fromTask("Log in with {{secret:ORBIT_TEST_PW}}");

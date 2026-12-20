@@ -26,6 +26,9 @@ const MASK = "••••••";
 // Masking replaces every occurrence: a short value ("admin", "1234") would
 // blank out unrelated text the model needs to read.
 const MIN_LENGTH = 6;
+// Orbit's own model keys and collector settings (OTEL_EXPORTER_OTLP_HEADERS holds auth) are not task secrets: through the MCP
+// server, a task from another agent could otherwise type them into a page.
+const OWN_SETTINGS = /^(OTEL|PHOENIX|GEMINI|OPENAI|OLLAMA|LLM)_/;
 
 /** The forms a value takes on its way out: as typed, JSON-escaped, and URL-encoded. */
 function variants(value: string): string[] {
@@ -125,6 +128,9 @@ export class Secrets {
   static fromTask(task: string): Secrets {
     const values = new Map<string, string>();
     for (const [, name] of task.matchAll(PLACEHOLDER)) {
+      if (OWN_SETTINGS.test(name)) {
+        throw new Error(`{{secret:${name}}} is refused: ${name} is one of Orbit's own settings or keys. Put the password in a variable of its own, such as SITE_PASSWORD.`);
+      }
       const value = process.env[name];
       if (!value) throw new Error(`The task uses {{secret:${name}}}, but ${name} is not set in the environment.`);
       if (value.trim().length < MIN_LENGTH) {

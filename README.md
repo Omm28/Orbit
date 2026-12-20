@@ -240,6 +240,7 @@ The server works from the package's folder, wherever the client starts it: `.env
 - **Long pages are read one screen at a time**, so finding something deep in a long table takes scrolling steps.
 - **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout. It prefers "Reject" or "Close", but when a cookie wall offers nothing but "Accept", Orbit clicks it, consenting on your behalf.
 - **Secrets are masked by matching the value** as typed, escaped or URL-encoded. A page that shows it changed (cut short, upper-cased, base64-encoded, drawn in an image) is not caught. Values shorter than 6 characters are refused, since masking them would hide unrelated text.
+- **A named secret is not tied to one site.** If a page, or the model, asks for it, Orbit types it on any allowed site. Orbit's own keys and settings (`GEMINI_`, `OPENAI_`, `OLLAMA_`, `PHOENIX_`, `OTEL_` and `LLM_` variables) are refused as secrets; any other variable is allowed. Only name a secret for the site it belongs to.
 - **`--record` videos are not masked.** A secret typed into an ordinary text field is visible in the recording; don't record runs that use one.
 - **Cross-origin iframes can't be scanned** (the browser forbids it); only the screenshot fallback sees them.
 - **Voice needs a Gemini key** for speech to text, even when another model runs the task. Answers are read in English: a yes in another language counts as no. A word misheard in the task can be corrected before Run; an approval misheard as anything but a clear yes is refused.
