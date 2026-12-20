@@ -41,7 +41,7 @@ Changes from using Orbit the way a new user meets it: the README, the demo, the 
 
 ### Project
 - A hard eval tier (three goal-only tasks with one trap each) and a run on a local `llama3.1:8b`: 7/24. Reports are one file per provider, and a run hit by a provider outage writes no report.
-- Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 63/63 (with four goal-only tasks), live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
+- Eval reports moved to `docs/evals/`; three longer eval tasks added. Re-measured: mock 63/63 (with four goal-only tasks; a later run replaced that report, so only the commit message `7cf8fd9` records it), live 10/10. The report names the commit the runs started from. CI runs evals only by hand.
 - `package.json`: MIT (it said ISC), repository links, Node 20+, a `files` list, and `prepare` so a git install builds.
 - `ROADMAP.md` is now forward-looking; the v2 plan moved to `docs/v2-plan.md`. CONTRIBUTING rewritten.
 
