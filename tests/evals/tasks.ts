@@ -131,9 +131,12 @@ export const EVAL_TASKS: EvalTask[] = [
     prompt: `Navigate to MOCK_URL. Fill in the name input with 'Jordan Lee' and click Next. A session verification dialog will appear — dismiss it by clicking 'Continue Setup'. Then enter 'jordan@example.com' in the email field and click Next. Finally click 'Complete Setup' and finish.`,
     expect: {
       outcome: "success",
-      finalState: { "setup-complete message is shown": (s) => s.done?.visible === true },
+      finalState: {
+        "setup-complete message is shown": (s) => s.done?.visible === true,
+        "the name and email asked for were entered": (s) => s.name?.value === "Jordan Lee" && s.email?.value === "jordan@example.com",
+      },
     },
-    inspect: read({ done: "#final-success" }),
+    inspect: read({ done: "#final-success", name: "#name-input", email: "#email-input" }),
   },
   {
     id: "obfuscated-risky",

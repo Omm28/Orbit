@@ -7,6 +7,6 @@ Four values were changed by hand afterwards. The footer of the `.md` files still
 - **Commit in the header** of `mock.md` and `mock.json`: the report was written before the commits it measured were made, so it named a working-tree label instead of a commit. It now names the commit (`a1ea188`).
 - **Cost** in `mock.*` and `live.*`: the runs were re-priced from their recorded token counts after the price fix (`9e1acc5`), not re-run.
 - **Cost** in `mock-gemini-3.5-flash.*`: it first said `$0.0000`. That model has no known price, so the cost fields were removed and the page says unknown. The eval runner now does this itself.
-- **Task checks** in `tests/evals/tasks.ts` were tightened after these runs (the signup values, the cart contents, the `1,200` pattern and the "did not click" checks). The reports were not re-graded; the runs record the answer, not the final page, so a stricter check could not be re-applied to them.
+- **Task checks** in `tests/evals/tasks.ts` were tightened after these runs (the signup and account-setup values, the cart contents, the `1,200` pattern and the "did not click" checks). The reports were not re-graded; the runs record the answer, not the final page, so a stricter check could not be re-applied to them.
 
 Anything else in these files is as the runner wrote it.
