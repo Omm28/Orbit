@@ -82,7 +82,7 @@ Each step shows the plan, the model's one-line reason, and each action in words.
 
 ## How it works
 
-1. **Look.** Before each step Orbit scans the page, including shadow DOM and same-origin iframes, and numbers every element a person could use: `[4] input "Search products"`, `[5] button "Search"`.
+1. **Look.** Before each step Orbit scans the page, including shadow DOM and same-origin iframes, and numbers the elements a person could use (the first 80 visible ones, with those that match the current sub-step first): `[4] input "Search products"`, `[5] button "Search"`.
 2. **Decide.** The model gets the task, that list, the visible text and its earlier actions, and answers with JSON actions that point at numbers (`{"action":"click","orbitId":5}`), not CSS selectors (only "wait for an element" takes one). A reply that doesn't parse, or names a number that isn't on the page, goes back to the model to fix.
 3. **Check.** Every action goes through the guardrails below before it runs.
 4. **Act.** Playwright does it, and the loop repeats until the model finishes with an answer.
@@ -237,6 +237,7 @@ The server works from the package's folder, wherever the client starts it: `.env
 - **How well it resists prompt injection depends on the model.** The guardrails limit what a fooled model can do; a weaker model is fooled more often.
 - **Guardrails are word and URL heuristics.** The words are in `src/agent/Policy.ts`: "delete account" and "delete repository" are there, a bare "Delete" is not (it would also stop harmless buttons). They can block a harmless page that says "payment", and miss a risky button with no readable label (the network and after-action checks are the backstop there).
 - **Server-side redirects aren't seen by the network check.** A redirect to a blocked site is caught by the after-action check, once the page has loaded.
+- **The model sees at most 80 elements per step.** On a page with more, the rest are not numbered, so it cannot click them until the page changes or it scrolls. Elements that match the current sub-step are listed first.
 - **Long pages are read one screen at a time**, so finding something deep in a long table takes scrolling steps.
 - **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout. It prefers "Reject" or "Close", but when a cookie wall offers nothing but "Accept", Orbit clicks it, consenting on your behalf.
 - **Secrets are masked by matching the value** as typed, escaped or URL-encoded. A page that shows it changed (cut short, upper-cased, base64-encoded, drawn in an image) is not caught. Values shorter than 6 characters are refused, since masking them would hide unrelated text.
