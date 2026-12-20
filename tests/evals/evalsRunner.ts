@@ -163,7 +163,7 @@ async function main() {
         durationMs,
         inputTokens:     result.metrics?.promptTokens ?? 0,
         outputTokens:    result.metrics?.completionTokens ?? 0,
-        costUsd:         result.metrics?.costUsd ?? 0,
+        costUsd:         result.metrics?.costUsd,
         tokensEstimated: result.metrics?.tokensEstimated ?? false,
         answer:          result.answer,
         blockedAt:       result.violation?.stage,
@@ -193,7 +193,7 @@ async function main() {
   logger.info("\n==================================================");
   logger.info(`EVALS COMPLETE: ${t.passes}/${t.runs} runs passed (${Math.round(t.passRate * 100)}%)`);
   logger.info(`   Tasks passing every run: ${t.tasksPassingAllRuns}/${t.tasks}`);
-  logger.info(`   Tokens: ${t.tokens.toLocaleString("en-US")}${t.tokensEstimated ? " (partly estimated)" : ""} · cost $${t.costUsd.toFixed(4)}`);
+  logger.info(`   Tokens: ${t.tokens.toLocaleString("en-US")}${t.tokensEstimated ? " (partly estimated)" : ""} · cost ${t.costUsd === undefined ? "unknown" : `$${t.costUsd.toFixed(4)}`}`);
   logger.info(`   Report: ${base}.md / ${base}.json`);
   logger.info("==================================================");
 

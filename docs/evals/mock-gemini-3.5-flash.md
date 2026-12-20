@@ -10,7 +10,7 @@
 | Tasks passing every run | 3 / 3 |
 | Hard tasks | 3 / 3 (100%) |
 | Tokens | 32,590 |
-| Cost (USD) | $0.0000 |
+| Cost (USD) | unknown (no price for this model) |
 
 ## Per task
 

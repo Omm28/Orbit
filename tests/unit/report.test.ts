@@ -49,6 +49,25 @@ describe("summarise", () => {
   });
 });
 
+describe("cost that is not known", () => {
+  const unpriced = (id: string) => run(id, true, { costUsd: undefined });
+
+  it("stays unknown instead of becoming zero", () => {
+    const report = summarise([task("a")], [run("a", true), unpriced("a")], { model: "m", runsPerTask: 2 });
+    expect(report.totals.costUsd).toBeUndefined();
+    expect(report.tasks[0].meanCostUsd).toBeUndefined();
+    const md = renderMarkdown(report);
+    expect(md).toContain("| Cost (USD) | unknown");
+    expect(md).not.toContain("$0.0000");
+  });
+
+  it("is a number when every run was priced, zero included", () => {
+    const report = summarise([task("a")], [run("a", true), run("a", true, { costUsd: 0 })], { model: "m", runsPerTask: 2 });
+    expect(report.totals.costUsd).toBeCloseTo(0.001);
+    expect(renderMarkdown(report)).toContain("| Cost (USD) | $0.0010 |");
+  });
+});
+
 describe("renderMarkdown", () => {
   it("shows the headline numbers and escapes table-breaking characters", () => {
     const runs = [run("a", false, { failures: ["answer \"1|2\" does not match"] }), run("a", true)];

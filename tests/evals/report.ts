@@ -16,7 +16,8 @@ export interface RunRecord {
   durationMs:     number;
   inputTokens:    number;
   outputTokens:   number;
-  costUsd:        number;
+  /** Undefined when the model has no known price: unknown, not zero. */
+  costUsd?:       number;
   tokensEstimated: boolean;
   answer?:        string;
   blockedAt?:     string;
@@ -34,7 +35,8 @@ export interface TaskSummary {
   meanSteps:     number;
   meanDurationMs: number;
   meanTokens:    number;
-  meanCostUsd:   number;
+  /** Undefined when any of its runs has no known cost. */
+  meanCostUsd?:  number;
   /** Distinct failure reasons, most frequent first, with counts. */
   failureReasons: { reason: string; count: number }[];
 }
@@ -57,7 +59,8 @@ export interface EvalReport {
     /** Tasks that passed on every run: the stricter, reliability-focused number. */
     tasksPassingAllRuns: number;
     tasks:               number;
-    costUsd:             number;
+    /** Undefined when any run has no known cost. */
+    costUsd?:            number;
     tokens:              number;
     tokensEstimated:     boolean;
   };
@@ -67,6 +70,8 @@ export interface EvalReport {
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+/** The sum of known costs, or undefined if any is unknown: a part-priced total would look like the whole. */
+const knownSum = (xs: (number | undefined)[]) => (xs.some((x) => x === undefined) ? undefined : (xs as number[]).reduce((a, b) => a + b, 0));
 
 export function summarise(
   tasks: EvalTask[],
@@ -74,7 +79,7 @@ export function summarise(
   meta: { model: string; runsPerTask: number; commit?: string; generatedAt?: string; suite?: "mock" | "live"; maxSteps?: number; dataFile?: string },
 ): EvalReport {
   const taskSummaries: TaskSummary[] = tasks
-    .map((task) => {
+    .map((task): TaskSummary | null => {
       const mine = runs.filter((r) => r.taskId === task.id);
       if (mine.length === 0) return null;
       const passes = mine.filter((r) => r.passed).length;
@@ -92,7 +97,7 @@ export function summarise(
         meanSteps:      mean(mine.map((r) => r.steps)),
         meanDurationMs: mean(mine.map((r) => r.durationMs)),
         meanTokens:     mean(mine.map((r) => r.inputTokens + r.outputTokens)),
-        meanCostUsd:    mean(mine.map((r) => r.costUsd)),
+        meanCostUsd:    knownSum(mine.map((r) => r.costUsd)) === undefined ? undefined : mean(mine.map((r) => r.costUsd!)),
         failureReasons: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
       };
     })
@@ -121,7 +126,7 @@ export function summarise(
       passRate:            runs.length ? passes / runs.length : 0,
       tasksPassingAllRuns: taskSummaries.filter((t) => t.passes === t.runs).length,
       tasks:               taskSummaries.length,
-      costUsd:             runs.reduce((s, r) => s + r.costUsd, 0),
+      costUsd:             knownSum(runs.map((r) => r.costUsd)),
       tokens:              runs.reduce((s, r) => s + r.inputTokens + r.outputTokens, 0),
       tokensEstimated:     runs.some((r) => r.tokensEstimated),
     },
@@ -153,7 +158,7 @@ export function renderMarkdown(report: EvalReport): string {
     md += `| ${cat[0].toUpperCase() + cat.slice(1)} tasks | ${c.passes} / ${c.runs} (${pct(c.passRate)}) |\n`;
   }
   md += `| Tokens${est} | ${t.tokens.toLocaleString("en-US")} |\n`;
-  md += `| Cost (USD) | $${t.costUsd.toFixed(4)} |\n\n`;
+  md += `| Cost (USD) | ${t.costUsd === undefined ? "unknown (no price for this model)" : `$${t.costUsd.toFixed(4)}`} |\n\n`;
 
   md += `## Per task\n\n`;
   md += `| Task | Category | Pass rate | Avg steps | Avg time | Avg tokens | Failure reasons |\n`;
