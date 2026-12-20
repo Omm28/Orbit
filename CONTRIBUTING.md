@@ -16,11 +16,11 @@ npm run demo                     # check that everything works; no API key neede
 
 ```bash
 npm run typecheck      # source and tests
-npm test               # unit tests, a few seconds, no browser
+npm test               # unit tests, about half a minute, no browser
 npm run test:browser   # real headless Chromium with a scripted model, no API key
 ```
 
-CI runs the same three on every push and pull request.
+CI runs the same three on pull requests and on pushes to main.
 
 - **One change per commit**, with a test that fails without it. Conventional
   prefixes: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`.
