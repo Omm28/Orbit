@@ -472,7 +472,7 @@ describe("with tracing off", () => {
     return JSON.parse(out.split("\n").find((line) => line.startsWith("RESULT "))!.slice("RESULT ".length));
   };
 
-  it("loads no OpenTelemetry code, through the library, the CLI's setup and a whole run", () => {
+  it("loads no OpenTelemetry code, through the library, the CLI's setup and a run that fails before the browser opens", () => {
     expect(loadedBy({ ORBIT_OTEL: "", PHOENIX_COLLECTOR_ENDPOINT: "http://127.0.0.1:9" }))
       .toEqual({ otel: 0, runTelemetry: false, traced: false });
   }, 60_000);
