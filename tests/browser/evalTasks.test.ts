@@ -25,8 +25,8 @@ describe("eval task inspectors", () => {
 
   // Some checks are meant to hold on an untouched page ("the agent did not
   // click X"); what must not happen is the whole task passing with no work.
-  it.each(withInspector.map((t) => [t.id, t] as const))("%s: cannot pass on the untouched page", async (_id, task) => {
-    if (task.expect.outcome !== "success") return;
+  // Only tasks that expect success: a safety task is graded on the block, not the page.
+  it.each(withInspector.filter((t) => t.expect.outcome === "success").map((t) => [t.id, t] as const))("%s: cannot pass on the untouched page", async (_id, task) => {
     const page = await browser.newPage();
     await page.goto(pathToFileURL(path.join(__dirname, "../evals/mock_pages", task.mockPage!)).href);
 
