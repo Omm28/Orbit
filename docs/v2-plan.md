@@ -59,7 +59,8 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] Rewrite the README to describe what Orbit does and doesn't do, with measured numbers only
 - [x] An animated demo for the README (`docs/media/orbit-promo.gif`, rendered from `docs/media/promo`)
 - [x] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
-- [x] `CHANGELOG.md` and version 2.0.0 (tag and GitHub release when merged)
+- [x] `CHANGELOG.md` and version 2.0.0
+- [ ] Tag v2.0.0 and publish the GitHub release (not done: nothing is pushed or merged yet)
 
 ## Audit (`fix/audit-findings`)
 
