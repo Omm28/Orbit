@@ -5,6 +5,20 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Guardrails } from "../../src/agent/Guardrails";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
 
+/** Creating a symlink needs extra rights on some Windows setups: then the test is skipped, not passed. */
+const canSymlink = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-symlink-probe-"));
+  try {
+    fs.writeFileSync(path.join(dir, "a"), "x");
+    fs.symlinkSync(path.join(dir, "a"), path.join(dir, "b"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 let root: string;
 let uploads: string;
 let guardrails: Guardrails;
@@ -40,13 +54,9 @@ describe("Guardrails.checkUpload", () => {
     expect(guardrails.checkUpload("docs").allowed).toBe(false);
   });
 
-  it("refuses a symlink that points outside the upload folder", () => {
+  it.skipIf(!canSymlink)("refuses a symlink that points outside the upload folder", () => {
     const link = path.join(uploads, "sneaky.txt");
-    try {
-      fs.symlinkSync(path.join(root, "secret.txt"), link);
-    } catch {
-      return; // creating symlinks needs extra rights on some Windows setups
-    }
+    fs.symlinkSync(path.join(root, "secret.txt"), link);
     expect(guardrails.checkUpload("sneaky.txt").allowed).toBe(false);
   });
 
