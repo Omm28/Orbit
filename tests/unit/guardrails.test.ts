@@ -243,6 +243,14 @@ describe("audit hardening", () => {
     expect(guardrails.checkNavigationUrl("https://the-internet.herokuapp.com/dropdown").allowed).toBe(true);
   });
 
+  it("allows a subdomain of an allowed site, not a different site whose name ends the same way", () => {
+    const g = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["github.com"] });
+    expect(g.checkNavigationUrl("https://gist.github.com/x").allowed).toBe(true);
+    for (const url of ["https://evilgithub.com/x", "https://notgithub.com/", "https://github.com.evil.test/", "https://evil.test/github.com"]) {
+      expect(g.checkNavigationUrl(url).allowed, url).toBe(false);
+    }
+  });
+
   it("matches policy domains case-insensitively", () => {
     const g = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: ["GitHub.com"] });
     expect(g.checkNavigationUrl("https://github.com/x").allowed).toBe(true);
