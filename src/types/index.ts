@@ -21,6 +21,11 @@ export interface PageElement {
   title?:     string;
   /** For checkboxes, radios and their ARIA equivalents: whether it is ticked. */
   checked?:   boolean;
+  /**
+   * For a field inside a <form>: what the form's submit buttons say, and
+   * where it posts, so the guardrails can judge pressing Enter in it.
+   */
+  formSubmits?: Pick<PageElement, "text" | "value" | "ariaLabel" | "title" | "id" | "name" | "href">[];
   enabled:    boolean;
   x?:         number;
   y?:         number;

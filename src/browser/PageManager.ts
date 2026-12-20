@@ -261,6 +261,24 @@ export class PageManager {
           // only learn that the field is filled.
           const val = tagName === "input" && inp.type === "password" ? (rawVal ? "••••••" : undefined) : rawVal;
 
+          // Enter in a field submits its form, so the form's submit buttons
+          // and its target count as what this field can do.
+          let formSubmits: PageElement["formSubmits"];
+          const form = (el as HTMLInputElement).form;
+          if (form && tagName !== "textarea" && tagName !== "button" && !(tagName === "input" && ["submit", "image", "button", "reset"].includes(inp.type))) {
+            const attr = (c: Element, n: string) => c.getAttribute(n) || undefined;
+            formSubmits = Array.from(form.querySelectorAll("button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]"))
+              .map((c) => ({
+                text: ((c as HTMLElement).innerText || c.textContent || "").trim().substring(0, 500) || undefined,
+                value: (c as HTMLInputElement).value || undefined,
+                ariaLabel: attr(c, "aria-label"), title: attr(c, "title"), id: c.id || undefined, name: attr(c, "name"),
+              }));
+            // Not form.action: a field named "action" would answer instead.
+            const target = form.getAttribute("action");
+            if (target) formSubmits.push({ href: new URL(target, el.ownerDocument.baseURI).href.substring(0, 500) });
+            if (!formSubmits.length) formSubmits = undefined;
+          }
+
           // Calculate absolute coordinates compensating for same-origin iframes
           let rect = el.getBoundingClientRect();
           let left = rect.left;
@@ -294,6 +312,7 @@ export class PageManager {
             type:        inp.type || undefined,
             title:       el.getAttribute("title") || undefined,
             checked,
+            formSubmits,
             enabled:     !isDisabled,
             x:           Math.floor(left),
             y:           Math.floor(top),

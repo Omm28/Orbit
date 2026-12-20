@@ -43,6 +43,34 @@ describe("approving a blocked action", () => {
   });
 });
 
+describe("Enter in a form field", () => {
+  it("does not submit a checkout form that a click on its button would not", async () => {
+    const guardrails = new Guardrails(TEST_POLICY);
+    const pm = new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")));
+    const page = await pm.getPage();
+    await page.setContent(`<script>window.submits = 0;</script>
+      <form onsubmit="submits++; return false"><input name="card" placeholder="Card"><button>Place order</button></form>
+      <form onsubmit="submits += 100; return false"><input name="q" placeholder="Search"><button>Find</button></form>`);
+    const snapshot = await pm.snapshot();
+    const card = snapshot.elements.find((e) => e.name === "card")!;
+    const q = snapshot.elements.find((e) => e.name === "q")!;
+    const executor = new Executor(pm, { guardrails, navigationGuard: new NavigationGuard(guardrails) });
+
+    const blocked = await executor.run({ action: "press", orbitId: card.orbitId, key: "Enter" }, snapshot);
+    expect(blocked.violation?.stage).toBe("pre-action");
+    expect(await page.evaluate(() => (window as any).submits)).toBe(0);
+
+    // A harmless form still submits.
+    const search = await executor.run({ action: "press", orbitId: q.orbitId, key: "Enter" }, snapshot);
+    expect(search.violation).toBeUndefined();
+    expect(await page.evaluate(() => (window as any).submits)).toBe(100);
+
+    // Approved, the checkout form submits.
+    await executor.run({ action: "press", orbitId: card.orbitId, key: "Enter" }, snapshot, { approved: true });
+    expect(await page.evaluate(() => (window as any).submits)).toBe(101);
+  });
+});
+
 describe("approval and the network guard", () => {
   // Fake sites: good.test is allowlisted, offsite.test is not. Routes added
   // before the guard run after it (Playwright tries the newest route first),

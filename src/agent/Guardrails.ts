@@ -162,6 +162,13 @@ export class Guardrails {
       if (!element) return { allowed: false, reason: `[${action.orbitId}] is not on the page, so it cannot be checked.` };
       const verdict = this.checkElement(element);
       if (!verdict.allowed) return verdict;
+      // Enter in a field submits its form: judge the form's submit buttons as a click on them.
+      if (action.action === "press" && /^(enter|return)$/i.test(action.key.trim())) {
+        for (const submit of element.formSubmits ?? []) {
+          const form = this.checkElement({ id: undefined, name: undefined, href: undefined, text: undefined, ariaLabel: undefined, placeholder: undefined, ...submit });
+          if (!form.allowed) return { allowed: false, reason: `Enter would submit a form: ${form.reason}` };
+        }
+      }
     }
 
     return { allowed: true };

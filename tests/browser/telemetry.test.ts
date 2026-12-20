@@ -26,7 +26,7 @@ beforeAll(() => {
     <input id="username" placeholder="Username"><input id="password" type="password" placeholder="Password">
     <button id="delete" onclick="document.title='Deleted'">Delete account</button>`);
   // A GET form: the typed value goes into the URL it opens, which the network guard stops.
-  fs.writeFileSync(path.join(dir, "form.html"), `<form method="get" action="https://shop.example.com/checkout"><input id="code" name="code"><button>Go</button></form>`);
+  fs.writeFileSync(path.join(dir, "form.html"), `<form method="get" action="https://shop.example.com/lookup"><input id="code" name="code"><button>Go</button></form>`);
   pageUrl = pathToFileURL(path.join(dir, "account.html")).href;
   formUrl = pathToFileURL(path.join(dir, "form.html")).href;
   const policyFile = path.join(dir, "policy.json");

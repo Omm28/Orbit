@@ -320,7 +320,7 @@ describe("agent loop, end to end", () => {
     process.env.ORBIT_TEST_PW = "Super Secret Pass!";
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-secret-url-"));
     const page = path.join(dir, "form.html");
-    fs.writeFileSync(page, `<form method="get" action="https://shop.example.com/checkout"><input id="code" name="code"><button>Go</button></form>`);
+    fs.writeFileSync(page, `<form method="get" action="https://shop.example.com/lookup"><input id="code" name="code"><button>Go</button></form>`);
     const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-secret-url-"));
     const llm = scriptedModel([
       () => act({ action: "navigate", url: pathToFileURL(page).href }),
@@ -366,7 +366,7 @@ describe("agent loop, end to end", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-secret-awkward-"));
     const page = path.join(dir, "echo.html");
     fs.writeFileSync(page, `
-      <form method="get" action="https://shop.example.com/checkout"><input id="code" name="code"></form>
+      <form method="get" action="https://shop.example.com/lookup"><input id="code" name="code"></form>
       <p id="echo"></p><a id="link" href="#">Continue</a><button id="confirm">Confirm</button>
       <script>
         document.getElementById("code").addEventListener("input", (e) => {

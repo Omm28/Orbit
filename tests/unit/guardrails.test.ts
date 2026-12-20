@@ -23,6 +23,29 @@ const guardrails = new Guardrails(DEFAULT_POLICY);
 
 const after = (url: string, textContent = ""): PageSnapshot => ({ url, title: "", elements: [], textContent });
 
+describe("Guardrails.check: Enter submits the form", () => {
+  const field = (formSubmits: PageSnapshot["elements"][number]["formSubmits"]): PageSnapshot => ({
+    url: "https://www.google.com/", title: "",
+    elements: [{ orbitId: 0, tag: "input", name: "card", enabled: true, formSubmits }],
+  });
+  const press = (key: string) => ({ action: "press" as const, orbitId: 0, key });
+
+  it("blocks Enter in a field whose form has a risky submit button", () => {
+    const r = guardrails.check(press("Enter"), field([{ text: "Place order" }]));
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toMatch(/Enter would submit a form.*"place order"/);
+  });
+
+  it("blocks Enter when the form posts to a risky address", () => {
+    expect(guardrails.check(press("Enter"), field([{ text: "Go" }, { href: "https://www.google.com/checkout/pay" }])).allowed).toBe(false);
+  });
+
+  it("allows Enter in a harmless form, and other keys in a risky one", () => {
+    expect(guardrails.check(press("Enter"), field([{ text: "Search" }])).allowed).toBe(true);
+    expect(guardrails.check(press("Tab"), field([{ text: "Place order" }])).allowed).toBe(true);
+  });
+});
+
 describe("Guardrails.check (pre-action)", () => {
   it("allows navigation to an allowlisted domain", () => {
     expect(guardrails.check({ action: "navigate", url: "https://en.wikipedia.org" }, snapshot).allowed).toBe(true);
