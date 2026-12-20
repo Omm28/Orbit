@@ -40,6 +40,38 @@ describe("telemetryConfig: where traces go", () => {
       .toMatchObject({ headers: { authorization: "Bearer k-123" }, project: "shop-agent", service: "orbit-ci" });
   });
 
+  it("does not give the Phoenix key to another collector", () => {
+    const env = { PHOENIX_API_KEY: "k-123" };
+    expect(telemetryConfig({ ...env, OTEL_EXPORTER_OTLP_ENDPOINT: "http://otlp:4318" }).headers).toEqual({});
+    expect(telemetryConfig({ ...env, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://otlp:4318/v1/traces" }).headers).toEqual({});
+  });
+
+  it("sends the user's own auth header to a collector, not the Phoenix key", async () => {
+    const seen: (string | undefined)[] = [];
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => { seen.push(req.headers.authorization); res.writeHead(200).end(); });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${port}`;
+    process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer other-collector-token";
+    process.env.PHOENIX_API_KEY = "phoenix-key-must-not-leak";
+    try {
+      const telemetry = startTelemetry({ enabled: true })!;
+      const run = new RunTelemetry("task", (t) => t, { runId: "r", model: "m", provider: "gemini", maxSteps: 1 });
+      run.endRun({ success: true, steps: 0 });
+      await telemetry.flush(run.traceId!);
+      await telemetry.shutdown();
+    } finally {
+      delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
+      server.closeAllConnections();
+      server.close();
+    }
+    expect(seen).toContain("Bearer other-collector-token");
+    expect(seen.join()).not.toContain("phoenix-key-must-not-leak");
+  }, 15_000);
+
   it("ignores empty values", () => {
     expect(telemetryConfig({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: " ", PHOENIX_PROJECT_NAME: "" }))
       .toMatchObject({ endpoint: "http://localhost:6006/v1/traces", project: "orbit" });

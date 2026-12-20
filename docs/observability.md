@@ -138,10 +138,10 @@ Tests check this on whole runs in real Chromium ([telemetry.test.ts](../tests/br
 | `ORBIT_OTEL_CONTENT` | `true` | `false` leaves prompts and replies out of model spans. |
 | `PHOENIX_COLLECTOR_ENDPOINT` | `http://localhost:6006` | Where Phoenix is (base URL); traces go to `<base>/v1/traces`, and the printed link uses it. |
 | `PHOENIX_PROJECT_NAME` | `orbit` | The Phoenix project the runs are filed under. |
-| `PHOENIX_API_KEY` | none | For a Phoenix that needs one (Phoenix Cloud, or one started with auth on); sent as `Authorization: Bearer`. |
+| `PHOENIX_API_KEY` | none | For a Phoenix that needs one (Phoenix Cloud, or one started with auth on); sent as `Authorization: Bearer`, and only to Phoenix. It is not sent when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | none | Any OTLP/HTTP collector's full traces URL. Takes precedence over the above; no Phoenix link is printed. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | The same, as a base URL (`/v1/traces` is added). |
-| `OTEL_EXPORTER_OTLP_HEADERS` | none | Extra headers for the collector (`key=value,key2=value2`), read by the exporter. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | none | Extra headers for the collector (`key=value,key2=value2`), read by the exporter. This is the place for another collector's auth. |
 | `OTEL_SERVICE_NAME` | `orbit` | The `service.name` on every span. |
 | `OTEL_SDK_DISABLED` | none | `true` turns tracing off whatever else is set. |
 

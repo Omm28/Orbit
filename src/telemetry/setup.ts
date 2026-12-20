@@ -98,7 +98,8 @@ export function telemetryConfig(env: NodeJS.ProcessEnv = process.env): Telemetry
     phoenixUrl,
     project: value("PHOENIX_PROJECT_NAME") ?? "orbit",
     service: value("OTEL_SERVICE_NAME") ?? "orbit",
-    headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+    // The Phoenix key goes only to a Phoenix; another collector's auth is OTEL_EXPORTER_OTLP_HEADERS.
+    headers: apiKey && phoenixUrl ? { authorization: `Bearer ${apiKey}` } : {},
   };
 }
 
