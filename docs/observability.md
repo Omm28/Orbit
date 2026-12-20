@@ -48,7 +48,7 @@ Phoenix  http://localhost:6006/redirects/traces/ac536cf5abed54810af93a1a17050f6c
 
 That opens the run in Phoenix. To trace every run without the flag, put `ORBIT_OTEL=true` in `.env`.
 
-If Phoenix isn't running, Orbit says so before the run starts and carries on: a trace that can't be sent never fails a task.
+If Phoenix isn't running, Orbit warns as soon as its start-up check fails (usually before the first step; the run does not wait for the check) and carries on: a trace that can't be sent never fails a task.
 
 ```
    ! Can't send OpenTelemetry traces to http://localhost:6006/v1/traces (nothing is listening on localhost:6006). Is Phoenix running? Start it with: phoenix serve
