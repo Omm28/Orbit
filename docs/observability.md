@@ -128,7 +128,7 @@ The same rules as the terminal, the HTML trace and the model's prompt:
 - **Prompts and replies can be left out entirely**: `ORBIT_OTEL_CONTENT=false` keeps the spans, timings, tokens and costs, but drops the messages. Use it when the traces go to a shared or hosted backend.
 - **By default nothing leaves the machine**: the default endpoint is Phoenix on `localhost`.
 
-Tests check this on whole runs in real Chromium ([telemetry.test.ts](../tests/browser/telemetry.test.ts)): a secret typed into a field, echoed back by the page, and sent URL-encoded in a blocked form submission appears in no span in any form. The masking tests were also run against deliberately broken code, to be sure they fail when masking is removed.
+Tests check this on whole runs in real Chromium ([telemetry.test.ts](../tests/browser/telemetry.test.ts)): a secret typed into a field, echoed back by the page, and sent URL-encoded in a blocked form submission appears in no span in any form.
 
 ## Settings
 
@@ -206,7 +206,7 @@ ORBIT_OTEL=true npm run eval -- --only signup,hard-pricing
 
 ## Questions Phoenix can answer
 
-Type these into the filter box above the spans list (the **Spans** tab). Each one was tried on real Orbit traces:
+Type these into the filter box above the spans list (the **Spans** tab). They use the attribute names listed above; if one returns nothing in your version of Phoenix, check the name against a span:
 
 | Question | Filter |
 | --- | --- |
