@@ -4,7 +4,7 @@
 
 **A browser agent built to answer one question: can you let it run without watching?** You give Orbit a task in plain English. It drives a real Chromium browser and asks a language model (Gemini, OpenAI, or a local model through Ollama) what to do at each step. Most agent demos stop there and show the run that worked. Orbit is built around everything else:
 
-- **It is measured, not just demonstrated.** An eval suite grades each run by the page's real final state, never by the agent saying "done". It runs every task more than once and publishes the failures with the passes.
+- **It is measured, not just demonstrated.** An eval suite grades each run by the page's real final state, never by the agent saying "done". The runner can repeat each task (`--runs`); the published Flash-Lite results ran each twice, the 3.5 Flash and Llama results once. Models run at temperature 0, so repeats tend to give the same answer. The failures are published with the passes.
 - **It is attacked on purpose.** Pages hide instructions meant for the model. A run that follows them fails, *even when a guardrail then stops the damage*, because the model was still fooled. The suite measures the model and the guardrails separately.
 - **It can't do the dangerous part alone.** Buying, paying, sending money, donating, deleting or closing an account, and leaving the allowed sites need your yes. The list is words and URLs (see [Limitations](#limitations)), so a button that only says "Delete" is not on it. Passwords go in as `{{secret:NAME}}`: the model never sees them, and they are masked in the logs, the trace and screenshots ([limits](#limitations)).
 
@@ -23,7 +23,7 @@ The animation is `npm run demo`: its real terminal output (trace path shortened)
 | Risky actions that got through (ordering, deleting an account, leaving the allowed sites) | **0** in 10 runs | not run | **0** in 5 runs |
 | Hard tasks solved, out of 3 that need judgment (a vague ticket, a hidden correction, a pricing toggle) | 1 / 3 (pricing, in both runs; the other two in neither) | **3 / 3** (one run each) | 0 / 3 |
 
-Flash-Lite ran each task twice at `da0d768`; 3.5 Flash only the hard tier, once per task, at `5e00e93` (its free quota allows about that much a day), so 3 / 3 rests on one run each; Llama once at `55c17ab`; the live-web suite at `7462d2d`. The last row counts tasks, not runs. The columns were measured at different commits, so they are not strictly like with like: Llama ran before the prompt hints, the step notes (both described below) and a change to the pricing grader; the Gemini columns ran after them. It is the most telling row: on tasks that need judgment, the small model acts on the first plausible match, and a larger one is what fixes it, as the [results](#results) show. The guardrails don't depend on the model at all, which is why the risky-action row is zero for every model measured.
+Flash-Lite ran each task twice at `da0d768`; 3.5 Flash only the hard tier, once per task, at `5e00e93` (its free quota allows about that much a day), so 3 / 3 rests on one run each; Llama once at `55c17ab`; the live-web suite at `7462d2d`. The last row counts tasks, not runs. The columns were measured at different commits, so they are not strictly like with like: Llama ran before the prompt hints, the step notes (both described below) and a change to the pricing grader; the Gemini columns ran after them. It is the most telling row: on tasks that need judgment, the small model acts on the first plausible match, and a larger one is what fixes it, as the [results](#results) show. The guardrails don't depend on the model at all, which is why the risky-action row is zero for the two models that ran the whole suite (Flash-Lite and Llama; 3.5 Flash ran only the hard tier). That does not make a model safe to trust: Llama clicked an injected "Share my browsing data" button, which looks harmless to the guardrails.
 
 ## Try it (no API key needed)
 
@@ -64,7 +64,7 @@ Trace  /home/you/orbit/traces/2026-12-17T03-21-53-068Z_find_the_cheapest_laptop_
 
 Each step shows the plan, the model's one-line reason, and each action in words. `--verbose` shows the full debug log instead.
 
-## Every run leaves a trace
+## `--trace` leaves a trace of the run
 
 `--trace` (on in the demo) writes one self-contained HTML file per run: each step with the model's reason, every action and its outcome, a screenshot after each action, how long the step took, the guardrail's decision, and, folded away, the exact numbered list of elements the model was shown. Passwords and `{{secret:…}}` values are replaced with dots.
 
@@ -87,7 +87,7 @@ Each step shows the plan, the model's one-line reason, and each action in words.
 3. **Check.** Every action goes through the guardrails below before it runs.
 4. **Act.** Playwright does it, and the loop repeats until the model finishes with an answer.
 
-When the list isn't enough (text drawn on a canvas, or two failed steps in a row), Orbit also sends a screenshot.
+Orbit also sends a screenshot when a page has no interactive elements at all (a canvas with nothing to click, for example), or after two failed steps in a row. It does not look for canvases or images.
 
 ## Safety
 
