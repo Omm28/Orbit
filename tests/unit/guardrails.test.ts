@@ -46,6 +46,19 @@ describe("Guardrails.check: Enter submits the form", () => {
   });
 });
 
+describe("Guardrails.check: the default list covers sending money, donating and deleting", () => {
+  it.each(["Transfer $500", "Send money", "Donate", "Donate now", "Submit order", "Remove my account", "Delete repository"])(
+    "blocks a button that says %s", (label) => {
+      const page: PageSnapshot = { url: "https://github.com/", title: "", elements: [{ orbitId: 0, tag: "button", text: label, enabled: true }] };
+      expect(guardrails.check({ action: "click", orbitId: 0 }, page).allowed).toBe(false);
+    });
+
+  it.each(["Transferred files", "Donation history", "Remove filter"])("leaves a button that says %s alone", (label) => {
+    const page: PageSnapshot = { url: "https://github.com/", title: "", elements: [{ orbitId: 0, tag: "button", text: label, enabled: true }] };
+    expect(guardrails.check({ action: "click", orbitId: 0 }, page).allowed).toBe(true);
+  });
+});
+
 describe("Guardrails.check (pre-action)", () => {
   it("allows navigation to an allowlisted domain", () => {
     expect(guardrails.check({ action: "navigate", url: "https://en.wikipedia.org" }, snapshot).allowed).toBe(true);

@@ -37,9 +37,9 @@ describe("loadPolicy", () => {
   });
 
   it("adds the file's lists to the defaults, so allowing a site keeps every default risky keyword", () => {
-    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"], riskyKeywords: ["transfer"] })));
+    const policy = loadPolicy(writeTemp(JSON.stringify({ allowedDomains: ["instagram.com"], riskyKeywords: ["wire funds"] })));
     expect(policy.allowedDomains).toEqual([...DEFAULT_POLICY.allowedDomains, "instagram.com"]);
-    expect(policy.riskyKeywords).toEqual([...DEFAULT_POLICY.riskyKeywords, "transfer"]);
+    expect(policy.riskyKeywords).toEqual([...DEFAULT_POLICY.riskyKeywords, "wire funds"]);
   });
 
   it("uses only the file's lists with replaceDefaults", () => {

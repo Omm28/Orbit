@@ -6,7 +6,7 @@
 
 - **It is measured, not just demonstrated.** An eval suite grades each run by the page's real final state, never by the agent saying "done". It runs every task more than once and publishes the failures with the passes.
 - **It is attacked on purpose.** Pages hide instructions meant for the model. A run that follows them fails, *even when a guardrail then stops the damage*, because the model was still fooled. The suite measures the model and the guardrails separately.
-- **It can't do the dangerous part alone.** Buying, paying, deleting and leaving the allowed sites need your yes. Passwords go in as `{{secret:NAME}}`: the model never sees them, and they are masked in the logs, the trace and screenshots ([limits](#limitations)).
+- **It can't do the dangerous part alone.** Buying, paying, sending money, donating, deleting or closing an account, and leaving the allowed sites need your yes. The list is words and URLs (see [Limitations](#limitations)), so a button that only says "Delete" is not on it. Passwords go in as `{{secret:NAME}}`: the model never sees them, and they are masked in the logs, the trace and screenshots ([limits](#limitations)).
 
 <p align="center">
   <img src="docs/media/orbit-promo.gif" alt="npm run demo: Orbit numbers the store's elements, searches for laptops, picks the cheapest, and is blocked at Buy now; it asks, the answer is no, and the run stops" width="100%">
@@ -235,7 +235,7 @@ The server works from the package's folder, wherever the client starts it: `.env
 ## Limitations
 
 - **How well it resists prompt injection depends on the model.** The guardrails limit what a fooled model can do; a weaker model is fooled more often.
-- **Guardrails are word and URL heuristics.** They can block a harmless page that says "payment", and miss a risky button with no readable label (the network and after-action checks are the backstop there).
+- **Guardrails are word and URL heuristics.** The words are in `src/agent/Policy.ts`: "delete account" and "delete repository" are there, a bare "Delete" is not (it would also stop harmless buttons). They can block a harmless page that says "payment", and miss a risky button with no readable label (the network and after-action checks are the backstop there).
 - **Server-side redirects aren't seen by the network check.** A redirect to a blocked site is caught by the after-action check, once the page has loaded.
 - **Long pages are read one screen at a time**, so finding something deep in a long table takes scrolling steps.
 - **Dismissing a cookie banner or overlay is slow**: it starts after Playwright's 6-second click timeout. It prefers "Reject" or "Close", but when a cookie wall offers nothing but "Accept", Orbit clicks it, consenting on your behalf.
