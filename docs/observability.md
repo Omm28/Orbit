@@ -10,7 +10,7 @@ Orbit can send each run to an observability tool as one **OpenTelemetry trace**.
 - [What you're looking at](#what-youre-looking-at)
 - [How the pieces fit together](#how-the-pieces-fit-together)
 - [What each span records](#what-each-span-records)
-- [What never leaves your machine unmasked](#what-never-leaves-your-machine-unmasked)
+- [What is masked in a trace](#what-is-masked-in-a-trace)
 - [Settings](#settings)
 - [Other backends](#other-backends-jaeger-langfuse-grafana)
 - [From your own code](#from-your-own-code)
@@ -118,9 +118,9 @@ orbit.run                      AGENT
 
 The resource (what every span says about its source) holds `service.name` = `orbit`, `service.version`, and `openinference.project.name`, the Phoenix project.
 
-## What never leaves your machine unmasked
+## What is masked in a trace
 
-The same rules as the terminal, the HTML trace and the model's prompt:
+The same rules as the terminal, the HTML trace and the model's prompt. Not masked: a password written into the task in plain text, and URL-encoded copies of a typed password (both explained below).
 
 - **`{{secret:NAME}}` values.** Every string attribute value, event and status message goes through the run's masking before it is set. Span names hold only fixed words, the action's type and the model's name, never page or task text. That catches the value as typed, JSON-escaped and URL-encoded (see [secrets.ts](../src/agent/secrets.ts)). The model wrapper also sees only messages the masking client has already cleaned.
 - **Text typed into a password field**, even when it wasn't a `{{secret}}`. It becomes dots in the action's parameters and description, in the model's raw reply, where the model wrote it, and anywhere the model repeats it later in the run: its reasons, notes, final answer. (That last part is this trace's own: the terminal, the HTML trace and later prompts show the model's own words as written.) A password written into the task itself in plain text is still in the task (the run's `input.value`) and in every prompt, because the task is what the model is given: write it as `{{secret:NAME}}` instead. A very short password (one or two characters) is hidden wherever it appears, so free text in that run's trace can come out with dots in the middle of words, and the reply may no longer be valid JSON. That's the safe way to fail: Orbit can't tell which "a" in an answer is the password. Values Orbit sets itself (span kinds, model names, MIME types, ids, outcomes) are never touched, and secrets are masked before passwords are hidden, so a password inside a secret can't break the secret's masking. URL-encoded copies of a password (a login form sent by GET) aren't recognised.
