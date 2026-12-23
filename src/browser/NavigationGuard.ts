@@ -3,11 +3,14 @@
 //  Applies the safety policy at the network layer. Every main-frame
 //  navigation in the browser context (link clicks, form submits, script
 //  redirects, popups) is checked before it is sent, not only the agent's
-//  explicit navigate action.
+//  explicit navigate action. What is not a navigation, or is an allowed
+//  one, goes on to the request guard, which asks before anything that
+//  would change something is sent.
 // ──────────────────────────────────────────────────
 
 import { BrowserContext, Request, Route } from "playwright";
 import { Guardrails } from "../agent/Guardrails";
+import { RequestGuard } from "../guard/RequestGuard";
 import { logger } from "../utils/logger";
 
 export interface BlockedNavigation {
@@ -20,7 +23,7 @@ export class NavigationGuard {
   private blocked: BlockedNavigation[] = [];
   private allowedOnce?: string;
 
-  constructor(private readonly guardrails: Guardrails) {}
+  constructor(private readonly guardrails: Guardrails, readonly requests?: RequestGuard) {}
 
   /** Call once per browser context, including contexts recreated by checkpoint restore. */
   async install(context: BrowserContext): Promise<void> {
@@ -45,17 +48,14 @@ export class NavigationGuard {
   }
 
   private async handle(route: Route, request: Request): Promise<void> {
-    if (!request.isNavigationRequest() || !isMainFrame(request)) {
-      return route.fallback();
-    }
+    const pass = () => this.requests ? this.requests.handle(route, request) : route.fallback();
+    if (!request.isNavigationRequest() || !isMainFrame(request)) return pass();
     if (this.allowedOnce !== undefined && request.url() === this.allowedOnce) {
       return route.fallback();
     }
 
     const verdict = this.guardrails.checkNavigationUrl(request.url());
-    if (verdict.allowed) {
-      return route.fallback();
-    }
+    if (verdict.allowed) return pass();
 
     const reason = verdict.reason ?? "Blocked by safety policy.";
     this.blocked.push({ url: request.url(), reason, method: request.method() });

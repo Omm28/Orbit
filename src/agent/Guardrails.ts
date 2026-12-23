@@ -79,7 +79,7 @@ export class Guardrails {
       case "https:": {
         const host = parsed.hostname.toLowerCase();
         const allowed = this.allowedDomains.some(
-          (domain) => host === domain || host.endsWith("." + domain)
+          (domain) => domain === "*" || host === domain || host.endsWith("." + domain)
         );
         if (!allowed) {
           return {

@@ -13,6 +13,8 @@ const BASE_CONTEXT_OPTIONS = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
     "AppleWebKit/537.36 (KHTML, like Gecko) " +
     "Chrome/124.0.0.0 Safari/537.36",
+  // A service worker's own requests would go past the guards.
+  serviceWorkers: "block" as const,
 };
 
 export class Browser {

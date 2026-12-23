@@ -20,6 +20,14 @@ export const SafetyPolicySchema = z.object({
   riskyUrlPatterns: z.array(z.string().min(1)),
   /** Phrases in page text that indicate a risky action has already completed. */
   riskyConfirmationPhrases: z.array(z.string().min(1)),
+  /**
+   * Requests that would change something are paused until you say yes.
+   * "ask" holds any that are not known to be harmless, "risky" only those
+   * that look like an order, payment, deletion or message, "off" none.
+   */
+  requests: z.enum(["ask", "risky", "off"]),
+  /** Regular expressions (case-insensitive) for requests never to hold, tested against "METHOD url". */
+  allowRequests: z.array(z.string().min(1)),
   /** The only folder uploadFile may read from. Paths are resolved inside it. */
   uploadDir: z.string().min(1),
 });
@@ -92,6 +100,8 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "thank you for your order",
     "your card has been charged",
   ],
+  requests: "ask",
+  allowRequests: [],
   uploadDir: "./uploads",
 };
 
@@ -101,7 +111,7 @@ const PolicyFileSchema = SafetyPolicySchema.partial().extend({
   replaceDefaults: z.boolean().optional(),
 }).strict();
 
-const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases"] as const;
+const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases", "allowRequests"] as const;
 
 /**
  * Loads the safety policy and logs where it came from.

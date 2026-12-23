@@ -10,6 +10,7 @@ import { BrowserContext, Page } from "playwright";
 import { Browser } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
 import { NavigationGuard } from "../browser/NavigationGuard";
+import { RequestGuard, SentRequest } from "../guard/RequestGuard";
 import { FallbackClient } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { PROVIDERS, Provider, modelFor } from "../llm/models";
@@ -34,6 +35,7 @@ import { Secrets } from "./secrets";
 const STOPPED: Record<SafetyStage, string> = {
   "pre-action":  "Stopped before a risky action",
   "network":     "Stopped before loading a page that is not allowed",
+  "request":     "Stopped before anything was sent",
   "post-action": "Stopped on a page that looks risky",
 };
 
@@ -105,6 +107,8 @@ export interface AgentRunResult {
   data?:        unknown;
   /** What RunOptions.inspectFinalState returned. */
   finalState?:  unknown;
+  /** Every request that could change something: what was sent, what you approved, what was refused. */
+  requests?:    SentRequest[];
   /** The HTML trace, when tracing was on. */
   tracePath?:   string;
   /** The run's OpenTelemetry trace id, when an OpenTelemetry SDK is recording (ORBIT_OTEL, or your own). */
@@ -119,6 +123,7 @@ export function summarizeResult(result: AgentRunResult) {
     answer:      result.answer,
     data:        result.data,
     error:       result.error,
+    requests:    result.requests?.length ? result.requests : undefined,
     blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
     steps:       result.stepCount,
     visitedUrls: result.visitedUrls,
@@ -180,6 +185,7 @@ export class Agent {
     let error: string | undefined;
     let violation: SafetyViolation | undefined;
     let finalState: unknown;
+    let requests: RequestGuard | undefined;
     let secrets = Secrets.none();
     let deactivate = () => {};
     // OpenTelemetry spans, when an SDK is registered to collect them (see
@@ -205,7 +211,11 @@ export class Agent {
       const context = this.browser.getContext();
 
       const guardrails      = new Guardrails(policy, (text) => secrets.mask(text));
-      const navigationGuard = new NavigationGuard(guardrails);
+      const navigationGuard = new NavigationGuard(guardrails, new RequestGuard(
+        { mode: policy.requests, allowRequests: policy.allowRequests, riskyKeywords: policy.riskyKeywords },
+        (text) => secrets.mask(text),
+      ));
+      requests = navigationGuard.requests;
       await navigationGuard.install(context);
       pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);
 
@@ -239,6 +249,8 @@ export class Agent {
       if (isSafetyViolation(err)) violation = err;
       logger.info(`Run ended: ${error}`);
     } finally {
+      // Whatever is still paused was never approved.
+      await requests?.close();
       // Let the caller (e.g. the eval suite) look at the final page before it goes away.
       if (runOptions.inspectFinalState) {
         try {
@@ -264,6 +276,7 @@ export class Agent {
       let tracePath: string | undefined;
       if (recorder) {
         recorder.end({
+          requests: requests?.sent.length ? requests.sent : undefined,
           success, answer: run?.answer, data: run?.data, error,
           violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
           metrics: { ...metricsSummary },
@@ -297,6 +310,7 @@ export class Agent {
         success,
         stepCount,
         visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
+        requests:    requests?.sent,
         error:       error === undefined ? undefined : secrets.mask(error),
         violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
           violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),

@@ -25,6 +25,7 @@ import { switchTab          } from "../tools/SwitchTab";
 import { logger             } from "../utils/logger";
 import { sameElement        } from "./describe";
 import { Secrets } from "./secrets";
+import { Phase } from "../guard/effects";
 
 export class Executor {
   private readonly downloadDir:      string;
@@ -32,6 +33,8 @@ export class Executor {
   private readonly navigationGuard?: NavigationGuard;
 
   private readonly secrets: Secrets;
+  /** The browser work of an action whose page load is paused; it ends once that is answered. */
+  private unfinished?: Promise<unknown>;
 
   constructor(
     private readonly pageManager: PageManager,
@@ -124,6 +127,13 @@ export class Executor {
     },
   ): Promise<StepResult> {
     const result: StepResult = { action };
+    const requests = this.navigationGuard?.requests;
+
+    // The page sent something after the last action had finished (an order
+    // placed two seconds after the click). It is still paused: ask about it
+    // before doing anything else.
+    const late = this.heldRequest(action);
+    if (late) return late;
 
     // Navigations blocked before this action started (a page's own timer
     // redirect, say) are not this action's doing; log and drop them so they
@@ -150,7 +160,9 @@ export class Executor {
       result.error = violation.message;
     };
 
-    try {
+    const perform = async () => { try {
+      const phase = PHASE[action.action];
+      if (phase) requests?.enter(phase);
       await this.dispatch(action);
       // The screenshot is only a record: if the browser cannot take one
       // (it happens under load), the action still worked.
@@ -179,7 +191,8 @@ export class Executor {
       // A failed action can still have changed the page (a click that timed
       // out while its navigation went ahead): check where it led all the same.
       checkWhereItLed();
-    }
+    } };
+    await this.unlessPageIsHeld(perform);
 
     // NETWORK GUARD: navigations this action triggered that were blocked
     // before loading. Takes precedence over other errors (a blocked page.goto
@@ -191,6 +204,80 @@ export class Executor {
       result.error = violation.message;
     }
 
+    // REQUEST GUARD: something this action made the page send is paused.
+    // The action may have "failed" only because the page is waiting for it.
+    if (!result.violation && requests?.next) {
+      const { reason, url, method, question } = requests.next;
+      result.violation = new SafetyViolation("request", reason, url, method, question);
+      result.error = result.violation.message;
+    }
+
+    return result;
+  }
+
+  /** Runs browser work, but stops waiting for it when the page is paused on a request the user must see first. */
+  private async unlessPageIsHeld(work: () => Promise<void>): Promise<void> {
+    const requests = this.navigationGuard?.requests;
+    const done = work();
+    if (!requests) return done;
+    this.unfinished = done.catch(() => undefined);
+    await Promise.race([done, requests.navigationHeld()]);
+  }
+
+  /** The user said no to the paused request. */
+  async refuseHeldRequest(): Promise<void> {
+    await this.navigationGuard?.requests?.next?.refuse();
+    await this.unfinished;
+  }
+
+  /** A block for a request that was already waiting before this action, if there is one. */
+  heldRequest(action: AgentAction): StepResult | undefined {
+    const held = this.navigationGuard?.requests?.next;
+    if (!held) return undefined;
+    const violation = new SafetyViolation("request", held.reason, held.url, held.method, held.question, true);
+    return { action, error: violation.message, violation };
+  }
+
+  /**
+   * The user approved the paused request: send that one and look at what
+   * came of it. If it was waiting before the action, the action runs next,
+   * as long as its element is still the one the model chose.
+   */
+  async sendHeldRequest(
+    violation: SafetyViolation,
+    original: { action: AgentAction; snapshot: PageSnapshot },
+    opts: { activeSubtask?: string } = {},
+  ): Promise<StepResult> {
+    const { action, snapshot: before } = original;
+    const requests = this.navigationGuard?.requests;
+    const sent = await requests?.next?.send();
+    if (!sent) return { action, error: "The page had stopped waiting for this request, so it was not sent. Nothing was changed." };
+
+    await this.unfinished;
+    let snapshot = before;
+    let screenshotPath: string | undefined;
+    await this.unlessPageIsHeld(async () => {
+      const page = await this.pageManager.getPage();
+      await page.waitForTimeout(500);
+      snapshot = await this.pageManager.snapshot(opts.activeSubtask);
+      screenshotPath = await this.pageManager.takeScreenshot().catch(() => undefined);
+    });
+    if (violation.beforeAction) {
+      if (action.action === "finish") return this.heldRequest(action) ?? { action, snapshot };
+      if ("orbitId" in action && !sameElement(before, snapshot, action.orbitId)) {
+        return { action, snapshot, error: "The page changed before this action could run. Look again." };
+      }
+      return this.run(action, snapshot, opts);
+    }
+
+    const result: StepResult = { action, snapshot, screenshotPath };
+    const blocked = this.navigationGuard?.takeBlocked()[0];
+    const after = this.guardrails.checkPostAction(action, snapshot, { before, approved: true });
+    const next = requests?.next;
+    if (blocked) result.violation = new SafetyViolation("network", `Stopped before loading: ${blocked.reason}`, blocked.url, blocked.method);
+    else if (next) result.violation = new SafetyViolation("request", next.reason, next.url, next.method, next.question);
+    else if (!after.allowed) result.violation = new SafetyViolation("post-action", after.reason ?? "Post-action safety check failed.");
+    if (result.violation) result.error = result.violation.message;
     return result;
   }
 
@@ -275,6 +362,12 @@ export class Executor {
     }
   }
 }
+
+/** What each action makes the browser do. Actions not listed only look, so the last one still counts. */
+const PHASE: Partial<Record<AgentAction["action"], Phase>> = {
+  navigate: "load", goBack: "load", goForward: "load", refresh: "load",
+  click: "input", type: "input", press: "input", hover: "input", select: "input", uploadFile: "input", downloadFile: "input",
+};
 
 /** The URL as the browser will request it ("https://site.com" → "https://site.com/"), or undefined if it is not absolute. */
 function absoluteUrl(url: string): string | undefined {

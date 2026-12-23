@@ -326,7 +326,20 @@ export class AgentRun {
       logger.action(describeAction(action, shown));
 
       const span = this.parts.telemetry?.startAction(action, describeAction(action, shown), shown);
-      if (action.action === "finish") return this.finish(action, stepLabel, span);
+      if (action.action === "finish") {
+        // Not finished while something the page wants to send is still waiting for an answer.
+        const held = executor.heldRequest(action);
+        if (held) {
+          try {
+            const { result } = await this.resolveViolations(action, this.snapshot, held, activeSubtask, stepLabel, "finish", span);
+            if (result.snapshot) this.snapshot = result.snapshot;
+          } catch (err) {
+            span?.end("blocked", { error: isSafetyViolation(err) ? err.reason : String(err) });
+            throw err;
+          }
+        }
+        return this.finish(action, stepLabel, span);
+      }
 
       const before = this.snapshot;
       const text = describeAction(action, this.view(before));
@@ -395,6 +408,7 @@ export class AgentRun {
 
       const question =
         violation.stage === "post-action" ? "The page this led to looks risky. Continue the task anyway?"
+        : violation.stage === "request" && violation.question ? violation.question
         : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
         : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
@@ -419,6 +433,8 @@ export class AgentRun {
         decided?.(yes, decidedBy);
       }
       if (!yes) {
+        // First, so the page can be looked at again.
+        if (violation.stage === "request") await executor.refuseHeldRequest();
         // A pre-action block stops before anything ran, so there is no picture yet:
         // take one, with the element the model wanted outlined.
         const screenshot = result.screenshotPath ?? (recorder
@@ -436,6 +452,9 @@ export class AgentRun {
 
       if (violation.stage === "post-action") {
         result = { ...result, error: undefined, violation: undefined };
+      } else if (violation.stage === "request") {
+        // Still paused in the browser: send that very request.
+        result = await executor.sendHeldRequest(violation, { action, snapshot }, { activeSubtask });
       } else if (violation.stage === "network" && violation.url) {
         // The action already ran; only its navigation was stopped. Let that
         // one navigation through (see Executor.allowNavigation).
