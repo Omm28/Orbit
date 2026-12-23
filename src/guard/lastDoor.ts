@@ -1,0 +1,65 @@
+// ──────────────────────────────────────────────────
+//  Orbit – The last door
+//  Playwright's routing belongs to a page. What is sent without a page, or
+//  after it is gone, never gets there: a shared worker, a beacon from a tab
+//  that is closing, a request that was paused when its tab closed, the
+//  second hop of a redirect. This pauses requests once more, for the whole
+//  browser, right before they leave.
+// ──────────────────────────────────────────────────
+
+import type { Browser, CDPSession } from "playwright";
+import { logger } from "../utils/logger";
+import type { OutgoingRequest } from "./effects";
+
+/** A request that is about to leave the browser. */
+export interface Leaving {
+  outgoing:   OutgoingRequest;
+  /** It loads a page or a frame. */
+  navigation: boolean;
+  /** Lets it go. False when nobody was waiting for it any more. */
+  proceed():  Promise<boolean>;
+  drop():     Promise<void>;
+}
+
+/** Calls `decide` for every request that is not a plain read. It must end in proceed or drop. */
+export async function watchLastDoor(browser: Browser, decide: (leaving: Leaving) => void): Promise<void> {
+  const session: CDPSession = await browser.newBrowserCDPSession();
+  session.on("Fetch.requestPaused", (event) => {
+    const { requestId, request } = event;
+    const proceed = () => session.send("Fetch.continueRequest", { requestId }).then(() => true, () => false);
+    if (/^(GET|HEAD|OPTIONS)$/i.test(request.method) && !overriddenMethod(request.headers)) return void proceed();
+
+    const navigation = event.resourceType === "Document";
+    // "204 No Content" leaves the page as it is; a failure would put an error page in its place.
+    const drop = () => (navigation
+      ? session.send("Fetch.fulfillRequest", { requestId, responseCode: 204 })
+      : session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).then(() => undefined, () => undefined);
+    try {
+      const parts = request.postDataEntries ?? [];
+      const whole = !request.hasPostData || (parts.length > 0 && parts.every((part) => part.bytes !== undefined));
+      const body = parts.length ? Buffer.concat(parts.map((part) => Buffer.from(part.bytes ?? "", "base64"))).toString("utf8") : request.postData ?? null;
+      decide({
+        outgoing: {
+          method: request.method, url: request.url + (request.urlFragment ?? ""), body,
+          contentType: header(request.headers, "content-type"), override: overriddenMethod(request.headers),
+          unreadable: !whole, beacon: event.resourceType === "Ping",
+        },
+        navigation, proceed, drop,
+      });
+    } catch (err) {
+      logger.warn(`[RequestGuard] Stopped a request that could not be checked: ${err instanceof Error ? err.message : err}`);
+      void drop();
+    }
+  });
+  await session.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+}
+
+export function header(headers: Record<string, string>, name: string): string | undefined {
+  return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+/** Some servers take the real method from a header: a POST that says DELETE deletes. */
+export function overriddenMethod(headers: Record<string, string>): string | undefined {
+  const value = header(headers, "x-http-method-override") ?? header(headers, "x-http-method") ?? header(headers, "x-method-override");
+  return value?.trim().toUpperCase() || undefined;
+}

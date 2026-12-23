@@ -43,6 +43,11 @@ export class Browser {
     return this.context;
   }
 
+  getBrowser(): PlaywrightBrowser {
+    if (!this.browser) throw new Error("Browser not launched. Call launch() first.");
+    return this.browser;
+  }
+
   async resetContext(storageState?: any): Promise<BrowserContext> {
     if (!this.browser) throw new Error("Browser not launched. Call launch() first.");
     if (this.context) {

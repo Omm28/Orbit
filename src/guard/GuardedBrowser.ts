@@ -31,9 +31,7 @@ export async function openGuardedBrowser(policy: SafetyPolicy, options: { headle
     args: ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"],
   });
   const requests = new RequestGuard({ mode: policy.requests, allowRequests: policy.allowRequests, riskyKeywords: policy.riskyKeywords });
-  const guard = new NavigationGuard(new Guardrails(policy), requests) as GuardedBrowser["guard"];
-  await guard.install(context);
-
+  const guard = new NavigationGuard(new Guardrails(policy), requests, { askAboutBlockedForms: false }) as GuardedBrowser["guard"];
   const close = async () => {
     await requests.close();
     await context.close().catch(() => undefined);
@@ -41,6 +39,8 @@ export async function openGuardedBrowser(policy: SafetyPolicy, options: { headle
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
   try {
+    await requests.watch(context.browser()!);
+    await guard.install(context);
     return { endpoint: `http://127.0.0.1:${await debuggingPort(profile)}`, context, guard, close };
   } catch (err) {
     await close();
