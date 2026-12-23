@@ -1,5 +1,5 @@
 import { ChatMessage } from "../types";
-import { LLMClient, LLMReply } from "./LLMClient";
+import { ChatOptions, LLMClient, LLMReply } from "./LLMClient";
 import { GeminiClient } from "./Gemini";
 import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
@@ -154,16 +154,18 @@ export class FallbackClient implements LLMClient {
     return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
 
-  private ask(side: { name: string; client: LLMClient | null }, messages: ChatMessage[]): Promise<LLMReply> {
-    return withTimeout((signal) => side.client!.chat(messages, { signal }), this.timeoutMs, side.name);
+  private ask(side: { name: string; client: LLMClient | null }, messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply> {
+    return withTimeout((limit) => side.client!.chat(messages, {
+      ...options, signal: options?.signal ? AbortSignal.any([options.signal, limit]) : limit,
+    }), this.timeoutMs, side.name);
   }
 
-  async chat(messages: ChatMessage[]): Promise<LLMReply> {
+  async chat(messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply> {
     let primaryError: unknown = this.primaryAuthError;
 
     if (this.primaryUsable()) {
       try {
-        return await this.ask(this.primary, messages);
+        return await this.ask(this.primary, messages, options);
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
@@ -183,13 +185,13 @@ export class FallbackClient implements LLMClient {
 
     if (this.backup.client) {
       try {
-        return await this.ask(this.backup, messages);
+        return await this.ask(this.backup, messages, options);
       } catch (backupError) {
         // The primary was skipped for a cooldown, but the backup is down
         // too: the primary is the only chance left, so try it now.
         if (!primaryError && this.primary.client) {
           try {
-            const reply = await this.ask(this.primary, messages);
+            const reply = await this.ask(this.primary, messages, options);
             this.primaryAvailableAt = 0;
             return reply;
           } catch (err) {

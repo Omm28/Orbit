@@ -264,6 +264,7 @@ export class Planner {
     private readonly llm: LLMClient,
     private readonly metrics?: MetricsTracker,
     private readonly maxRepairAttempts = setting("MAX_REPAIR_ATTEMPTS"),
+    private readonly signal?: AbortSignal,
   ) {}
 
   getActiveSubtask(): string | undefined {
@@ -304,7 +305,7 @@ export class Planner {
     // Ask the model; if its reply can't be used, show it the problem and
     // let it try again instead of failing the whole run.
     for (let attempt = 0; ; attempt++) {
-      const reply = await this.llm.chat(messages);
+      const reply = await this.llm.chat(messages, { signal: this.signal, page: snapshot });
       const raw = reply.text;
       this.metrics?.recordLlmCall(messages.map((m) => m.content).join("\n"), raw, reply.usage, reply.price);
       logger.dim(`Model replied (${raw.length} chars).`);
@@ -335,10 +336,10 @@ export class Planner {
 
 // ── Model output parsing ─────────────────────────────
 
-/** The model's reply could not be turned into valid actions. Worth a retry. */
 /** The most actions one reply may hold. */
 const MAX_ACTIONS = 20;
 
+/** The model's reply could not be turned into valid actions. Worth a retry. */
 export class ModelOutputError extends Error {
   constructor(message: string) {
     super(message);
@@ -383,12 +384,12 @@ export function parseModelResponse(raw: string, snapshot: PageSnapshot): LLMResp
     throw new ModelOutputError(`no actions given (expected a non-empty "actions" array)`);
   }
 
-  const knownIds = new Set(snapshot.elements.map((el) => el.orbitId));
   // One step is one look at the page; what follows a long list was not decided on what is there by then.
   if (rawActions.length > MAX_ACTIONS) {
     throw new ModelOutputError(`${rawActions.length} actions at once; give at most ${MAX_ACTIONS}, then look at the page again`);
   }
 
+  const knownIds = new Set(snapshot.elements.map((el) => el.orbitId));
   const actions: AgentAction[] = rawActions.map((rawAct, i) => {
     const result = AgentActionSchema.safeParse(rawAct);
     if (!result.success) {

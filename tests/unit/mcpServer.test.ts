@@ -71,7 +71,31 @@ describe("MCP server", () => {
 
     expect(r.isError).toBe(false);
     expect(textOf(r)).toMatchObject({ success: true, answer: "Microsoft", data: { a: 1 }, steps: 2 });
-    expect(seen).toEqual({ options: { headless: true, maxSteps: 5, nonInteractive: true }, task: "who develops it", runOptions: { outputSchema: { type: "object" } } });
+    expect(seen).toEqual({ options: { headless: true, maxSteps: 5, nonInteractive: true }, task: "who develops it", runOptions: { outputSchema: { type: "object" }, signal: expect.any(AbortSignal), timeoutMs: expect.any(Number) } });
+  });
+
+  it("a cancelled call stops its run, and one cancelled while it waited never starts", async () => {
+    const started: string[] = [];
+    let stopped = false;
+    const client = await connect(() => ({
+      run: (task, o) => {
+        started.push(task);
+        if (task !== "slow") return Promise.resolve(ok({ answer: "next" }));
+        return new Promise((resolve) => o!.signal!.addEventListener("abort", () => { stopped = true; resolve(ok()); }));
+      },
+    }));
+    const [first, second] = [new AbortController(), new AbortController()];
+    const browse = (task: string, signal?: AbortSignal) => client.callTool({ name: "browse", arguments: { task } }, undefined, { signal });
+    const slow = browse("slow", first.signal).catch((e) => e);
+    const waiting = browse("waiting", second.signal).catch((e) => e);
+    const next = browse("next");
+    await new Promise((r) => setTimeout(r, 50));
+    second.abort();
+    first.abort();
+    await Promise.all([slow, waiting]);
+    expect(textOf(await next).answer).toBe("next");
+    expect(stopped).toBe(true);
+    expect(started).toEqual(["slow", "next"]);
   });
 
   it("reports a guardrail block as an error with the stage and reason", async () => {

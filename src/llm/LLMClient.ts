@@ -1,4 +1,4 @@
-import { ChatMessage } from "../types";
+import { ChatMessage, PageSnapshot } from "../types";
 
 /** Token counts as reported by the provider. */
 export interface TokenUsage {
@@ -25,6 +25,8 @@ export interface LLMReply {
 export interface ChatOptions {
   /** Aborted when the caller gives up (timeout); clients pass it to the SDK so the request really stops. */
   signal?: AbortSignal;
+  /** The page the messages describe, with secrets masked. For clients that decide in code rather than from the prompt. */
+  page?: PageSnapshot;
 }
 
 export interface LLMClient {

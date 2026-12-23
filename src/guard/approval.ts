@@ -9,7 +9,8 @@ import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { chromium } from "playwright";
 import { logger } from "../utils/logger";
 
-export type Ask = (question: string) => Promise<boolean>;
+/** Once `gone` is aborted, nobody waits for the answer any more: it is no. */
+export type Ask = (question: string, gone?: AbortSignal) => Promise<boolean>;
 
 /** People take their time; the MCP default of a minute would answer "no" for them. */
 export const ANSWER_TIMEOUT_MS = 10 * 60_000;
@@ -21,8 +22,8 @@ export const canElicit = (server: Server): boolean => {
   return !!elicitation && (!!elicitation.form || Object.keys(elicitation).length === 0);
 };
 
-/** Asks through the client. Only accepting with the box ticked is a yes. Once the client is `gone` the answer is no. */
-export const elicitApproval = (server: Server, gone?: AbortSignal): Ask => async (question) => {
+/** Asks through the client. Only accepting with the box ticked is a yes. */
+export const elicitApproval = (server: Server, closed?: AbortSignal): Ask => async (question, gone = closed) => {
   try {
     const answer = await server.elicitInput({
       message: question,
@@ -40,13 +41,15 @@ export const elicitApproval = (server: Server, gone?: AbortSignal): Ask => async
 };
 
 /** Asks in a window of its own. Closing it is a no. */
-export const windowApproval = (options: { headless?: boolean; onOpen?: (page: import("playwright").Page) => void } = {}): Ask => async (question) => {
+export const windowApproval = (options: { headless?: boolean; onOpen?: (page: import("playwright").Page) => void } = {}): Ask => async (question, gone) => {
   const browser = await chromium.launch({ headless: options.headless ?? false, args: ["--app=about:blank", "--window-size=520,420"] });
   try {
     const page = await (await browser.newContext({ viewport: null })).newPage();
     const answer = new Promise<boolean>((resolve) => {
       page.once("close", () => resolve(false));
       browser.once("disconnected", () => resolve(false));
+      if (gone?.aborted) resolve(false);
+      gone?.addEventListener("abort", () => resolve(false), { once: true });
       setTimeout(() => resolve(false), ANSWER_TIMEOUT_MS).unref();
       void page.exposeFunction("orbitAnswer", (yes: unknown) => resolve(yes === true)).then(() => page.setContent(approvalHtml(question))).then(() => options.onOpen?.(page)).catch(() => resolve(false));
     });

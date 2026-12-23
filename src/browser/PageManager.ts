@@ -10,6 +10,11 @@ import { Page, BrowserContext, Frame } from "playwright";
 import { ChatImage, PageElement, PageSnapshot, TabInfo, orbitSelector } from "../types";
 import { logger } from "../utils/logger";
 import { Secrets } from "../agent/secrets";
+import { within } from "../utils/limit";
+
+/** Reading a page takes well under a second. One that has not answered by now is stuck in its own script. */
+const PAGE_LIMIT_MS = 30_000;
+const NO_ANSWER = `The page did not answer for ${PAGE_LIMIT_MS / 1000} s. It may be stuck in a loop.`;
 
 export class PageManager {
   /** Currently active page (the tab the agent interacts with). */
@@ -41,7 +46,7 @@ export class PageManager {
     const page = await this.getPage();
     // Playwright's CSS engine already looks inside open shadow roots.
     for (const frame of page.frames()) {
-      if (await frame.locator(orbitSelector(orbitId)).count().catch(() => 0)) return frame;
+      if (await within(frame.locator(orbitSelector(orbitId)).count(), PAGE_LIMIT_MS, NO_ANSWER).catch(() => 0)) return frame;
     }
     return page.mainFrame();
   }
@@ -96,6 +101,10 @@ export class PageManager {
 
   /** Saves the visible page; with an orbitId, that element is outlined in the picture. */
   async takeScreenshot(outlineOrbitId?: number): Promise<string> {
+    return within(this.shoot(outlineOrbitId), PAGE_LIMIT_MS, NO_ANSWER);
+  }
+
+  private async shoot(outlineOrbitId?: number): Promise<string> {
     await this.waitForStability();
     const page = await this.getPage();
     this.stepIndex++;
@@ -139,13 +148,17 @@ export class PageManager {
   /** The visible viewport as a compact JPEG, for sending to a vision model. */
   async screenshotForModel(): Promise<ChatImage> {
     const page = await this.getPage();
-    const buffer = await this.withSecretsHidden(page, () => page.screenshot({ type: "jpeg", quality: 60, fullPage: false }));
+    const buffer = await within(this.withSecretsHidden(page, () => page.screenshot({ type: "jpeg", quality: 60, fullPage: false })), PAGE_LIMIT_MS, NO_ANSWER);
     return { mimeType: "image/jpeg", data: buffer.toString("base64") };
   }
 
   // ── Page snapshot: tags elements with data-orbit-id and lists them ──
 
   async snapshot(activeSubtask?: string): Promise<PageSnapshot> {
+    return within(this.readPage(activeSubtask), PAGE_LIMIT_MS, NO_ANSWER);
+  }
+
+  private async readPage(activeSubtask?: string): Promise<PageSnapshot> {
     await this.waitForStability();
     const page  = await this.getPage();
     const url   = page.url();

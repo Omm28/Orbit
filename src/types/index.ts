@@ -150,13 +150,13 @@ export const SwitchTabActionSchema = z.object({
 export const WaitForElementActionSchema = z.object({
   action:   z.literal("waitForElement"),
   selector: z.string().min(1),   // CSS selector or text= for hard-coded waits
-  timeout:  z.number().int().positive().default(10_000),
+  timeout:  z.number().int().positive().default(10_000).transform((ms) => Math.min(ms, 60_000)),
 });
 
 export const WaitForTextActionSchema = z.object({
   action:  z.literal("waitForText"),
   text:    z.string().min(1),
-  timeout: z.number().int().positive().default(10_000),
+  timeout: z.number().int().positive().default(10_000).transform((ms) => Math.min(ms, 60_000)),
 });
 
 export const ReadPageActionSchema = z.object({

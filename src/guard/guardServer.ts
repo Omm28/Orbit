@@ -70,35 +70,36 @@ export function createGuardServer({ open, fallbackAsk, version }: GuardServerOpt
 
   // One tool at a time: an answer must belong to the action that caused the question.
   let turn: Promise<unknown> = Promise.resolve();
-  server.setRequestHandler(CallToolRequestSchema, (request) => {
-    const run = turn.then(() => call(request.params.name, request.params.arguments));
+  server.setRequestHandler(CallToolRequestSchema, (request, { signal }) => {
+    const run = turn.then(() => call(request.params.name, request.params.arguments, signal));
     turn = run.catch(() => undefined);
     return run;
   });
 
-  async function call(name: string, args?: Record<string, unknown>): Promise<CallToolResult> {
+  async function call(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal): Promise<CallToolResult> {
+    if (signal.aborted) return { isError: true, content: [{ type: "text", text: "Cancelled before it started." }] };
     if (UNGUARDABLE.test(name)) {
       return { isError: true, content: [{ type: "text", text: `Orbit does not allow ${name}: it could send requests outside the guarded browser.` }] };
     }
     const guard = await opened;
     const notes: string[] = [];
     // Something a page sent since the last tool ran is answered first.
-    await answerHeld(guard, notes);
+    await answerHeld(guard, notes, signal);
     guard.takeBlocked();
     const phase = phaseOf(name, args);
     if (phase) guard.requests.enter(phase);
 
     let finished = false;
-    const result = (client.callTool({ name, arguments: args }, undefined, { timeout: ANSWER_TIMEOUT_MS }) as Promise<CallToolResult>)
+    const result = (client.callTool({ name, arguments: args }, undefined, { timeout: ANSWER_TIMEOUT_MS, signal }) as Promise<CallToolResult>)
       .catch((err): CallToolResult => ({ isError: true, content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }] }))
       .finally(() => { finished = true; });
     // The tool may be waiting for the very request that is held, so ask while it runs.
     while (!finished) {
-      await answerHeld(guard, notes);
+      await answerHeld(guard, notes, signal);
       await Promise.race([result, new Promise((resolve) => setTimeout(resolve, 50))]);
     }
     if (phase) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-    await answerHeld(guard, notes);
+    await answerHeld(guard, notes, signal);
 
     for (const blocked of guard.takeBlocked()) notes.push(`Stopped before loading ${blocked.url}: ${blocked.reason}`);
     const answer = await result;
@@ -106,10 +107,10 @@ export function createGuardServer({ open, fallbackAsk, version }: GuardServerOpt
     return notes.length ? { ...answer, content: [{ type: "text", text: `[Orbit] ${notes.join("\n[Orbit] ")}` }, ...(answer.content ?? [])] } : answer;
   }
 
-  async function answerHeld(guard: GuardedBrowser["guard"], notes: string[]): Promise<void> {
+  async function answerHeld(guard: GuardedBrowser["guard"], notes: string[], signal: AbortSignal): Promise<void> {
     for (let held = guard.requests.next; held; held = guard.requests.next) {
       const ask = canElicit(server) ? elicitApproval(server) : fallbackAsk;
-      const yes = ask ? await ask(held.question).catch(() => false) : false;
+      const yes = ask ? await ask(held.question, signal).catch(() => false) : false;
       if (yes) {
         const sent = await held.send();
         notes.push(sent ? `The user approved this and it was sent. ${held.reason}` : `The user approved this, but the page had stopped waiting, so nothing was sent. ${held.reason}`);

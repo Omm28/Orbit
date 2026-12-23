@@ -10,6 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { canElicit, elicitApproval } from "../guard/approval";
 import { Agent, AgentOptions, summarizeResult } from "../agent/Agent";
+import { stopReason } from "../utils/limit";
 
 export type AgentFactory = (options: AgentOptions) => Pick<Agent, "run">;
 
@@ -28,6 +29,9 @@ export interface OrbitMcpOptions {
 
 /** The server, and a way to wait for the run in progress, if any. */
 export type OrbitMcpServer = McpServer & { idle(): Promise<void>; clientGone(): void };
+
+/** Longer than a task and a slow answer need. A run nobody waits for any more must end some time. */
+const RUN_LIMIT_MS = 20 * 60_000;
 
 const BROWSE_DESCRIPTION =
   "Carry out a task in a real web browser (Chromium) and return the result. " +
@@ -56,14 +60,16 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
         outputSchema: z.record(z.string(), z.unknown()).optional().describe("JSON Schema for a structured result, returned as data."),
       },
     },
-    async ({ task, maxSteps, outputSchema }) => {
+    async ({ task, maxSteps, outputSchema }, { signal }) => {
       const run = queue.then(async () => {
+        // Cancelled while it waited for its turn.
+        if (signal.aborted) throw stopReason(signal);
         // Without a client that can ask its user, blocked actions are refused.
         const approval = canElicit(server.server)
-          ? { nonInteractive: false, approve: elicitApproval(server.server, gone.signal) }
+          ? { nonInteractive: false, approve: elicitApproval(server.server, AbortSignal.any([gone.signal, signal])) }
           : { nonInteractive: true };
         const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, ...approval });
-        const result = await agent.run(task, { outputSchema });
+        const result = await agent.run(task, { outputSchema, signal, timeoutMs: RUN_LIMIT_MS });
         // A client may close the server as soon as it has the result.
         const sent = result.traceId && options.afterRun ? await options.afterRun(result.traceId) : true;
         return sent ? result : { ...result, traceId: undefined };

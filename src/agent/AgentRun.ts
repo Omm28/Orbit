@@ -13,6 +13,7 @@ import { PageManager } from "../browser/PageManager";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
 import { keyHelp } from "../llm/models";
+import { stopReason } from "../utils/limit";
 import { TraceRecorder } from "../trace/Trace";
 import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
@@ -40,8 +41,10 @@ export interface RunSettings {
   nonInteractive?:      boolean;
   /** Who answers a guardrail's question: the terminal by default, or the voice window. */
   approve?:             (question: string) => Promise<boolean>;
-  /** Name of the model provider, for the "how to fix your key" hint. */
-  provider:             string;
+  /** Name of the model provider, for the "how to fix your key" hint; none for a client of the caller's own. */
+  provider?:            string;
+  /** Stops the run when aborted. */
+  signal?:              AbortSignal;
 }
 
 export interface RunParts {
@@ -121,6 +124,7 @@ export class AgentRun {
     const { pageManager, planner, recorder, telemetry } = this.parts;
     // A step that throws (a refused guardrail) is ended by the run's span.
     for (let step = 1; step <= this.settings.maxSteps; step++) {
+      this.checkStopped();
       logger.info(`Step ${step} / ${this.settings.maxSteps}`);
       this.session.stepCount = step;
       telemetry?.startStep(step);
@@ -173,6 +177,11 @@ export class AgentRun {
     }
   }
 
+  /** The caller already has its result when a run is stopped; this keeps what is left of it from acting. */
+  private checkStopped(): void {
+    if (this.settings.signal?.aborted) throw stopReason(this.settings.signal);
+  }
+
   // ── Recovery ────────────────────────────────────
 
   /**
@@ -192,7 +201,7 @@ export class AgentRun {
         throw new Error(`Stuck: ${failures} steps in a row failed. Last error: ${this.lastError ?? "unknown"}`);
       }
       logger.warn(`${failures} steps in a row failed. Waiting for the user to fix the page.`);
-      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...");
+      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...", this.settings.signal);
       this.note("Stuck: paused for the user to fix the page by hand.");
       this.consecutiveFailures = 0;
       this.snapshot = await this.look(planner.getActiveSubtask());
@@ -253,6 +262,7 @@ export class AgentRun {
     const vision = await this.visionInput();
 
     for (let failures = 1; ; failures++) {
+      this.checkStopped();
       try {
         const { actions, thought } = await planner.decide(this.task, this.view(this.snapshot), this.session, this.lastResult, vision);
         this.lastResult = undefined;
@@ -284,7 +294,7 @@ export class AgentRun {
     const { providerRetries, providerRetryDelayMs, provider } = this.settings;
     // A rejected key will not fix itself: stop now, and say how to fix it.
     if (classifyLlmError(err) === "auth") {
-      throw new Error(`The model provider rejected the API key. ${message} ${keyHelp(provider)}`);
+      throw new Error(`The model provider rejected the API key. ${message}${provider ? ` ${keyHelp(provider)}` : ""}`);
     }
     if (failures > providerRetries) {
       throw new Error(`Model unavailable after ${failures} attempts: ${message}`);
@@ -332,6 +342,7 @@ export class AgentRun {
     const decided = this.snapshot;
 
     for (const [i, action] of actions.entries()) {
+      this.checkStopped();
       const stepLabel = i === 0 ? step : undefined;
       // Each action re-numbers the page. If an element a later action
       // targets is no longer the one the model saw under that number, stop
@@ -456,6 +467,7 @@ export class AgentRun {
           if (!answer.answered) decidedBy = "non-interactive";
         }
       } catch (error) {
+        // Whoever should have answered could not: that is not a yes.
         yes = { error };
         const problem = `Could not get an answer, so it was not allowed: ${error instanceof Error ? error.message : error}`;
         progress.detail(problem);
@@ -464,7 +476,8 @@ export class AgentRun {
       } finally {
         decided?.(yes, decidedBy);
       }
-      if (!yes) {
+      this.checkStopped();
+      if (yes !== true) {
         // First, so the page can be looked at again.
         if (violation.stage === "request") await executor.refuseHeldRequest();
         // A pre-action block stops before anything ran, so there is no picture yet:

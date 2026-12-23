@@ -97,6 +97,18 @@ describe("orbit guard under the real Playwright MCP", () => {
     expect(orders).toEqual([]);
   });
 
+  it("a call cancelled while its question is open is a no, and the next call goes ahead", async () => {
+    const stop = new AbortController();
+    const { client } = await connect({ answer: () => { setTimeout(() => stop.abort(), 100); return new Promise<never>(() => undefined); } });
+    await client.callTool({ name: "browser_navigate", arguments: { url: base + "/fetch" } });
+    const ref = /button "Continue"[^\n]*\[ref=(\w+)\]/.exec(text(await client.callTool({ name: "browser_snapshot", arguments: {} })))![1];
+    await client.callTool({ name: "browser_click", arguments: { element: "Continue", target: ref } }, undefined, { signal: stop.signal }).catch(() => undefined);
+    const before = Date.now();
+    expect(text(await client.callTool({ name: "browser_snapshot", arguments: {} }))).toContain("Continue");
+    expect(Date.now() - before).toBeLessThan(10_000);
+    expect(orders).toEqual([]);
+  });
+
   it("a client without forms, and no window: nothing is sent", async () => {
     const { client } = await connect();
     expect(text(await clickContinue(client, "/fetch"))).toContain("NOT SENT: there is no way to ask the user here");

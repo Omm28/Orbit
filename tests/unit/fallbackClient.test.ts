@@ -166,6 +166,18 @@ describe("FallbackClient.create", () => {
 });
 
 describe("timeouts and retry hints", () => {
+  it("the caller's stop signal and the page reach the provider's client", async () => {
+    let got: { signal?: AbortSignal; page?: unknown } | undefined;
+    const client = new FallbackClient({ name: "a", client: { chat: async (_, o) => { got = o; return { text: "" }; } } }, { name: "none", client: null });
+    const stop = new AbortController();
+    const page = { url: "https://x.test/" } as never;
+    await client.chat([], { signal: stop.signal, page });
+    expect(got!.page).toBe(page);
+    expect(got!.signal!.aborted).toBe(false);
+    stop.abort();
+    expect(got!.signal!.aborted).toBe(true);
+  });
+
   it("aborts the request's signal when it times out, so the HTTP call stops", async () => {
     let seen: AbortSignal | undefined;
     const hang = (signal: AbortSignal) => { seen = signal; return new Promise<never>(() => {}); };
