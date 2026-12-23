@@ -59,7 +59,7 @@ export class Guardrails {
    * started by scripts, popups), and after actions to catch anything that
    * got through.
    */
-  checkNavigationUrl(url: string): SafetyCheckResult {
+  checkNavigationUrl(url: string, { anyPath = false }: { /** Only the site counts: the user has approved what led here. */ anyPath?: boolean } = {}): SafetyCheckResult {
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -92,6 +92,8 @@ export class Guardrails {
       default:
         return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
     }
+
+    if (anyPath) return { allowed: true };
 
     // Servers decode %63heckout to /checkout, so test the decoded form too.
     const forms = [url, decodeRepeatedly(url)];
@@ -224,6 +226,7 @@ export class Guardrails {
       before: beforeSnapshot,
       allowedUrl,
       approved,
+      sent,
     }: {
       /** The page before the action. Phrases it already showed are not the action's doing. */
       before?: PageSnapshot;
@@ -231,6 +234,8 @@ export class Guardrails {
       allowedUrl?: string;
       /** The user approved this action, so a confirmation phrase it causes is expected. */
       approved?: boolean;
+      /** The user approved the order or payment itself: a page like /checkout/thank-you is its outcome. */
+      sent?: boolean;
     } = {},
   ): SafetyCheckResult {
     // Every action that can change what page we are on or what it did.
@@ -248,7 +253,7 @@ export class Guardrails {
     // (often the page's own redirect, not this action): nothing loaded, so
     // there is nothing risky to flag.
     const nothingLoaded = url.startsWith("chrome-error://");
-    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
+    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url, { anyPath: sent });
     if (!nav.allowed) {
       return { allowed: false, reason: `After this action the browser is on ${clip(this.mask(url), 80)}: ${nav.reason}` };
     }

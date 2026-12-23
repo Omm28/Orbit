@@ -276,11 +276,11 @@ export class Executor {
 
     const result: StepResult = { action, snapshot, screenshotPath };
     const blocked = this.navigationGuard?.takeBlocked()[0];
-    const after = this.guardrails.checkPostAction(action, snapshot, { before, approved: true, allowedUrl: held!.url });
+    const after = this.guardrails.checkPostAction(action, snapshot, { before, approved: true, sent: true, allowedUrl: held!.url });
     const next = requests?.next;
-    if (blocked) result.violation = new SafetyViolation("network", `Stopped before loading: ${blocked.reason}`, blocked.url, blocked.method);
+    if (blocked) result.violation = new SafetyViolation("network", `${SENT} Stopped before loading what came next: ${blocked.reason}`, blocked.url, blocked.method);
     else if (next) result.violation = new SafetyViolation("request", next.reason, next.url, next.method, next.question);
-    else if (!after.allowed) result.violation = new SafetyViolation("post-action", after.reason ?? "Post-action safety check failed.");
+    else if (!after.allowed) result.violation = new SafetyViolation("post-action", `${SENT} ${after.reason ?? "Post-action safety check failed."}`);
     if (result.violation) result.error = result.violation.message;
     return result;
   }
@@ -366,6 +366,9 @@ export class Executor {
     }
   }
 }
+
+/** So that nobody orders again because the page after the order did not open. */
+const SENT = "What you approved has been sent.";
 
 /** What each action makes the browser do. Actions not listed only look, so the last one still counts. */
 const PHASE: Partial<Record<AgentAction["action"], Phase>> = {

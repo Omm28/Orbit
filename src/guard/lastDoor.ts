@@ -16,6 +16,8 @@ export interface Leaving {
   outgoing:   OutgoingRequest;
   /** It loads a page or a frame. */
   navigation: boolean;
+  /** The user has said yes to it: where the server sends the tab next is the outcome of that. */
+  approved(): void;
   /** Lets it go. False when nobody was waiting for it any more. */
   proceed():  Promise<boolean>;
   drop():     Promise<void>;
@@ -24,21 +26,25 @@ export interface Leaving {
 export interface Watcher {
   /** Called for every request that is not a plain read. Must end in proceed or drop. */
   decide(leaving: Leaving): void;
-  /** A server sends a tab on to another address, which page routing does not see. False stops it there. */
-  mayRedirectTo?(url: string): boolean;
+  /** A server sends a tab on to another address, which page routing does not see. False stops it there. afterYes: it answers a request the user approved. */
+  mayRedirectTo?(url: string, afterYes: boolean): boolean;
 }
 
 export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }: Watcher): Promise<void> {
   const session: CDPSession = await browser.newBrowserCDPSession();
   /** A tab's own frame has the tab's id; a frame inside a page has another. */
   const isTab = async (frameId: string) => (await session.send("Target.getTargets")).targetInfos.some((t) => t.targetId === frameId);
+  const approvedIds = new Set<string>();
   session.on("Fetch.requestPaused", (event) => {
     const { requestId, request } = event;
+    const afterYes = !!event.redirectedRequestId && approvedIds.delete(event.redirectedRequestId);
     const proceed = () => session.send("Fetch.continueRequest", { requestId }).then(() => true, () => false);
     const navigation = event.resourceType === "Document";
     if (/^(GET|HEAD|OPTIONS)$/i.test(request.method) && !overriddenMethod(request.headers)) {
       if (!navigation || !event.redirectedRequestId || !mayRedirectTo) return void proceed();
-      return void isTab(event.frameId).then((tab) => !tab || mayRedirectTo(request.url)
+      // The next hop is still the answer to the same request.
+      if (afterYes) approvedIds.add(requestId);
+      return void isTab(event.frameId).then((tab) => !tab || mayRedirectTo(request.url, afterYes)
         ? proceed()
         : session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => undefined);
     }
@@ -54,10 +60,10 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
       decide({
         outgoing: {
           method: request.method, url: request.url + (request.urlFragment ?? ""), body,
-          contentType: header(request.headers, "content-type"), override: overriddenMethod(request.headers),
+          contentType: header(request.headers, "content-type"), action: namedAction(request.headers), override: overriddenMethod(request.headers),
           unreadable: !whole, beacon: event.resourceType === "Ping",
         },
-        navigation, proceed, drop,
+        navigation, approved: () => { approvedIds.add(requestId); }, proceed, drop,
       });
     } catch (err) {
       logger.warn(`[RequestGuard] Stopped a request that could not be checked: ${err instanceof Error ? err.message : err}`);
@@ -69,6 +75,11 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
 
 export function header(headers: Record<string, string>, name: string): string | undefined {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+/** Next.js and SOAP name the operation in a header. */
+export function namedAction(headers: Record<string, string>): string | undefined {
+  return (header(headers, "next-action") ?? header(headers, "soapaction"))?.replace(/"/g, "").trim() || undefined;
 }
 
 /** Some servers take the real method from a header: a POST that says DELETE deletes. */

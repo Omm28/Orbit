@@ -220,7 +220,11 @@ export class AgentRun {
     this.note(`${failures} failures in a row: rolled back to the checkpoint after "${checkpoint.subtaskTitle}".`);
     this.consecutiveFailures = 0;
     try {
-      await checkpoints.restoreCheckpoint(browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+      await navigationGuard.requests?.refuseAll();
+      const restored = checkpoints.restoreCheckpoint(browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+      restored.catch(() => undefined);
+      // A page that sends a form by itself is asked about below; until then it never finishes loading.
+      await Promise.race([restored, ...(navigationGuard.requests ? [navigationGuard.requests.navigationHeld()] : [])]);
       this.lastResult = { status: "success" };
     } catch (err: any) {
       // A failed restore (page gone, or now blocked) should not end the run:
@@ -232,7 +236,7 @@ export class AgentRun {
       this.lastResult = { status: "failed", error: `Checkpoint restore failed: ${message}` };
     }
     this.parts.context = browser.getContext();
-    this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+    this.snapshot = await this.look(planner.getActiveSubtask());
     return true;
   }
 
@@ -443,7 +447,7 @@ export class AgentRun {
         if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
         else if (decidedBy === "user") {
           // The terminal has just shown what is in the request, on the line above.
-          const answer = await ask(violation.stage === "request" ? "      Send it?" : question, { nonInteractive: this.settings.nonInteractive });
+          const answer = await ask(violation.stage === "request" ? `      ${question.slice(violation.reason.length).replace(/^\. /, "")}` : question, { nonInteractive: this.settings.nonInteractive });
           yes = answer.yes;
           // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
           if (!answer.answered) decidedBy = "non-interactive";

@@ -28,13 +28,16 @@ export class NavigationGuard {
     private readonly guardrails: Guardrails,
     readonly requests?: RequestGuard,
     /** Whether the user may be asked about a form sent to an address the policy blocks. Otherwise it is just stopped. */
-    private readonly options: { askAboutBlockedForms?: boolean } = {},
+    private readonly options: { askAboutBlockedForms?: boolean; /** Someone else answers the page's confirm() and prompt(). */ leaveDialogs?: boolean } = {},
   ) {}
 
   /** Call once per browser context, including contexts recreated by checkpoint restore. */
   async install(context: BrowserContext): Promise<void> {
     // What pages of an earlier context were waiting for died with them.
     await this.requests?.refuseAll();
+    // With no listener at all, Playwright cancels every dialog at once, also for other clients of this browser.
+    if (this.options.leaveDialogs) context.on("dialog", () => undefined);
+    else if (this.requests) context.on("dialog", (dialog) => this.requests!.dialog(dialog));
     await context.route("**/*", (route, request) => this.handle(route, request).catch(async (err) => {
       // A request that cannot be judged is not sent.
       logger.warn(`[NavigationGuard] Stopped a request that could not be checked: ${err instanceof Error ? err.message : err}`);
@@ -47,8 +50,9 @@ export class NavigationGuard {
    * without a page, and where a server redirects a tab.
    */
   async watch(browser: Browser): Promise<void> {
-    await this.requests?.watch(browser, (url) => {
-      const verdict = url === this.allowedOnce ? { allowed: true } : this.guardrails.checkNavigationUrl(url);
+    await this.requests?.watch(browser, (url, afterYes) => {
+      // An approved order ends on /checkout/thank-you: only another site is news then.
+      const verdict = url === this.allowedOnce ? { allowed: true } : this.guardrails.checkNavigationUrl(url, { anyPath: afterYes });
       if (!verdict.allowed) this.block(url, verdict.reason);
       return verdict.allowed;
     });

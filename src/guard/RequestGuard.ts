@@ -16,10 +16,10 @@
 // ──────────────────────────────────────────────────
 
 import { createHash } from "crypto";
-import { Browser, Page, Request, Route } from "playwright";
+import { Browser, Dialog, Page, Request, Route } from "playwright";
 import { logger } from "../utils/logger";
-import { EffectKind, EffectRules, OutgoingRequest, Phase, classify, describeRequest, effectPhrase, hostOf, signature } from "./effects";
-import { Leaving, overriddenMethod, watchLastDoor } from "./lastDoor";
+import { EffectKind, EffectRules, OutgoingRequest, Phase, classify, describeRequest, dialogEffect, quote, effectPhrase, hostOf, signature } from "./effects";
+import { Leaving, namedAction, overriddenMethod, watchLastDoor } from "./lastDoor";
 
 export interface HeldRequest {
   readonly url:     string;
@@ -50,13 +50,11 @@ export interface SentRequest {
 /** The two things that can be done with a paused request, and how. */
 interface Exit { proceed(entry: SentRequest): Promise<boolean>; drop(): Promise<void> }
 interface Waiting extends HeldRequest { key: string; body?: string; exit: Exit }
-interface Ticket { body?: string; until: number }
+interface Ticket { body?: string; approved: boolean }
 
 const MAX_RECORDED = 200;
 /** How long to wait for the answer to an approved request before looking at the page. */
 const RESPONSE_WAIT_MS = 10_000;
-/** From one check to the next takes milliseconds; a ticket nobody used must not wait for another request. */
-const TICKET_MS = 5_000;
 
 export class RequestGuard {
   /** Every request that could change something, in order. */
@@ -65,9 +63,13 @@ export class RequestGuard {
   private tickets = new Map<string, Ticket[]>();
   /** What pages sent by themselves while loading; the same again later is not the user's doing. */
   private housekeeping = new Set<string>();
+  /** Unrecognised changes the user said yes to since the last input: a page that repeats one word for word is not asked about again. */
+  private approvedChanges = new Set<string>();
   private phase: Phase = "load";
   /** Pages that have loaded something new since the last input. */
   private loadedSince = new WeakSet<Page>();
+  /** The last page load each tab asked for. It counts once it has replaced the page, which a download never does. */
+  private opening = new WeakMap<Page, Request>();
   private closed = false;
   private watching = false;
   private navigationWaiters: (() => void)[] = [];
@@ -81,7 +83,7 @@ export class RequestGuard {
   }
 
   /** Guards the last door of the browser. Once per browser; without it only what pages send is seen. */
-  async watch(browser: Browser, mayRedirectTo?: (url: string) => boolean): Promise<void> {
+  async watch(browser: Browser, mayRedirectTo?: (url: string, afterYes: boolean) => boolean): Promise<void> {
     this.watching = true;
     await watchLastDoor(browser, { decide: (leaving) => this.leaving(leaving), mayRedirectTo });
   }
@@ -90,6 +92,7 @@ export class RequestGuard {
   enter(phase: Phase): void {
     this.phase = phase;
     this.loadedSince = new WeakSet();
+    this.approvedChanges.clear();
   }
 
   /** The oldest request still waiting for an answer. */
@@ -124,19 +127,40 @@ export class RequestGuard {
     const loading = !navigation && (this.phase === "load" || (!!page && this.loadedSince.has(page)));
     const verdict = classify(outgoing, loading || safe ? "load" : "input", this.rules);
     // A click that opens another page: from here on, its requests are that page loading.
-    if (navigation && !verdict.hold && page) this.loadedSince.add(page);
+    if (navigation && !verdict.hold && page) this.opens(page, request);
 
     const mark = safe ? "" : signature(outgoing);
     if (!verdict.hold && loading && !safe && this.housekeeping.size < 1000) this.housekeeping.add(mark);
-    const known = verdict.hold && verdict.kind === "change" && !navigation && this.housekeeping.has(mark);
+    const known = verdict.hold && !navigation ? this.excuse(outgoing, verdict.kind, mark) : undefined;
     if (!verdict.hold || known) {
       if (!safe) {
-        this.track(request, this.record(outgoing, "passed", verdict.hold ? "the page was already sending this by itself" : verdict.why));
-        this.ticket(outgoing);
+        this.ticket(outgoing, request);
+        void this.track(request, this.record(outgoing, "passed", known ?? verdict.why));
       }
       return route.fallback();
     }
     this.hold(outgoing, verdict.kind, verdict.why, navigation, this.pageExit(route, request, outgoing, navigation));
+  }
+
+  /** Why an unrecognised change needs no question of its own, if it does not. */
+  private excuse(outgoing: OutgoingRequest, kind: EffectKind, mark = signature(outgoing)): string | undefined {
+    if (kind !== "change") return undefined;
+    if (this.housekeeping.has(mark)) return "the page was already sending this by itself";
+    if (!outgoing.unreadable && this.approvedChanges.has(`${keyOf(outgoing)} ${bodyOf(outgoing)}`)) return "the user just said yes to the same request";
+    return undefined;
+  }
+
+  /** From the moment the tab shows what it asked for, its requests are that page loading. */
+  private opens(page: Page, request: Request): void {
+    if (!this.opening.has(page)) {
+      page.on("framenavigated", (frame) => {
+        let last = this.opening.get(page);
+        for (let next = last?.redirectedTo(); next; next = next.redirectedTo()) last = next;
+        // A page that only changes its own address fires this too.
+        if (frame === page.mainFrame() && last && withoutHash(last.url()) === withoutHash(frame.url())) this.loadedSince.add(page);
+      });
+    }
+    this.opening.set(page, request);
   }
 
   /** Holds a page load that the policy blocks, instead of a plain question about its address: it carries a form. */
@@ -150,7 +174,9 @@ export class RequestGuard {
     return {
       proceed: async (entry) => {
         if (request.failure()) return false;
-        this.ticket(outgoing);
+        this.ticket(outgoing, request, true);
+        const page = navigation ? pageOf(request) : undefined;
+        if (page) this.opens(page, request);
         try { await route.fallback(); } catch { return false; }
         await this.track(request, entry);
         return true;
@@ -160,11 +186,37 @@ export class RequestGuard {
     };
   }
 
+  // ── The page asks something itself ──────────────
+
+  /**
+   * confirm("Delete it?") is a question for the user, not for the model. The
+   * page stands still until it is answered, as with a held page load.
+   */
+  dialog(dialog: Dialog): void {
+    const answer = (yes: boolean) => (yes ? dialog.accept() : dialog.dismiss()).then(() => true, () => false);
+    if (dialog.type() === "alert" || dialog.type() === "beforeunload") return void answer(true);
+    if (dialog.type() === "prompt" || this.closed) return void answer(false);
+    const kind = dialogEffect(dialog.message(), this.rules);
+    if (!kind) return void answer(true);
+    const url = dialog.page()?.url() ?? "";
+    const reason = `The page asks: ${quote(dialog.message(), this.mask)}`;
+    logger.info(`[RequestGuard] ${reason}`);
+    const held: Waiting = {
+      url, method: "CONFIRM", kind, navigation: true, reason, question: `${reason}. Answer OK?`, key: "",
+      exit: { proceed: () => answer(true), drop: async () => { await answer(false); } },
+      send: async () => this.leave(held) && held.exit.proceed({ method: "", summary: "", decision: "approved", why: "" }),
+      refuse: async () => { if (this.leave(held)) await held.exit.drop(); },
+    };
+    this.enqueue(held);
+  }
+
   // ── Second look: something leaves the browser ───
 
-  private leaving({ outgoing, navigation, proceed, drop }: Leaving): void {
-    if (this.useTicket(outgoing)) return void proceed();
-    const exit: Exit = { proceed, drop };
+  private leaving({ outgoing, navigation, approved, proceed, drop }: Leaving): void {
+    const ticket = this.useTicket(outgoing);
+    if (ticket?.approved) approved();
+    if (ticket) return void proceed();
+    const exit: Exit = { proceed: () => { approved(); return proceed(); }, drop };
 
     // Its page is gone, but the user is still being asked about it: their answer now counts here.
     const asked = this.queue.find((held) => held.key === keyOf(outgoing) && same(held.body, bodyOf(outgoing)));
@@ -172,27 +224,34 @@ export class RequestGuard {
 
     const loading = !navigation && this.phase === "load";
     const verdict = classify(outgoing, loading ? "load" : "input", this.rules);
-    if (!verdict.hold || (verdict.kind === "change" && !navigation && this.housekeeping.has(signature(outgoing)))) {
-      this.record(outgoing, "passed", verdict.hold ? "the page was already sending this by itself" : verdict.why);
+    const known = verdict.hold && !navigation ? this.excuse(outgoing, verdict.kind) : undefined;
+    if (!verdict.hold || known) {
+      this.record(outgoing, "passed", known ?? verdict.why);
       return void proceed();
     }
     this.hold(outgoing, verdict.kind, verdict.why, navigation, exit);
   }
 
-  private ticket(outgoing: OutgoingRequest): void {
+  /** Good for one pass, and only as long as the request itself is on its way: one nobody used must not wait for another. */
+  private ticket(outgoing: OutgoingRequest, request: Request, approved = false): void {
     if (!this.watching) return;
     const key = keyOf(outgoing);
-    const now = Date.now();
-    this.tickets.set(key, [...(this.tickets.get(key) ?? []).filter((t) => t.until > now), { body: bodyOf(outgoing), until: now + TICKET_MS }]);
+    const ticket: Ticket = { body: bodyOf(outgoing), approved };
+    this.tickets.set(key, [...(this.tickets.get(key) ?? []), ticket]);
+    const over = () => this.tear(key, ticket);
+    request.response().then(over, over);
   }
 
-  private useTicket(outgoing: OutgoingRequest): boolean {
+  private useTicket(outgoing: OutgoingRequest): Ticket | undefined {
     const key = keyOf(outgoing);
-    const tickets = (this.tickets.get(key) ?? []).filter((t) => t.until > Date.now());
-    const i = tickets.findIndex((t) => same(t.body, bodyOf(outgoing)));
-    if (i >= 0) tickets.splice(i, 1);
-    if (tickets.length) this.tickets.set(key, tickets); else this.tickets.delete(key);
-    return i >= 0;
+    const ticket = this.tickets.get(key)?.find((t) => same(t.body, bodyOf(outgoing)));
+    if (ticket) this.tear(key, ticket);
+    return ticket;
+  }
+
+  private tear(key: string, ticket: Ticket): void {
+    const left = (this.tickets.get(key) ?? []).filter((t) => t !== ticket);
+    if (left.length) this.tickets.set(key, left); else this.tickets.delete(key);
   }
 
   // ── Holding ─────────────────────────────────────
@@ -207,38 +266,48 @@ export class RequestGuard {
     const reason = `${before}This ${effectPhrase(kind, outgoing.url)}: ${summary}`;
     logger.info(`[RequestGuard] Holding ${summary}: ${why.replace(/\.$/, "")}.`);
 
-    let settled = false;
-    const settle = () => {
-      if (settled) return false;
-      settled = true;
-      this.queue = this.queue.filter((h) => h !== held);
-      return true;
-    };
     const held: Waiting = {
       url: outgoing.url, method: methodOf(outgoing), kind, navigation, reason, question: `${reason}. Send it?`,
       key: keyOf(outgoing), body: bodyOf(outgoing), exit,
       send: async () => {
-        if (!settle()) return false;
+        if (!this.leave(held)) return false;
         const entry = this.record(outgoing, "approved", "the user said yes");
+        if (kind === "change" && !outgoing.unreadable) this.approvedChanges.add(`${keyOf(outgoing)} ${bodyOf(outgoing)}`);
         if (await held.exit.proceed(entry)) return true;
         entry.decision = "abandoned";
         entry.why = "the page gave up waiting";
         return false;
       },
       refuse: async () => {
-        if (!settle()) return;
+        if (!this.leave(held)) return;
         this.record(outgoing, "refused", why);
         await held.exit.drop();
       },
     };
+    this.enqueue(held);
+  }
+
+  private enqueue(held: Waiting): void {
     this.queue.push(held);
-    if (navigation) for (const resolve of this.navigationWaiters.splice(0)) resolve();
+    if (held.navigation) for (const resolve of this.navigationWaiters.splice(0)) resolve();
     this.onHeld?.(held);
+  }
+
+  /** Takes it out of the queue. False when it was answered before. */
+  private leave(held: Waiting): boolean {
+    if (!this.queue.includes(held)) return false;
+    this.queue = this.queue.filter((h) => h !== held);
+    return true;
   }
 
   private record(request: OutgoingRequest, decision: SentRequest["decision"], why: string): SentRequest {
     const entry: SentRequest = { method: methodOf(request), summary: `${hostOf(request.url)} · ${describeRequest(request, this.mask)}`, decision, why };
-    if (this.sent.length < MAX_RECORDED) this.sent.push(entry);
+    if (this.sent.length >= MAX_RECORDED) {
+      // What the user decided stays on the record; the oldest usage data makes room.
+      const oldest = this.sent.findIndex((e) => e.decision === "passed");
+      if (oldest >= 0) this.sent.splice(oldest, 1);
+    }
+    this.sent.push(entry);
     return entry;
   }
 
@@ -256,7 +325,8 @@ export class RequestGuard {
 
 const methodOf = (request: OutgoingRequest) => (request.override ?? request.method).toUpperCase();
 const isSafe = (request: OutgoingRequest) => /^(GET|HEAD|OPTIONS)$/.test(methodOf(request)) && /^(GET|HEAD|OPTIONS)$/i.test(request.method);
-const keyOf = (request: OutgoingRequest) => `${request.method.toUpperCase()} ${request.url.split("#")[0]}`;
+const withoutHash = (url: string) => url.split("#")[0];
+const keyOf = (request: OutgoingRequest) => `${request.method.toUpperCase()} ${withoutHash(request.url)}`;
 /** A fingerprint of the body, or undefined when the body could not be read whole. */
 const bodyOf = (request: OutgoingRequest) => request.unreadable ? undefined : createHash("sha256").update(request.body ?? "").digest("hex");
 const same = (a: string | undefined, b: string | undefined) => a === undefined || b === undefined || a === b;
@@ -271,7 +341,7 @@ function read(request: Request): OutgoingRequest {
   } catch {
     unreadable = true;
   }
-  return { method: request.method(), url: request.url(), body, contentType: headers["content-type"], unreadable, override: overriddenMethod(headers), beacon: request.resourceType() === "ping" };
+  return { method: request.method(), url: request.url(), body, contentType: headers["content-type"], unreadable, action: namedAction(headers), override: overriddenMethod(headers), beacon: request.resourceType() === "ping" };
 }
 
 function isTopFrame(request: Request): boolean {

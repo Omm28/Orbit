@@ -35,7 +35,7 @@ export async function openGuardedBrowser(policy: SafetyPolicy, options: { headle
     args: ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"],
   }).catch((err) => { removeProfile(); throw err; });
   const requests = new RequestGuard({ mode: policy.requests, allowRequests: policy.allowRequests, riskyKeywords: policy.riskyKeywords });
-  const guard = new NavigationGuard(new Guardrails(policy), requests, { askAboutBlockedForms: false }) as GuardedBrowser["guard"];
+  const guard = new NavigationGuard(new Guardrails(policy), requests, { askAboutBlockedForms: false, leaveDialogs: true }) as GuardedBrowser["guard"];
   const close = async () => {
     await requests.close();
     await context.close().catch(() => undefined);
