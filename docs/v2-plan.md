@@ -60,7 +60,8 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - [x] An animated demo for the README (`docs/media/orbit-promo.gif`, rendered from `docs/media/promo`)
 - [x] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
 - [x] `CHANGELOG.md` and version 2.0.0
-- [ ] Tag v2.0.0 and publish the GitHub release (not done: nothing is pushed or merged yet)
+- [x] Merge into `main` and tag v2.0.0
+- [ ] Publish the GitHub release
 
 ## Audit (`fix/audit-findings`)
 
@@ -74,7 +75,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** v2 is done and committed locally; nothing after `feat/evals-v2` has been pushed. Branches are stacked, each on the one before: `fix/robustness` → `feat/evals-v2` → `feat/phase4-features` → `fix/audit-findings` → `docs/v2` → `fix/audit-2`. Merge them into `main` in that order with merge commits (or merge `fix/audit-2` alone, which contains all of them). After merging: tag `v2.0.0` and create a GitHub release from the `2.0.0` section of `CHANGELOG.md`.
+**Where things stand:** v2 is merged into `main` ([#4](https://github.com/Omm28/Orbit/pull/4)) and tagged `v2.0.0`. Still to do: create a GitHub release from the `2.0.0` section of `CHANGELOG.md`.
 
 **Conventions**
 - One roadmap item = one commit, with tests. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
