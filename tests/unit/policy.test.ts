@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { describe, it, expect } from "vitest";
-import { DEFAULT_POLICY, loadPolicy } from "../../src/agent/Policy";
+import { DEFAULT_POLICY, checkPolicy, loadPolicy } from "../../src/agent/Policy";
 import { Guardrails } from "../../src/agent/Guardrails";
 
 function writeTemp(contents: string): string {
@@ -63,6 +63,24 @@ describe("loadPolicy", () => {
   it("rejects invalid JSON", () => {
     expect(() => loadPolicy(writeTemp("{ not json"))).toThrow(/Could not parse/);
   });
+});
+
+it("a loaded policy is a copy: changing it leaves the defaults alone", () => {
+  const loaded = loadPolicy(undefined, "no-such-policy.json");
+  loaded.allowedDomains.push("evil.test");
+  expect(DEFAULT_POLICY.allowedDomains).not.toContain("evil.test");
+});
+
+it("a policy made in code that lacks a list is refused by name, not deep inside a run", () => {
+  expect(() => checkPolicy({ allowedDomains: ["a.test"] } as never)).toThrow(/Invalid safety policy: .*riskyKeywords/);
+  const { requests, allowRequests, ...older } = DEFAULT_POLICY;
+  expect(checkPolicy(older)).toEqual(older);
+});
+
+it.each(["http://127.0.0.1:5000/shop", "127.0.0.1:5000", "127.0.0.1"])("an allowed domain written as %s means the host", (domain) => {
+  const guard = new Guardrails({ ...DEFAULT_POLICY, allowedDomains: [domain] });
+  expect(guard.checkNavigationUrl("http://127.0.0.1:5000/x").allowed).toBe(true);
+  expect(guard.checkNavigationUrl("http://127.0.0.2/x").allowed).toBe(false);
 });
 
 describe("Guardrails with a custom policy", () => {

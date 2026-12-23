@@ -114,6 +114,20 @@ const PolicyFileSchema = SafetyPolicySchema.partial().extend({
 
 const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases", "allowRequests"] as const;
 
+/** Checks a policy made in code, so that a missing list is named instead of failing somewhere inside a run. */
+export function checkPolicy(policy: SafetyPolicy): SafetyPolicy {
+  const parsed = SafetyPolicySchema.partial({ requests: true, allowRequests: true }).safeParse(policy);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(policy)"}: ${i.message}`).join("; ");
+  throw new Error(`Invalid safety policy: ${issues}. Start from { ...DEFAULT_POLICY } to change only some of it.`);
+}
+
+/** "http://127.0.0.1:5000/x" and "127.0.0.1:5000" as the host the policy compares: 127.0.0.1. */
+export function hostOnly(domain: string): string {
+  if (domain === "*") return domain;
+  try { return new URL(domain.includes("://") ? domain : `http://${domain}`).hostname; } catch { return domain; }
+}
+
 /**
  * Loads the safety policy and logs where it came from.
  *
@@ -134,7 +148,7 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
       throw new Error(`Safety policy file not found: ${resolved}${from}`);
     }
     logger.info(`Policy: built-in defaults (no ${defaultFile} in ${process.cwd()})`);
-    return DEFAULT_POLICY;
+    return structuredClone(DEFAULT_POLICY);
   }
 
   let raw: unknown;
@@ -151,7 +165,7 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
   }
 
   const { replaceDefaults, ...fields } = parsed.data;
-  const policy: SafetyPolicy = { ...DEFAULT_POLICY, ...fields };
+  const policy: SafetyPolicy = { ...structuredClone(DEFAULT_POLICY), ...fields };
   if (!replaceDefaults) {
     for (const key of LIST_FIELDS) {
       if (fields[key]) policy[key] = [...new Set([...(DEFAULT_POLICY[key] ?? []), ...fields[key]!])];

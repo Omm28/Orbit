@@ -21,7 +21,7 @@
 import { AgentAction, PageElement, PageSnapshot } from "../types";
 import fs from "fs";
 import path from "path";
-import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
+import { DEFAULT_POLICY, SafetyPolicy, hostOnly } from "./Policy";
 
 export interface SafetyCheckResult {
   allowed: boolean;
@@ -45,7 +45,7 @@ export class Guardrails {
   constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY, private readonly mask: (text: string) => string = (t) => t) {
     this.riskyUrlPatterns = policy.riskyUrlPatterns.map((source) => ({ source, pattern: new RegExp(source, "i") }));
     // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
-    this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
+    this.allowedDomains = policy.allowedDomains.map((d) => hostOnly(d.trim().toLowerCase().replace(/^\.+|\.+$/g, "")));
     // Longest first, so a block names the most specific match ("buy now", not "buy").
     this.keywordPatterns = [...policy.riskyKeywords]
       .sort((a, b) => b.length - a.length)

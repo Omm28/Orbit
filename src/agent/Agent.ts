@@ -27,7 +27,7 @@ import { Executor } from "./Executor";
 import { Guardrails } from "./Guardrails";
 import { compileOutputSchema } from "./OutputSchema";
 import { Planner } from "./Planner";
-import { loadPolicy, SafetyPolicy } from "./Policy";
+import { checkPolicy, hostOnly, loadPolicy, SafetyPolicy } from "./Policy";
 import { SafetyStage, SafetyViolation, isSafetyViolation } from "./SafetyViolation";
 import { Secrets } from "./secrets";
 
@@ -331,8 +331,8 @@ export class Agent {
 
   /** The policy in force: the given one or the file's, plus any allowDomains. */
   private resolvePolicy(): SafetyPolicy {
-    const loaded = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
-    const extra = this.allowDomains ?? [];
+    const loaded = typeof this.policy === "object" ? checkPolicy(this.policy) : loadPolicy(this.policy);
+    const extra = (this.allowDomains ?? []).map(hostOnly);
     if (!extra.length) return loaded;
     logger.info(`Also allowed for this run: ${extra.join(", ")}`);
     return { ...loaded, allowedDomains: [...loaded.allowedDomains, ...extra] };
