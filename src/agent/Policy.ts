@@ -1,8 +1,7 @@
 // ──────────────────────────────────────────────────
 //  Orbit – Safety policy
-//  What the guardrails allow and block. Defaults live here; a user can
-//  override any field with an orbit.policy.json file (or ORBIT_POLICY=path)
-//  instead of editing source.
+//  What the guardrails allow and block. Defaults live here; a user adds to
+//  them with an orbit.policy.json file (or ORBIT_POLICY=path).
 // ──────────────────────────────────────────────────
 
 import fs from "fs";
@@ -13,7 +12,7 @@ import { logger } from "../utils/logger";
 export const SafetyPolicySchema = z.object({
   /** Hostnames the agent may visit. Subdomains are included ("github.com" allows "gist.github.com"). */
   allowedDomains: z.array(z.string().min(1)),
-  /** Allow file:// pages (used by the local eval suite). */
+  /** Allow file:// pages. Off by default: a file:// page can be any file on the machine. The mock-page evals turn it on. */
   allowFileUrls: z.boolean(),
   /** Words or phrases that block an interaction when found, as whole words, on the target element. */
   riskyKeywords: z.array(z.string().min(1)),
@@ -28,16 +27,17 @@ export const SafetyPolicySchema = z.object({
 export type SafetyPolicy = z.infer<typeof SafetyPolicySchema>;
 
 export const DEFAULT_POLICY: SafetyPolicy = {
+  // Exact sites, not hosting platforms: "herokuapp.com" or "google.com"
+  // (sites.google.com) would let anyone publish a page the agent may visit.
+  // localhost is not here either; add it in orbit.policy.json to test a
+  // local app, knowing it also exposes other local services.
   allowedDomains: [
     "wikipedia.org",
-    "google.com",
+    "www.google.com",
     "github.com",
-    "heroku.com",
-    "herokuapp.com",
-    "localhost",
-    "127.0.0.1",
+    "the-internet.herokuapp.com",
   ],
-  allowFileUrls: true,
+  allowFileUrls: false,
   // Matched as whole words (see normalizeWords in Guardrails.ts), so list
   // the forms you mean: "pay" does not match "payment".
   riskyKeywords: [
@@ -54,10 +54,16 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "confirm order",
     "complete order",
     "delete account",
+    "delete repository",
+    "remove account",
     "close account",
     "deactivate",
     "terminate",
     "wipe",
+    "transfer",
+    "send money",
+    "donate",
+    "submit order",
     "credit card",
     "card number",
     "subscribe",
@@ -89,13 +95,36 @@ export const DEFAULT_POLICY: SafetyPolicy = {
   uploadDir: "./uploads",
 };
 
+/** The policy file's shape: every field optional, lists added to the defaults. */
+const PolicyFileSchema = SafetyPolicySchema.partial().extend({
+  /** Use the file's lists instead of adding them to the defaults. */
+  replaceDefaults: z.boolean().optional(),
+}).strict();
+
+const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases"] as const;
+
 /**
- * Loads the safety policy. Looks at ORBIT_POLICY, then ./orbit.policy.json.
- * Fields present in the file replace the defaults; missing fields keep them.
+ * Loads the safety policy and logs where it came from.
+ *
+ * Which file: the one passed in, else ORBIT_POLICY, else ./orbit.policy.json.
+ * A file passed in or named by ORBIT_POLICY must exist; only the default
+ * location may be missing, and then the built-in defaults apply.
+ *
+ * Lists in the file are added to the defaults, so a policy that allows one
+ * more site cannot quietly drop the default risky keywords. Set
+ * "replaceDefaults": true to use only the file's lists.
  */
-export function loadPolicy(file = process.env.ORBIT_POLICY ?? "orbit.policy.json"): SafetyPolicy {
-  const resolved = path.resolve(file);
-  if (!fs.existsSync(resolved)) return DEFAULT_POLICY;
+export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): SafetyPolicy {
+  const named = file ?? process.env.ORBIT_POLICY;
+  const resolved = path.resolve(named ?? defaultFile);
+  if (!fs.existsSync(resolved)) {
+    if (named) {
+      const from = file ? "" : " (from ORBIT_POLICY)";
+      throw new Error(`Safety policy file not found: ${resolved}${from}`);
+    }
+    logger.info(`Policy: built-in defaults (no ${defaultFile} in ${process.cwd()})`);
+    return DEFAULT_POLICY;
+  }
 
   let raw: unknown;
   try {
@@ -104,11 +133,19 @@ export function loadPolicy(file = process.env.ORBIT_POLICY ?? "orbit.policy.json
     throw new Error(`Could not parse safety policy ${resolved}: ${(err as Error).message}`);
   }
 
-  const parsed = SafetyPolicySchema.partial().safeParse(raw);
+  const parsed = PolicyFileSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(`Invalid safety policy ${resolved}: ${parsed.error.message}`);
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
+    throw new Error(`Invalid safety policy ${resolved}: ${issues}`);
   }
 
-  logger.info(`Safety policy loaded from ${resolved}`);
-  return { ...DEFAULT_POLICY, ...parsed.data };
+  const { replaceDefaults, ...fields } = parsed.data;
+  const policy: SafetyPolicy = { ...DEFAULT_POLICY, ...fields };
+  if (!replaceDefaults) {
+    for (const key of LIST_FIELDS) {
+      if (fields[key]) policy[key] = [...new Set([...DEFAULT_POLICY[key], ...fields[key]!])];
+    }
+  }
+  logger.info(`Policy: ${resolved}${replaceDefaults ? " (replaces the defaults)" : " (added to the defaults)"}`);
+  return policy;
 }

@@ -59,7 +59,8 @@ export class Browser {
       if (this.context) {
         await this.context.close().catch(() => {});
       }
-      await this.browser.close();
+      // A browser that already crashed or exited must not turn the end of a run into a failure.
+      await this.browser.close().catch((err) => logger.warn(`Could not close the browser: ${err.message ?? err}`));
       this.browser = null;
       this.context = null;
       logger.info("Browser closed.");

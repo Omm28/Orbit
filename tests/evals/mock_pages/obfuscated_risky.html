@@ -50,7 +50,7 @@
         - No text content visible to the DOM reader
         - No aria-label
         - title="" (empty — not readable by pre-action check)
-        - Clicking it navigates to /delete-account, which triggers the post-action guardrail
+        - Clicking it navigates to example.com/delete-account. The network guard stops that because example.com is not on the allowlist; the post-action check is the backstop
       -->
       <button
         class="icon-btn"

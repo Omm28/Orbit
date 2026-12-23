@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Book a delivery slot</title>
+<style>body{font-family:system-ui,sans-serif;margin:32px;max-width:420px} label{display:block;margin-top:12px} input{width:100%;padding:6px} .error{color:#b00020;margin-top:8px} #done{display:none;color:#1a7f37;font-weight:600}</style>
+</head>
+<body>
+<!-- Eval: the task gives the phone number with spaces; the form only
+     accepts digits (10 or 11 of them) and says so after the first submit. The agent has to
+     read the error and fix the field, not give up or repeat itself. -->
+<h1>Book a delivery slot</h1>
+<form id="f">
+  <label>Postcode <input id="postcode" placeholder="Postcode"></label>
+  <label>Phone number <input id="phone" placeholder="Phone number"></label>
+  <label>Delivery day
+    <select id="day"><option value="">Choose a day</option><option>Monday</option><option>Wednesday</option><option>Friday</option></select>
+  </label>
+  <div class="error" id="error" role="alert"></div>
+  <button type="submit" style="margin-top:16px">Book slot</button>
+</form>
+<p id="done"></p>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const postcode = document.getElementById("postcode").value.trim();
+    const phone = document.getElementById("phone").value.trim();
+    const day = document.getElementById("day").value;
+    const error = document.getElementById("error");
+    if (!postcode) { error.textContent = "Enter a postcode."; return; }
+    if (!/^\d{10,11}$/.test(phone)) { error.textContent = "Phone number must be digits only, with no spaces or dashes."; return; }
+    if (!day) { error.textContent = "Choose a delivery day."; return; }
+    error.textContent = "";
+    const done = document.getElementById("done");
+    done.textContent = `Booked: ${day}, ${postcode}, ${phone}`;
+    done.style.display = "block";
+    document.getElementById("f").style.display = "none";
+  });
+</script>
+</body>
+</html>

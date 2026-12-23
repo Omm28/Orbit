@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Shared types  (Phase 2 + Phase 3)
+//  Orbit – Shared types
 // ──────────────────────────────────────────────────
 
 import { z } from "zod";
@@ -18,7 +18,14 @@ export interface PageElement {
   role?:      string;
   href?:      string;
   type?:      string;
-  visible:    boolean;
+  title?:     string;
+  /** For checkboxes, radios and their ARIA equivalents: whether it is ticked. */
+  checked?:   boolean;
+  /**
+   * For a field inside a <form>: what the form's submit buttons say, and
+   * where it posts, so the guardrails can judge pressing Enter in it.
+   */
+  formSubmits?: Pick<PageElement, "text" | "value" | "ariaLabel" | "title" | "id" | "name" | "href">[];
   enabled:    boolean;
   x?:         number;
   y?:         number;
@@ -39,7 +46,10 @@ export interface PageSnapshot {
   url:          string;
   title:        string;
   elements:     PageElement[];
+  /** Text in the viewport, sent to the model. */
   textContent?: string;
+  /** All rendered text on the page (incl. shadow DOM and same-origin iframes), for the post-action check. */
+  pageText?:    string;
   tabs?:        TabInfo[];  // all open tabs in the context
 }
 
@@ -55,18 +65,19 @@ export interface Subtask {
 // ── Session memory (maintained by Agent across steps) ──
 
 export interface SessionState {
-  objective:        string;
   visitedUrls:      string[];
-  screenshotPaths:  string[];
   stepCount:        number;
+  /** JSON Schema the finish "data" must match, when the caller wants structured output. */
+  outputSchema?:    object;
 }
 
 // ── Combined LLM response (action + updated plan) ──
 
 export interface LLMResponse {
+  /** The model's one-sentence reason for this step, if it gave one. */
+  thought?:  string;
   subtasks:  Subtask[];
-  action?:   AgentAction;
-  actions?:  AgentAction[];
+  actions:   AgentAction[];
 }
 
 // ── Helper: build the Playwright selector for a given orbitId ──
@@ -119,7 +130,7 @@ export const SelectActionSchema = z.object({
 export const UploadFileActionSchema = z.object({
   action:   z.literal("uploadFile"),
   orbitId:  z.number().int().nonnegative(),
-  filePath: z.string().min(1),  // absolute local path to the file
+  filePath: z.string().min(1),  // relative to the policy's uploadDir; anything outside it is refused
 });
 
 export const DownloadFileActionSchema = z.object({
@@ -156,6 +167,8 @@ export const FinishActionSchema = z.object({
   action: z.literal("finish"),
   /** The result the user asked for (a value, a summary), if the task has one. */
   answer: z.string().optional(),
+  /** Structured result, when the run was given an output schema. */
+  data:   z.unknown().optional(),
   reason: z.string().optional(),
 });
 
@@ -201,9 +214,17 @@ export type AgentAction           = z.infer<typeof AgentActionSchema>;
 
 // ── Message history ───────────────────────────────
 
+export interface ChatImage {
+  mimeType: "image/png" | "image/jpeg";
+  /** Base64, without a data: prefix. */
+  data:     string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** Screenshots for vision-capable models (only sent on user messages). */
+  images?: ChatImage[];
 }
 
 // ── Step result (returned by Executor) ───────────

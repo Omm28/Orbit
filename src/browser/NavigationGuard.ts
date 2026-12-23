@@ -13,11 +13,12 @@ import { logger } from "../utils/logger";
 export interface BlockedNavigation {
   url:    string;
   reason: string;
+  method: string;
 }
 
 export class NavigationGuard {
   private blocked: BlockedNavigation[] = [];
-  private bypass = false;
+  private allowedOnce?: string;
 
   constructor(private readonly guardrails: Guardrails) {}
 
@@ -26,16 +27,13 @@ export class NavigationGuard {
     await context.route("**/*", (route, request) => this.handle(route, request));
   }
 
-  /**
-   * Runs fn with the guard switched off. Used only for an action the user
-   * explicitly approved, so the navigation it causes is allowed too.
-   */
-  async withBypass<T>(fn: () => Promise<T>): Promise<T> {
-    this.bypass = true;
+  /** Lets exactly this URL through while fn runs (an approved, blocked navigation). Redirects elsewhere are still checked. */
+  async allowingOnly<T>(url: string, fn: () => Promise<T>): Promise<T> {
+    this.allowedOnce = url;
     try {
       return await fn();
     } finally {
-      this.bypass = false;
+      this.allowedOnce = undefined;
     }
   }
 
@@ -47,7 +45,10 @@ export class NavigationGuard {
   }
 
   private async handle(route: Route, request: Request): Promise<void> {
-    if (this.bypass || !request.isNavigationRequest() || !isMainFrame(request)) {
+    if (!request.isNavigationRequest() || !isMainFrame(request)) {
+      return route.fallback();
+    }
+    if (this.allowedOnce !== undefined && request.url() === this.allowedOnce) {
       return route.fallback();
     }
 
@@ -57,8 +58,8 @@ export class NavigationGuard {
     }
 
     const reason = verdict.reason ?? "Blocked by safety policy.";
-    this.blocked.push({ url: request.url(), reason });
-    logger.warn(`[NavigationGuard] Blocked navigation to ${request.url()}: ${reason}`);
+    this.blocked.push({ url: request.url(), reason, method: request.method() });
+    logger.info(`[NavigationGuard] Blocked navigation to ${request.url()}: ${reason}`);
     return route.abort("blockedbyclient");
   }
 }

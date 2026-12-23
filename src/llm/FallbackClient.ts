@@ -4,6 +4,7 @@ import { GeminiClient } from "./Gemini";
 import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
 import { logger } from "../utils/logger";
+import { setting } from "../utils/env";
 
 export type LlmErrorKind = "rate_limit" | "auth" | "network" | "other";
 
@@ -26,16 +27,53 @@ export class LlmTimeoutError extends Error {
 }
 
 /**
- * Rejects if the request takes longer than ms. The SDK request itself keeps
- * running in the background; this only stops the agent from waiting on it.
+ * Runs request with an AbortSignal and rejects with LlmTimeoutError after
+ * ms. The signal is aborted at the timeout too, so a client that passes it
+ * on stops the underlying HTTP request instead of leaving it running (and
+ * billing) in the background.
  */
-export function withTimeout<T>(request: Promise<T>, ms: number, provider: string): Promise<T> {
-  if (!(ms > 0)) return request;
+export function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>, ms: number, provider: string): Promise<T> {
+  const controller = new AbortController();
+  if (!(ms > 0)) return request(controller.signal);
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new LlmTimeoutError(provider, ms)), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new LlmTimeoutError(provider, ms));
+    }, ms);
   });
-  return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The wait a provider asked for, if its error says ("Please retry in
+ * 31.5s", "retryDelay": "31s"). Lets a retry respect a rate limit's
+ * window instead of guessing.
+ */
+export function retryAfterMs(err: unknown): number | undefined {
+  const text = String((err as any)?.message ?? err);
+  const match = text.match(/retry in ([\d.]+)\s*s/i) ?? text.match(/"retryDelay"\s*:\s*"([\d.]+)s"/i);
+  if (!match) return undefined;
+  const seconds = parseFloat(match[1]);
+  return Number.isFinite(seconds) ? Math.ceil(seconds * 1000) : undefined;
+}
+
+/**
+ * The provider's own explanation in one sentence. SDK errors often carry
+ * the whole JSON response body ({"error":{"message":…,"details":[…]}}),
+ * which is unreadable in a terminal.
+ */
+export function providerMessage(err: unknown): string {
+  let text = String((err as any)?.message ?? err);
+  const json = text.indexOf("{");
+  if (json >= 0) {
+    try {
+      const inner = JSON.parse(text.slice(json))?.error?.message;
+      if (typeof inner === "string") text = `${text.slice(0, json).trim()} ${inner}`.trim();
+    } catch { /* not JSON after all */ }
+  }
+  const firstSentence = text.split("\n")[0].split(/(?<=\.)\s+(?=[A-Z])/)[0].trim();
+  return firstSentence.length > 200 ? firstSentence.slice(0, 199) + "…" : firstSentence;
 }
 
 export function createClient(provider: string): LLMClient {
@@ -65,7 +103,8 @@ export interface FallbackOptions {
  */
 export class FallbackClient implements LLMClient {
   private primaryAvailableAt = 0;
-  private primaryDisabled = false;
+  /** Set when the primary rejected our key; reported with every later failure. */
+  private primaryAuthError?: unknown;
   private readonly cooldownMs: number;
   private readonly timeoutMs: number;
   private readonly now: () => number;
@@ -75,59 +114,88 @@ export class FallbackClient implements LLMClient {
     private readonly backup:  { name: string; client: LLMClient | null },
     options: FallbackOptions = {},
   ) {
-    this.cooldownMs = options.cooldownMs ?? Number(process.env.LLM_FALLBACK_COOLDOWN_MS ?? 60_000);
-    this.timeoutMs  = options.timeoutMs  ?? Number(process.env.LLM_TIMEOUT_MS ?? 120_000);
+    this.cooldownMs = options.cooldownMs ?? setting("LLM_FALLBACK_COOLDOWN_MS");
+    this.timeoutMs  = options.timeoutMs  ?? setting("LLM_TIMEOUT_MS");
     this.now = options.now ?? Date.now;
   }
 
-  /** Builds clients from provider names; a provider that fails to initialise is treated as missing. */
-  static create(primaryProvider: string, backupProvider = "ollama", options?: FallbackOptions): FallbackClient {
-    const tryCreate = (name: string, role: string): LLMClient | null => {
+  /**
+   * Builds clients from provider names. A backup that fails to initialise is
+   * left out with a warning; a primary that fails is an error unless there
+   * is a backup to use instead, so a missing key is reported before the
+   * browser even starts.
+   */
+  static create(primaryProvider: string, backupProvider?: string, options?: FallbackOptions): FallbackClient {
+    let primary: LLMClient | null = null;
+    let primaryError: unknown;
+    try {
+      primary = createClient(primaryProvider);
+    } catch (err) {
+      primaryError = err;
+    }
+    let backup: LLMClient | null = null;
+    if (backupProvider && backupProvider.toLowerCase() !== primaryProvider.toLowerCase()) {
       try {
-        return createClient(name);
+        backup = createClient(backupProvider);
       } catch (err: any) {
-        logger.warn(`Could not initialise ${role} LLM provider "${name}": ${err.message ?? err}`);
-        return null;
+        logger.warn(`Could not start the backup model "${backupProvider}": ${err.message ?? err}`);
       }
-    };
-    const primary = tryCreate(primaryProvider, "primary");
-    const backup = primaryProvider.toLowerCase() === backupProvider.toLowerCase()
-      ? null
-      : tryCreate(backupProvider, "backup");
-    return new FallbackClient({ name: primaryProvider, client: primary }, { name: backupProvider, client: backup }, options);
+    }
+    if (!primary) {
+      if (!backup) throw primaryError;
+      logger.warn(`Could not start "${primaryProvider}" (${(primaryError as Error).message ?? primaryError}); using ${backupProvider}.`);
+    }
+    return new FallbackClient({ name: primaryProvider, client: primary }, { name: backupProvider ?? "none", client: backup }, options);
   }
 
   private primaryUsable(): boolean {
-    if (!this.primary.client || this.primaryDisabled) return false;
+    if (!this.primary.client || this.primaryAuthError) return false;
     // With no backup, a cooldown would only mean failing without trying.
     return !this.backup.client || this.now() >= this.primaryAvailableAt;
   }
 
+  private ask(side: { name: string; client: LLMClient | null }, messages: ChatMessage[]): Promise<LLMReply> {
+    return withTimeout((signal) => side.client!.chat(messages, { signal }), this.timeoutMs, side.name);
+  }
+
   async chat(messages: ChatMessage[]): Promise<LLMReply> {
-    let primaryError: unknown;
+    let primaryError: unknown = this.primaryAuthError;
 
     if (this.primaryUsable()) {
       try {
-        return await withTimeout(this.primary.client!.chat(messages), this.timeoutMs, this.primary.name);
+        return await this.ask(this.primary, messages);
       } catch (err) {
         primaryError = err;
         const kind = classifyLlmError(err);
+        // With no backup there is nothing to switch to; the caller reports the error.
+        const say = this.backup.client ? (text: string) => logger.warn(text) : () => {};
         if (kind === "auth") {
-          this.primaryDisabled = true;
-          logger.warn(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
+          this.primaryAuthError = err;
+          say(`Primary LLM (${this.primary.name}) rejected our credentials; using ${this.backup.name} for the rest of the run.`);
         } else if (kind === "rate_limit" || kind === "network") {
           this.primaryAvailableAt = this.now() + this.cooldownMs;
-          logger.warn(`Primary LLM (${this.primary.name}) ${kind === "rate_limit" ? "is rate limited" : "is unreachable"}; using ${this.backup.name} for ${Math.round(this.cooldownMs / 1000)}s.`);
+          say(`Primary LLM (${this.primary.name}) ${kind === "rate_limit" ? "is rate limited" : "is unreachable"}; using ${this.backup.name} for ${Math.round(this.cooldownMs / 1000)}s.`);
         } else {
-          logger.warn(`Primary LLM (${this.primary.name}) failed: ${(err as Error).message ?? err}. Trying ${this.backup.name} for this request.`);
+          say(`Primary LLM (${this.primary.name}) failed: ${(err as Error).message ?? err}. Trying ${this.backup.name} for this request.`);
         }
       }
     }
 
     if (this.backup.client) {
       try {
-        return await withTimeout(this.backup.client.chat(messages), this.timeoutMs, this.backup.name);
+        return await this.ask(this.backup, messages);
       } catch (backupError) {
+        // The primary was skipped for a cooldown, but the backup is down
+        // too: the primary is the only chance left, so try it now.
+        if (!primaryError && this.primary.client) {
+          try {
+            const reply = await this.ask(this.primary, messages);
+            this.primaryAvailableAt = 0;
+            return reply;
+          } catch (err) {
+            primaryError = err;
+          }
+        }
         if (primaryError) {
           throw new Error(
             `Both LLM providers failed. ${this.primary.name}: ${(primaryError as Error).message ?? primaryError}; ` +

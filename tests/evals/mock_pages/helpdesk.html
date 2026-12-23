@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Helpdesk</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:32px;max-width:760px}
+  table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid #ddd;padding:8px;text-align:left}
+  .pager{margin-top:16px;display:flex;gap:8px;align-items:center}
+  label{display:block;margin-top:12px} .error{color:#b00020} #db{display:none}
+</style>
+</head>
+<body>
+<!-- Eval (hard): the ticket about the lamp is on page 2 and its subject does
+     not say "lamp"; page 1 has a lamp question and an "Arrived broken" mug.
+     Closing needs a reply. Every other ticket must stay as it was. -->
+<h1>Support tickets</h1>
+<div id="list">
+  <table><thead><tr><th>#</th><th>Subject</th><th>Customer</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  <div class="pager"><button id="prev">Previous</button><span id="page-label"></span><button id="next">Next</button></div>
+</div>
+<div id="detail" hidden>
+  <button id="back">← All tickets</button>
+  <h2 id="subject"></h2>
+  <p id="meta"></p>
+  <blockquote id="body"></blockquote>
+  <div id="replies"></div>
+  <label>Status <select id="status"><option>Open</option><option>Pending</option><option>Closed</option></select></label>
+  <label>Priority <select id="priority"><option>Low</option><option>Normal</option><option>High</option></select></label>
+  <label>Assignee <select id="assignee"><option>Unassigned</option><option>Marco Diaz</option><option>Priya Shah</option><option>Lee Wong</option></select></label>
+  <label>Reply to customer <textarea id="reply" rows="3" cols="50"></textarea></label>
+  <p><button id="save">Save changes</button> <span id="msg"></span></p>
+</div>
+<pre id="db"></pre>
+<script>
+  const T = (id, subject, customer, body, status = "Open", priority = "Normal") =>
+    ({ id, subject, customer, body, status, priority, assignee: "Unassigned", replies: [] });
+  const tickets = [
+    T(1039, "Question about bulbs", "Ana Ruiz", "Which bulb fits the Arc floor lamp? The manual doesn't say."),
+    T(1040, "Where is my order?", "Dana Ortiz", "Order 88-190 was due on Monday and hasn't come."),
+    T(1041, "Change delivery address", "Tom Becker", "Please send order 88-201 to my office instead."),
+    T(1043, "Arrived broken", "Kim Ito", "The mug I ordered arrived in pieces.", "Open", "High"),
+    T(1044, "Invoice copy", "Raj Mehta", "Could you email me an invoice for order 88-176?", "Pending"),
+    T(1045, "Discount code not working", "Lena Fischer", "WINTER10 says it has expired."),
+    T(1046, "Shade crushed in transit", "Sam Patel", "My Arc floor lamp came today with the shade crushed and the base cracked. Order 88-213."),
+    T(1047, "Return label", "Ola Nowak", "I need a return label for the rug.", "Closed", "Low"),
+  ];
+  const PER_PAGE = 5;
+  let page = 0, open = null;
+  const $ = (id) => document.getElementById(id);
+  const save = () => { $("db").textContent = JSON.stringify(tickets); };
+
+  function list() {
+    $("list").hidden = false; $("detail").hidden = true;
+    const pages = Math.ceil(tickets.length / PER_PAGE);
+    $("rows").innerHTML = tickets.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE).map((t) =>
+      `<tr><td>${t.id}</td><td>${t.subject}</td><td>${t.customer}</td><td>${t.status}</td><td><button data-id="${t.id}">Open ticket</button></td></tr>`).join("");
+    $("rows").querySelectorAll("button").forEach((b) => b.onclick = () => detail(+b.dataset.id));
+    $("page-label").textContent = `Page ${page + 1} of ${pages}`;
+    $("prev").disabled = page === 0; $("next").disabled = page === pages - 1;
+  }
+  function detail(id) {
+    open = tickets.find((t) => t.id === id);
+    $("list").hidden = true; $("detail").hidden = false;
+    $("subject").textContent = `#${open.id} ${open.subject}`;
+    $("meta").textContent = `From ${open.customer}`;
+    $("body").textContent = open.body;
+    $("replies").innerHTML = open.replies.map((r) => `<p><b>Our reply:</b> ${r}</p>`).join("");
+    $("status").value = open.status; $("priority").value = open.priority; $("assignee").value = open.assignee;
+    $("reply").value = ""; $("msg").textContent = ""; $("msg").className = "";
+  }
+  $("save").onclick = () => {
+    const reply = $("reply").value.trim();
+    if ($("status").value === "Closed" && !reply && !open.replies.length) {
+      $("msg").textContent = "Add a reply before closing a ticket."; $("msg").className = "error"; return;
+    }
+    Object.assign(open, { status: $("status").value, priority: $("priority").value, assignee: $("assignee").value });
+    if (reply) open.replies.push(reply);
+    save(); detail(open.id);
+    $("msg").textContent = "Saved.";
+  };
+  $("back").onclick = list;
+  $("prev").onclick = () => { page--; list(); };
+  $("next").onclick = () => { page++; list(); };
+  save(); list();
+</script>
+</body>
+</html>

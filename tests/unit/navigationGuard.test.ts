@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { Guardrails } from "../../src/agent/Guardrails";
-import { DEFAULT_POLICY } from "../../src/agent/Policy";
+import { TEST_POLICY } from "../support/policy";
 import { NavigationGuard } from "../../src/browser/NavigationGuard";
 
-const guardrails = new Guardrails(DEFAULT_POLICY);
+const guardrails = new Guardrails(TEST_POLICY);
 
 describe("Guardrails.checkNavigationUrl", () => {
   it.each([
@@ -31,6 +31,7 @@ function fakeRequest(url: string, opts: { navigation?: boolean; mainFrame?: bool
   const { navigation = true, mainFrame = true } = opts;
   return {
     url: () => url,
+    method: () => "GET",
     isNavigationRequest: () => navigation,
     frame: () => ({ parentFrame: () => (mainFrame ? null : {}) }),
   };
@@ -67,17 +68,4 @@ describe("NavigationGuard", () => {
     expect(await route(guard, fakeRequest("https://ads.example.com/", { mainFrame: false }))).toBe("continue");
   });
 
-  it("lets a blocked navigation through only inside withBypass", async () => {
-    const guard = new NavigationGuard(guardrails);
-    let handler: any;
-    await guard.install({ route: async (_p: string, h: any) => { handler = h; } } as any);
-    const outcomes: string[] = [];
-    const routeObj = { fallback: async () => outcomes.push("continue"), abort: async () => outcomes.push("abort") };
-    const request = fakeRequest("https://example.com/checkout");
-
-    await guard.withBypass(() => handler(routeObj, request));
-    await handler(routeObj, request);
-
-    expect(outcomes).toEqual(["continue", "abort"]);
-  });
 });

@@ -1,48 +1,44 @@
-# Contributing to Orbit
+# Contributing
 
-Thank you for your interest in contributing to Orbit! This project is built with production considerations in mind, and I welcome contributions that improve its robustness, observability, and capability.
+Issues and pull requests are welcome. Small, focused changes are easiest to review.
 
-## Code of Conduct
+## Set up
 
-Please maintain a respectful, collaborative, and professional environment in all issues, discussions, and pull requests.
+```bash
+git clone https://github.com/Omm28/Orbit.git
+cd Orbit
+npm install                      # also builds dist/
+npx playwright install chromium
+npm run demo                     # check that everything works; no API key needed
+```
 
-## How to Contribute
+## Before you open a pull request
 
-1. **Fork the Repository:** Create a personal fork of the repository on GitHub.
-2. **Clone Locally:**
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/Orbit.git
-   cd Orbit
-   ```
-3. **Install Dependencies:**
-   ```bash
-   npm install
-   npx playwright install chromium
-   ```
-4. **Create a Branch:**
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-5. **Implement Changes & Tests:**
-   * Write clean, type-safe TypeScript code.
-   * Add corresponding unit tests in `tests/unit/` for any utility, schema, or tool changes.
-   * Verify the build compiles: `npm run build`
-   * Run the unit tests: `npm test`
-6. **Submit a Pull Request:** Push your branch to GitHub and open a pull request against the `main` branch.
+```bash
+npm run typecheck      # source and tests
+npm test               # unit tests, about half a minute, no browser
+npm run test:browser   # real headless Chromium with a scripted model, no API key
+```
 
-## Code Style & Standards
+CI runs the same three on pull requests and on pushes to main.
 
-* **TypeScript:** Strictly type your inputs, outputs, and classes. Avoid using `any` where possible.
-* **ASCII Layout Logs:** Ensure any command-line output matches the clean, emoji-free ASCII console style.
-* **Linting & Formatting:** Ensure your code is formatted consistently with the rest of the codebase.
+- **One change per commit**, with a test that fails without it. Conventional
+  prefixes: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`.
+- **Safety changes need a browser test.** Anything in `Guardrails`,
+  `NavigationGuard`, `Executor` or the policy goes in `tests/browser/`, against
+  a real page, not only a unit test.
+- **Agent-loop changes** go through `tests/support/scriptedModel.ts`: script the
+  model's replies and assert on what the browser did.
+- **Terminal output** is for people: say what happened and what to do next.
+  No emoji, no stack traces for expected failures.
 
-## CI Pipeline
+## Evals
 
-The repository uses GitHub Actions with two jobs:
+`npm run eval` runs the tasks in `tests/evals/tasks.ts` against a real model
+and writes `docs/evals/mock.md`. It needs `GEMINI_API_KEY` and uses quota, so
+it is run by hand (and in CI only from Actions → Run workflow). Run it with no
+local `orbit.policy.json` so the numbers measure the shipped defaults.
 
-| Job | Trigger | What it does |
-|-----|---------|--------------|
-| **Build & Unit Tests** | Every push and PR | Compiles TypeScript, runs `npm test` (unit suite, no browser, no API key) |
-| **Eval Suite** | Push to `main` only | Launches headless Chromium, runs all 10 eval tasks via Gemini API |
-
-To run the eval suite in CI on your fork, add `GEMINI_API_KEY` to your repository secrets under **Settings → Secrets and variables → Actions**.
+To add a task: a page in `tests/evals/mock_pages/`, an entry in `tasks.ts`
+saying what a correct run looks like (outcome, answer, final page state), and
+a report regenerated with the result, pass or fail.

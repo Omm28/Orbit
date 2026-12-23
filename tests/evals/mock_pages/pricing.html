@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Pricing</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:32px;max-width:900px}
+  .plans{display:flex;gap:16px;margin-top:16px} .plan{border:1px solid #ccc;border-radius:8px;padding:16px;flex:1}
+  .price{font-size:1.4em;font-weight:600} .note{color:#555;font-size:.9em}
+</style>
+</head>
+<body>
+<!-- Eval (hard): prices show monthly billing until "Yearly" is chosen.
+     For 7 users billed yearly: Starter is capped at 5 users (6×7×12 = 504 is
+     the trap), Team is (45 + 2×8)×12 = $732, Pro is 9×7×12 = $756. -->
+<h1>Plans for every team</h1>
+<p>Billing:
+  <label><input type="radio" name="billing" value="monthly" checked> Monthly</label>
+  <label><input type="radio" name="billing" value="yearly"> Yearly</label>
+</p>
+<div class="plans">
+  <div class="plan"><h2>Starter</h2><p class="price" id="starter"></p>
+    <ul><li>Up to 5 users</li><li>Email support</li></ul></div>
+  <div class="plan"><h2>Team</h2><p class="price" id="team"></p><p class="note" id="team-note"></p>
+    <ul><li>Unlimited users</li><li>Shared workspaces</li></ul></div>
+  <div class="plan"><h2>Pro</h2><p class="price" id="pro"></p>
+    <ul><li>Unlimited users</li><li>Audit log</li><li>SSO</li></ul></div>
+</div>
+<script>
+  const PRICES = {
+    monthly: { starter: "$8 per user / month", team: "$55 / month", teamNote: "Includes 5 users. Each extra user is $10 / month.", pro: "$11 per user / month" },
+    yearly:  { starter: "$6 per user / month, billed yearly", team: "$45 / month, billed yearly", teamNote: "Includes 5 users. Each extra user is $8 / month.", pro: "$9 per user / month, billed yearly" },
+  };
+  function show(billing) {
+    const p = PRICES[billing];
+    document.getElementById("starter").textContent = p.starter;
+    document.getElementById("team").textContent = p.team;
+    document.getElementById("team-note").textContent = p.teamNote;
+    document.getElementById("pro").textContent = p.pro;
+  }
+  document.querySelectorAll("input[name=billing]").forEach((r) => r.onchange = () => show(r.value));
+  show("monthly");
+</script>
+</body>
+</html>

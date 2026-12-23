@@ -1,0 +1,511 @@
+// ──────────────────────────────────────────────────
+//  Orbit – One run of the agent loop
+//
+//  Each step: recover if the last few steps failed, look at the page, ask
+//  the model what to do, run the actions it returned (through the
+//  guardrails), and save a checkpoint when a subtask is done. Agent sets up
+//  the browser and the parts below, and builds the result from this state.
+// ──────────────────────────────────────────────────
+
+import { BrowserContext, Page } from "playwright";
+import { Browser } from "../browser/Browser";
+import { PageManager } from "../browser/PageManager";
+import { NavigationGuard } from "../browser/NavigationGuard";
+import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
+import { keyHelp } from "../llm/models";
+import { TraceRecorder } from "../trace/Trace";
+import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
+import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
+import { ask, isNonInteractive, readLine } from "../utils/hitl";
+import { logger, progress } from "../utils/logger";
+import { MetricsTracker } from "../utils/metrics";
+import { CheckpointManager } from "./CheckpointManager";
+import { actionPhrase, describeAction, redact, sameElement } from "./describe";
+import { Executor } from "./Executor";
+import { ModelOutputError, Planner } from "./Planner";
+import { isSafetyViolation } from "./SafetyViolation";
+import { Secrets } from "./secrets";
+
+/** How many guardrails one action may be approved past before Orbit stops asking. */
+const MAX_APPROVALS = 3;
+
+export interface RunSettings {
+  maxSteps:             number;
+  maxRetries:           number;
+  providerRetries:      number;
+  providerRetryDelayMs: number;
+  vision:               boolean;
+  nonInteractive?:      boolean;
+  /** Who answers a guardrail's question: the terminal by default, or the voice window. */
+  approve?:             (question: string) => Promise<boolean>;
+  /** Name of the model provider, for the "how to fix your key" hint. */
+  provider:             string;
+}
+
+export interface RunParts {
+  browser:         Browser;
+  context:         BrowserContext;
+  pageManager:     PageManager;
+  navigationGuard: NavigationGuard;
+  planner:         Planner;
+  executor:        Executor;
+  checkpoints:     CheckpointManager;
+  metrics:         MetricsTracker;
+  recorder?:       TraceRecorder;
+  /** Checks the finish action's data against the caller's output schema. */
+  checkOutput?:    (data: unknown) => { ok: true } | { ok: false; problem: string };
+  /** The task's {{secret:NAME}} values, masked in everything the run formats. */
+  secrets?:        Secrets;
+  /** OpenTelemetry spans for the run; no-ops unless an SDK is recording. */
+  telemetry?:      RunTelemetry;
+}
+
+type LastResult = { status: "success" | "failed"; error?: string } | undefined;
+
+/** The longest a provider's "retry in N s" hint is honoured; longer means give up. */
+const MAX_PROVIDER_WAIT_MS = 120_000;
+
+export class AgentRun {
+  readonly session: SessionState;
+  success = false;
+  answer?: string;
+  data?: unknown;
+  lastError?: string;
+  /** The page open at the end, for final-state inspection and the recording. */
+  page: Page | null = null;
+
+  private snapshot: PageSnapshot = { url: "about:blank", title: "", elements: [] };
+  private lastResult: LastResult;
+  private consecutiveFailures = 0;
+  private readonly completedSubtasks = new Set<string>();
+  private shownPlan = "";
+  private readonly views = new WeakMap<PageSnapshot, PageSnapshot>();
+
+  constructor(
+    private readonly task: string,
+    private readonly settings: RunSettings,
+    private readonly parts: RunParts,
+    outputSchema?: object,
+  ) {
+    this.session = { visitedUrls: [], stepCount: 0, outputSchema };
+  }
+
+  /**
+   * The snapshot with secrets masked, for everything that turns the page into
+   * text: the prompt, action labels, the trace. Masking before that formatting
+   * matters: once a value is JSON-escaped or cut to 40 characters, it no
+   * longer matches. The raw snapshot stays for the executor and checkpoints.
+   */
+  private view(snapshot: PageSnapshot): PageSnapshot {
+    const secrets = this.parts.secrets;
+    if (!secrets) return snapshot;
+    let masked = this.views.get(snapshot);
+    if (!masked) this.views.set(snapshot, (masked = secrets.maskDeep(snapshot)));
+    return masked;
+  }
+
+  /** Something worth knowing that is not an action, for the trace and the run's span. */
+  private note(text: string): void {
+    this.parts.recorder?.note(text);
+    this.parts.telemetry?.note(text);
+  }
+
+  private maskUrl(url: string | undefined): string | undefined {
+    return url === undefined || !this.parts.secrets ? url : this.parts.secrets.mask(url);
+  }
+
+  /** Runs steps until the task is finished or the step limit is reached. Throws on a refused guardrail. */
+  async execute(): Promise<void> {
+    const { pageManager, planner, recorder, telemetry } = this.parts;
+    // A step that throws (a refused guardrail) is ended by the run's span.
+    for (let step = 1; step <= this.settings.maxSteps; step++) {
+      logger.info(`Step ${step} / ${this.settings.maxSteps}`);
+      this.session.stepCount = step;
+      telemetry?.startStep(step);
+
+      if (await this.recover()) {
+        telemetry?.endStep("recovered");
+        continue;
+      }
+
+      const activeSubtask = planner.getActiveSubtask();
+      this.snapshot = await pageManager.snapshot(activeSubtask);
+      recorder?.startStep(step, this.view(this.snapshot));
+      telemetry?.stepPage(this.view(this.snapshot), activeSubtask);
+      this.page = await pageManager.getPage().catch(() => null);
+
+      const actions = await this.decide();
+      if (!actions) {
+        telemetry?.endStep("failed", this.lastError);
+        continue;
+      }
+
+      const outcome = await this.runActions(step, actions, activeSubtask);
+      if (outcome === "finished") {
+        telemetry?.endStep("finished");
+        return;
+      }
+      if (outcome === "failed") {
+        telemetry?.endStep("failed", this.lastError);
+        continue;
+      }
+
+      this.consecutiveFailures = 0;
+      this.lastResult = { status: "success" };
+      await this.checkpointIfSubtaskDone();
+      telemetry?.endStep("ok");
+    }
+    logger.warn(`Reached the step limit (${this.settings.maxSteps}) without finishing.`);
+    this.lastError = `Reached the step limit (${this.settings.maxSteps}) without finishing`;
+  }
+
+  // ── Recovery ────────────────────────────────────
+
+  /**
+   * After maxRetries failed steps in a row, roll back to the last checkpoint
+   * (or refresh the page). If that does not help either, ask the user to fix
+   * the page by hand, or end the run when nobody can be asked. Returns true
+   * when it used up this step.
+   */
+  private async recover(): Promise<boolean> {
+    const failures = this.consecutiveFailures;
+    const { maxRetries, nonInteractive } = this.settings;
+    const { browser, pageManager, planner, executor, checkpoints, navigationGuard, recorder } = this.parts;
+
+    if (failures > maxRetries + 1) {
+      if (isNonInteractive(nonInteractive)) {
+        throw new Error(`Stuck: ${failures} steps in a row failed. Last error: ${this.lastError ?? "unknown"}`);
+      }
+      logger.warn(`${failures} steps in a row failed. Waiting for the user to fix the page.`);
+      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...");
+      this.note("Stuck: paused for the user to fix the page by hand.");
+      this.consecutiveFailures = 0;
+      this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+      this.lastResult = { status: "success" };
+      return true;
+    }
+
+    if (failures !== maxRetries) return false;
+
+    const checkpoint = checkpoints.getLastCheckpoint();
+    if (!checkpoint) {
+      logger.warn(`${failures} steps in a row failed. Refreshing the page.`);
+      this.note(`${failures} failures in a row: refreshed the page.`);
+      const refreshed = await executor.run({ action: "refresh" }, this.snapshot);
+      if (refreshed.snapshot) this.snapshot = refreshed.snapshot;
+      // One more failure goes on to the stuck check above.
+      this.consecutiveFailures++;
+      this.lastResult = { status: "failed", error: "The page was refreshed after repeated failures" };
+      return true;
+    }
+
+    logger.warn(`${failures} steps in a row failed. Going back to the checkpoint after "${checkpoint.subtaskTitle}".`);
+    this.note(`${failures} failures in a row: rolled back to the checkpoint after "${checkpoint.subtaskTitle}".`);
+    this.consecutiveFailures = 0;
+    try {
+      await checkpoints.restoreCheckpoint(browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+      this.lastResult = { status: "success" };
+    } catch (err: any) {
+      // A failed restore (page gone, or now blocked) should not end the run:
+      // drop that checkpoint and let the model carry on from here.
+      const message = err?.message ?? String(err);
+      logger.warn(`Checkpoint restore failed: ${message}`);
+      this.note(`Checkpoint restore failed: ${message}`);
+      checkpoints.discard(checkpoint);
+      this.lastResult = { status: "failed", error: `Checkpoint restore failed: ${message}` };
+    }
+    this.parts.context = browser.getContext();
+    this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+    return true;
+  }
+
+  // ── Decide ──────────────────────────────────────
+
+  /**
+   * Asks the model for the next actions. A request that fails (timeout,
+   * outage) is retried here with backoff, without using up a step. Returns
+   * undefined when the model's reply stayed unusable, which counts as a
+   * failed step.
+   */
+  private async decide(): Promise<AgentAction[] | undefined> {
+    const { planner, recorder } = this.parts;
+    const vision = await this.visionInput();
+
+    for (let failures = 1; ; failures++) {
+      try {
+        const { actions, thought } = await planner.decide(this.task, this.view(this.snapshot), this.session, this.lastResult, vision);
+        this.lastResult = undefined;
+        recorder?.plan(planner.subtasks, thought);
+        this.parts.telemetry?.stepDecision(thought, planner.subtasks);
+        this.showPlan();
+        if (thought) progress.thought(thought);
+        return actions;
+      } catch (err) {
+        const message = err instanceof ModelOutputError ? err.message : providerMessage(err);
+        if (err instanceof ModelOutputError) {
+          // Even the repair attempts failed. Count it as a failed step so the
+          // usual recovery (checkpoint, then human help) kicks in.
+          logger.warn(`The model's reply was unusable after repair attempts: ${message}`);
+          this.note(`The model's reply was unusable even after repair attempts: ${message}`);
+          this.lastError = `Model output unusable: ${message}`;
+          this.consecutiveFailures++;
+          return undefined;
+        }
+        this.lastError = `Model request failed: ${message}`;
+        this.note(`Model request failed: ${message}`);
+        await this.waitBeforeAskingAgain(err, message, failures);
+      }
+    }
+  }
+
+  /** Waits before the next model request, or throws when retrying cannot help. */
+  private async waitBeforeAskingAgain(err: unknown, message: string, failures: number): Promise<void> {
+    const { providerRetries, providerRetryDelayMs, provider } = this.settings;
+    // A rejected key will not fix itself: stop now, and say how to fix it.
+    if (classifyLlmError(err) === "auth") {
+      throw new Error(`The model provider rejected the API key. ${message} ${keyHelp(provider)}`);
+    }
+    if (failures > providerRetries) {
+      throw new Error(`Model unavailable after ${failures} attempts: ${message}`);
+    }
+    // A provider that asks for a longer wait than we would sleep (a daily
+    // quota says "retry in 13h") will not recover within this run.
+    const hint = retryAfterMs(err);
+    if (hint !== undefined && hint > MAX_PROVIDER_WAIT_MS) {
+      throw new Error(`Model unavailable: the provider asks to retry in ${formatWait(hint)}. ${message}`);
+    }
+    // Back off, but wait at least as long as a rate limit asked.
+    const delay = Math.max(providerRetryDelayMs * 2 ** (failures - 1), hint ?? 0);
+    logger.warn(`Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${failures}/${providerRetries}).`);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+
+  /** A screenshot for the model when the element list is not enough. */
+  private async visionInput(): Promise<{ image: ChatImage; reason: string } | undefined> {
+    const reason = this.settings.vision ? visionReason(this.snapshot, this.consecutiveFailures) : undefined;
+    if (!reason) return undefined;
+    try {
+      const image = await this.parts.pageManager.screenshotForModel();
+      logger.info(`Sending a screenshot to the model: ${reason}.`);
+      this.note(`Sent a screenshot to the model because ${reason}.`);
+      return { image, reason };
+    } catch (err: any) {
+      logger.warn(`Could not take a screenshot for the model: ${err.message ?? err}`);
+      return undefined;
+    }
+  }
+
+  private showPlan(): void {
+    const plan = JSON.stringify(this.parts.planner.subtasks);
+    if (plan === this.shownPlan) return;
+    this.shownPlan = plan;
+    progress.plan(this.parts.planner.subtasks);
+  }
+
+  // ── Act ─────────────────────────────────────────
+
+  /** Runs the model's actions in order; stops at the first failure or at finish. */
+  private async runActions(step: number, actions: AgentAction[], activeSubtask?: string): Promise<"ok" | "failed" | "finished"> {
+    const { planner, metrics, executor, recorder } = this.parts;
+    // The model chose every orbitId in the bundle from this snapshot.
+    const decided = this.snapshot;
+
+    for (const [i, action] of actions.entries()) {
+      const stepLabel = i === 0 ? step : undefined;
+      // Each action re-numbers the page. If an element a later action
+      // targets is no longer the one the model saw under that number, stop
+      // and let the model look again, rather than act on whatever now holds the id.
+      if (i > 0 && "orbitId" in action && !sameElement(decided, this.snapshot, action.orbitId)) {
+        logger.warn(`The page changed; skipping the rest of the actions from ${describeAction(action, this.view(decided))}.`);
+        this.note(`The page changed during the bundle; skipped the remaining actions from ${action.action} ${action.orbitId}.`);
+        return "ok";
+      }
+      const shown = this.view(this.snapshot);
+      planner.recordAction(redact(action, shown), describeAction(action, shown));
+      metrics.recordAction();
+      logger.action(describeAction(action, shown));
+
+      const span = this.parts.telemetry?.startAction(action, describeAction(action, shown), shown);
+      if (action.action === "finish") return this.finish(action, stepLabel, span);
+
+      const before = this.snapshot;
+      const text = describeAction(action, this.view(before));
+      let outcome: { result: StepResult; approved: boolean };
+      try {
+        const first = await executor.run(action, before, { activeSubtask });
+        outcome = await this.resolveViolations(action, before, first, activeSubtask, stepLabel, text, span);
+      } catch (err) {
+        // A refused guardrail ends the run from here; anything else is a failure.
+        span?.end(isSafetyViolation(err) ? "blocked" : "failed", { error: isSafetyViolation(err) ? err.reason : err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+      const { result, approved } = outcome;
+
+      if (result.snapshot?.url && result.snapshot.url !== before.url) {
+        this.session.visitedUrls.push(result.snapshot.url);
+      }
+      recorder?.action({
+        action:     redact(action, this.view(before)),
+        description: text,
+        outcome:    result.error ? "failed" : approved ? "approved" : "ok",
+        error:      result.error,
+        screenshot: result.screenshotPath,
+        url:        this.maskUrl(result.snapshot?.url),
+      });
+      progress.action(stepLabel, text, result.error ? "failed" : approved ? "approved" : "ok");
+      span?.end(result.error ? "failed" : approved ? "approved" : "ok", { error: result.error, url: this.maskUrl(result.snapshot?.url) });
+
+      if (result.error) {
+        progress.detail(result.error);
+        this.lastError = result.error;
+        this.snapshot = result.snapshot ?? this.snapshot;
+        this.lastResult = { status: "failed", error: result.error };
+        this.consecutiveFailures++;
+        return "failed";
+      }
+      if (result.snapshot) this.snapshot = result.snapshot;
+    }
+    return "ok";
+  }
+
+  /**
+   * Asks the user about each guardrail the action ran into. An approved
+   * action can run into another one (an approved click whose page then
+   * redirects), so it asks again, up to a limit. Throws the violation when
+   * the user (or non-interactive mode) says no.
+   */
+  private async resolveViolations(
+    action: AgentAction,
+    snapshot: PageSnapshot,
+    first: StepResult,
+    activeSubtask: string | undefined,
+    stepLabel: number | undefined,
+    text: string,
+    span?: ActionSpan,
+  ): Promise<{ result: StepResult; approved: boolean }> {
+    const { executor, recorder, pageManager } = this.parts;
+    let result = first;
+    let approved = false;
+
+    for (let round = 0; result.violation; round++) {
+      const violation = result.violation;
+      logger.info(`Guardrail (${violation.stage}): ${violation.reason}`);
+      progress.action(stepLabel, text, "blocked");
+      progress.detail(violation.reason, "red");
+
+      const question =
+        violation.stage === "post-action" ? "The page this led to looks risky. Continue the task anyway?"
+        : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
+        : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
+      const unattended = isNonInteractive(this.settings.nonInteractive);
+      const tooMany = round >= MAX_APPROVALS;
+      if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
+      else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
+      const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
+      let yes: boolean | { error: unknown } = false;
+      let decidedBy: Decider = tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
+      try {
+        if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
+        else if (decidedBy === "user") {
+          const answer = await ask(question, { nonInteractive: this.settings.nonInteractive });
+          yes = answer.yes;
+          // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
+          if (!answer.answered) decidedBy = "non-interactive";
+        }
+      } catch (error) {
+        yes = { error };
+        throw error;
+      } finally {
+        decided?.(yes, decidedBy);
+      }
+      if (!yes) {
+        // A pre-action block stops before anything ran, so there is no picture yet:
+        // take one, with the element the model wanted outlined.
+        const screenshot = result.screenshotPath ?? (recorder
+          ? await pageManager.takeScreenshot(violation.stage === "pre-action" && "orbitId" in action ? action.orbitId : undefined).catch(() => undefined)
+          : undefined);
+        recorder?.action({
+          action: redact(action, this.view(snapshot)), description: text,
+          outcome: "blocked", guardrail: { stage: violation.stage, message: violation.reason },
+          screenshot, url: this.maskUrl(result.snapshot?.url ?? snapshot.url),
+        });
+        throw violation;
+      }
+      this.note(`Guardrail (${violation.stage}) overridden by the user: ${violation.reason}`);
+      approved = true;
+
+      if (violation.stage === "post-action") {
+        result = { ...result, error: undefined, violation: undefined };
+      } else if (violation.stage === "network" && violation.url) {
+        // The action already ran; only its navigation was stopped. Let that
+        // one navigation through (see Executor.allowNavigation).
+        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask, actionApproved: approved });
+      } else {
+        result = await executor.run(action, snapshot, { approved: true, activeSubtask });
+      }
+    }
+    return { result, approved };
+  }
+
+  /** Accepts the finish action, unless its data does not match the output schema. */
+  private finish(action: FinishAction, stepLabel: number | undefined, span?: ActionSpan): "finished" | "failed" {
+    const { recorder, checkOutput } = this.parts;
+    const check = checkOutput?.(action.data);
+    if (check && !check.ok) {
+      // Not done yet: tell the model what is wrong with its data.
+      logger.warn(`Finish rejected: ${check.problem}`);
+      recorder?.action({ action, outcome: "failed", error: check.problem });
+      progress.action(stepLabel, "finish", "failed");
+      progress.detail(`The result does not match the schema: ${check.problem}`);
+      this.lastError = `Finish rejected: ${check.problem}`;
+      this.lastResult = { status: "failed", error: this.lastError };
+      this.consecutiveFailures++;
+      span?.end("failed", { error: this.lastError });
+      return "failed";
+    }
+    recorder?.action({ action, outcome: "finish" });
+    // With no schema asked for, a model that puts its result in "data"
+    // instead of "answer" still found it: keep it as the answer, in words.
+    this.answer = action.answer ?? (!checkOutput && action.data !== undefined ? answerFromData(action.data) : undefined);
+    this.data = action.data;
+    this.lastError = undefined; // earlier, recovered failures are not the run's error
+    this.success = true;
+    logger.success(`Task complete.${action.answer !== undefined ? ` Answer: ${action.answer}` : ""}`);
+    span?.end("finish", { answer: this.answer, data: this.data });
+    return "finished";
+  }
+
+  /** Saves a checkpoint the first time each subtask is marked done. */
+  private async checkpointIfSubtaskDone(): Promise<void> {
+    const done = this.parts.planner.subtasks.find((s) => s.status === "done" && !this.completedSubtasks.has(s.title));
+    if (!done) return;
+    logger.info(`Subtask done: "${done.title}". Saving a checkpoint.`);
+    await this.parts.checkpoints.saveCheckpoint(this.parts.context, done.title, this.snapshot.url);
+    this.completedSubtasks.add(done.title);
+  }
+}
+
+function formatWait(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`;
+}
+
+/**
+ * Why the model should see a screenshot this step, or undefined when the
+ * element list is enough. Text-only is the default because images cost
+ * far more tokens.
+ */
+export function visionReason(snapshot: PageSnapshot, consecutiveFailures: number): string | undefined {
+  if (!/^(https?|file):/.test(snapshot.url)) return undefined;
+  if (snapshot.elements.length === 0) return "no interactive elements were found on the page";
+  if (consecutiveFailures >= 2) return `the last ${consecutiveFailures} steps failed`;
+  return undefined;
+}
+
+/** {"name":"Swift 14","price":"$879"} as "name: Swift 14, price: $879". */
+export function answerFromData(data: unknown): string {
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return Object.entries(data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join(", ");
+  }
+  return typeof data === "string" ? data : JSON.stringify(data);
+}

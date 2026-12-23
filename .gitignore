@@ -7,3 +7,9 @@ downloads/
 *.log
 orbit.policy.json
 uploads/
+
+# Run traces (ORBIT_TRACE=true)
+traces/
+
+# Eval reports of a few tasks (npm run eval -- --only ...)
+eval-results/

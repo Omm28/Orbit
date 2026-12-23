@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  # The eval suite calls a real model, so it only runs when started by hand
+  # (Actions → Orbit CI → Run workflow).
+  workflow_dispatch:
 
 jobs:
   # ── Job 1: Fast check on every push and PR ─────────────────────────────────
@@ -61,22 +64,13 @@ jobs:
     - name: Run Browser Tests
       run: npm run test:browser
 
-  # ── Job 2: Full eval suite on push to main only ────────────────────────────
-  # Launches a real headless Chromium instance via Playwright and runs all
-  # 10 eval tasks against the Gemini API.
-  #
-  # Why not on PRs?
-  #   Each run costs Gemini API quota and takes ~3 minutes. Running on every
-  #   draft PR commit would burn quota unnecessarily. The unit-tests job
-  #   provides fast feedback on PRs; the eval suite validates the full agent
-  #   loop on merge to main.
-  #
-  # Setup required:
-  #   Add GEMINI_API_KEY to repo Settings → Secrets → Actions.
+  # ── Eval suite: the mock-page tasks against a real model ──────────────────
+  # Started by hand only: each run uses model quota and takes several
+  # minutes. Needs GEMINI_API_KEY in Settings → Secrets → Actions.
   evals:
     name: Eval Suite (Headless)
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch'
     needs: unit-tests
 
     env:
@@ -111,5 +105,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: evals-report
-        path: evals_report.md
+        path: |
+          docs/evals/mock.md
+          docs/evals/mock.json
         retention-days: 30

@@ -4,12 +4,7 @@
 //  action counts, and self-healing events per run.
 // ──────────────────────────────────────────────────
 
-import { TokenUsage } from "../llm/LLMClient";
-
-// USD per 1M tokens. The defaults are rough Flash-Lite-class rates; set
-// ORBIT_COST_INPUT_PER_1M / ORBIT_COST_OUTPUT_PER_1M to match your model.
-const COST_PER_1M_INPUT_TOKENS  = Number(process.env.ORBIT_COST_INPUT_PER_1M  ?? 0.075);
-const COST_PER_1M_OUTPUT_TOKENS = Number(process.env.ORBIT_COST_OUTPUT_PER_1M ?? 0.30);
+import { TokenPrice, TokenUsage } from "../llm/LLMClient";
 
 /**
  * Estimates the number of tokens in a text string.
@@ -19,16 +14,30 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+/** "2.4s". */
+export function formatDuration(ms: number): string {
+  return (ms / 1000).toFixed(1) + "s";
+}
+
+/**
+ * "$0" for nothing, two significant digits below a cent ("$0.00042"), else
+ * cents ("$0.19"); "~" in front when the token counts were estimated.
+ */
+export function formatCost(usd: number, estimated = false): string {
+  const amount = usd === 0 ? "$0" : usd < 0.01 ? `$${Number(usd.toPrecision(2))}` : `$${usd.toFixed(2)}`;
+  return estimated && usd !== 0 ? `~${amount}` : amount;
+}
+
 export interface MetricsSummary {
   durationMs:          number;
-  durationSec:         string;
   stepCount:           number;
   actionCount:         number;
   llmCalls:            number;
   promptTokens:        number;
   completionTokens:    number;
   totalTokens:         number;
-  estimatedCostUsd:    string;
+  /** In US dollars, from each model's price; undefined when a model's price is not known. */
+  costUsd?:            number;
   /** True when at least one call had no provider token count and was estimated. */
   tokensEstimated:     boolean;
   selfHealingTriggers: number;
@@ -41,8 +50,9 @@ export class MetricsTracker {
   private _promptTokens:        number = 0;
   private _completionTokens:    number = 0;
   private _actionCount:         number = 0;
-  private _selfHealingTriggers: number = 0;
   private _estimatedCalls:      number = 0;
+  private _costUsd:             number = 0;
+  private _unpricedCalls:       number = 0;
 
   constructor() {
     this.startTime = Date.now();
@@ -52,16 +62,15 @@ export class MetricsTracker {
    * Call after each LLM response. Uses the provider's token counts when
    * given; otherwise falls back to a character-based estimate.
    */
-  recordLlmCall(promptText: string, responseText: string, usage?: TokenUsage): void {
+  recordLlmCall(promptText: string, responseText: string, usage?: TokenUsage, price?: TokenPrice): void {
     this._llmCalls++;
-    if (usage) {
-      this._promptTokens     += usage.inputTokens;
-      this._completionTokens += usage.outputTokens;
-    } else {
-      this._estimatedCalls++;
-      this._promptTokens     += estimateTokens(promptText);
-      this._completionTokens += estimateTokens(responseText);
-    }
+    if (!usage) this._estimatedCalls++;
+    const input  = usage?.inputTokens  ?? estimateTokens(promptText);
+    const output = usage?.outputTokens ?? estimateTokens(responseText);
+    this._promptTokens     += input;
+    this._completionTokens += output;
+    if (price) this._costUsd += (input / 1_000_000) * price.input + (output / 1_000_000) * price.output;
+    else this._unpricedCalls++;
   }
 
   /** Call when an action is dispatched to the executor. */
@@ -69,30 +78,21 @@ export class MetricsTracker {
     this._actionCount++;
   }
 
-  /** Call when the self-healing overlay dismissal succeeds. */
-  recordSelfHealing(): void {
-    this._selfHealingTriggers++;
-  }
-
   /** Build the final metrics summary. */
   summary(stepCount: number, selfHealingTriggers: number, recordingPath?: string): MetricsSummary {
     const durationMs       = Date.now() - this.startTime;
-    const durationSec      = (durationMs / 1000).toFixed(1) + "s";
     const totalTokens      = this._promptTokens + this._completionTokens;
-    const costUsd          =
-      (this._promptTokens     / 1_000_000) * COST_PER_1M_INPUT_TOKENS  +
-      (this._completionTokens / 1_000_000) * COST_PER_1M_OUTPUT_TOKENS;
+    const costUsd          = this._unpricedCalls > 0 ? undefined : this._costUsd;
 
     return {
       durationMs,
-      durationSec,
       stepCount,
       actionCount:         this._actionCount,
       llmCalls:            this._llmCalls,
       promptTokens:        this._promptTokens,
       completionTokens:    this._completionTokens,
       totalTokens,
-      estimatedCostUsd:    `$${costUsd.toFixed(5)}`,
+      costUsd,
       tokensEstimated:     this._estimatedCalls > 0,
       selfHealingTriggers,
       recordingPath,
@@ -100,20 +100,19 @@ export class MetricsTracker {
   }
 
   /**
-   * Logs a formatted metrics card to the console.
-   * Accepts a logger instance with a .dim() or .info() method.
+   * Logs a formatted metrics card through the given logger.
    */
   logCard(
     summary: MetricsSummary,
     logger: { info: (m: string) => void; dim: (m: string) => void }
   ): void {
     logger.info("---------------- Run Metrics ----------------");
-    logger.info(`  Duration           : ${summary.durationSec}`);
+    logger.info(`  Duration           : ${formatDuration(summary.durationMs)}`);
     logger.info(`  Steps / Actions    : ${summary.stepCount} steps / ${summary.actionCount} actions`);
     logger.info(`  LLM Calls          : ${summary.llmCalls}`);
     const approx = summary.tokensEstimated ? "~" : "";
     logger.info(`  Tokens (in / out)  : ${approx}${summary.promptTokens.toLocaleString()} / ${approx}${summary.completionTokens.toLocaleString()} (${approx}${summary.totalTokens.toLocaleString()} total${summary.tokensEstimated ? ", partly estimated" : ""})`);
-    logger.info(`  Est. Cost (USD)    : ${summary.estimatedCostUsd}`);
+    logger.info(`  Est. Cost (USD)    : ${summary.costUsd === undefined ? "unknown (set ORBIT_COST_* for this model)" : formatCost(summary.costUsd, summary.tokensEstimated)}`);
     logger.info(`  Self-Healing       : ${summary.selfHealingTriggers} overlay dismissal(s)`);
     if (summary.recordingPath) {
       logger.info(`  Recording          : ${summary.recordingPath}`);

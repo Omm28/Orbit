@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FallbackClient, classifyLlmError } from "../../src/llm/FallbackClient";
+import { FallbackClient, classifyLlmError, providerMessage, retryAfterMs, withTimeout } from "../../src/llm/FallbackClient";
 
 /** A fake model: replies with its name, or throws the next queued error. */
 function fakeModel(name: string) {
@@ -119,5 +119,83 @@ describe("FallbackClient", () => {
 
     await expect(ask(client)).rejects.toThrow("429");
     expect(await ask(client)).toBe("primary");
+  });
+
+  it("tries the primary during its cooldown when the backup fails too", async () => {
+    const { client, primary, backup } = setup(60_000);
+    primary.failNext(new Error("503 UNAVAILABLE"));
+    backup.failNext(new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/Both LLM providers failed/);
+
+    // Cooling down: the backup is asked first, fails, and the primary answers.
+    backup.failNext(new Error("fetch failed"));
+    expect(await ask(client)).toBe("primary");
+    // It worked, so the cooldown is over and the next request goes straight to it.
+    expect(await ask(client)).toBe("primary");
+    expect(backup.calls).toBe(2);
+  });
+
+  it("does not retry a primary disabled for bad credentials", async () => {
+    const { client, primary, backup } = setup();
+    primary.failNext(new Error("401 Unauthorized"));
+    expect(await ask(client)).toBe("backup");
+    backup.failNext(new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/fetch failed/);
+    expect(primary.calls).toBe(1);
+  });
+
+  it("keeps reporting the rejected key when the backup fails later, not just the backup's error", async () => {
+    const { client, primary, backup } = setup();
+    primary.failNext(new Error("API key not valid"));
+    backup.failNext(new Error("fetch failed"), new Error("fetch failed"));
+    await expect(ask(client)).rejects.toThrow(/gemini: API key not valid; ollama: fetch failed/);
+    await expect(ask(client)).rejects.toThrow(/gemini: API key not valid; ollama: fetch failed/);
+  });
+});
+
+describe("FallbackClient.create", () => {
+  it("fails at once, with how to get a key, when the primary has no key and there is no backup", () => {
+    const before = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      expect(() => FallbackClient.create("gemini")).toThrow(/GEMINI_API_KEY is not set\. Get a free key at https:\/\/aistudio/);
+    } finally {
+      if (before !== undefined) process.env.GEMINI_API_KEY = before;
+    }
+  });
+});
+
+describe("timeouts and retry hints", () => {
+  it("aborts the request's signal when it times out, so the HTTP call stops", async () => {
+    let seen: AbortSignal | undefined;
+    const hang = (signal: AbortSignal) => { seen = signal; return new Promise<never>(() => {}); };
+    await expect(withTimeout(hang, 20, "gemini")).rejects.toThrow(/gemini request timed out/);
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("passes a live signal through to a request that finishes in time", async () => {
+    let seen: AbortSignal | undefined;
+    expect(await withTimeout(async (signal) => { seen = signal; return "ok"; }, 1000, "x")).toBe("ok");
+    expect(seen?.aborted).toBe(false);
+  });
+
+  it.each([
+    ["429 RESOURCE_EXHAUSTED. Please retry in 31.5s.", 31_500],
+    ['{"error":{"details":[{"retryDelay":"12s"}]}}', 12_000],
+    ["503 UNAVAILABLE", undefined],
+  ])("reads the provider's retry hint from %j", (message, ms) => {
+    expect(retryAfterMs(new Error(message))).toBe(ms);
+  });
+});
+
+describe("providerMessage", () => {
+  it("pulls the one useful sentence out of a JSON error body", () => {
+    const body = JSON.stringify({ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details. For more information, see https://ai.google.dev.", details: [{ retryDelay: "17512s" }] } });
+    expect(providerMessage(new Error(body))).toBe("You exceeded your current quota, please check your plan and billing details.");
+  });
+
+  it("keeps a plain message to its first sentence", () => {
+    expect(providerMessage(new Error("401 Incorrect API key provided: sk-..... You can find your API key at https://x.test."))).toBe("401 Incorrect API key provided: sk-.....");
+    expect(providerMessage("fetch failed")).toBe("fetch failed");
   });
 });

@@ -1,16 +1,14 @@
 // ──────────────────────────────────────────────────
-//  Tool: Scroll  (Phase 2)
+//  Tool: Scroll
 // ──────────────────────────────────────────────────
 
 import { PageManager } from "../browser/PageManager";
-import { logger } from "../utils/logger";
 
 export async function scroll(
   pageManager: PageManager,
   direction: "up" | "down" | "left" | "right",
   amount: number,
 ): Promise<void> {
-  logger.action(`scroll → ${direction}  amount=${amount}px`);
   const page = await pageManager.getPage();
 
   const deltaX = direction === "left" ? -amount : direction === "right" ? amount : 0;

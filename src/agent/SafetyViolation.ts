@@ -15,6 +15,10 @@ export class SafetyViolation extends Error {
   constructor(
     public readonly stage: SafetyStage,
     public readonly reason: string,
+    /** For the network stage: the navigation that was blocked. */
+    public readonly url?: string,
+    /** For the network stage: its HTTP method (a form may POST). */
+    public readonly method?: string,
   ) {
     super(`Safety violation (${stage}): ${reason}`);
     this.name = "SafetyViolation";

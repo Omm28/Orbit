@@ -1,24 +1,41 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Agent  (Phase 10: Metrics + Multi-Tab + Recording)
-//  Orchestrates the plan → execute → observe loop.
+//  Orbit – Agent
+//  The public entry point: sets up the browser, policy and model for a
+//  run, hands the loop to AgentRun, and builds the result.
 // ──────────────────────────────────────────────────
 
 import path from "path";
 import fs   from "fs";
-import { Browser    } from "../browser/Browser";
+import { BrowserContext, Page } from "playwright";
+import { Browser } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
-import { FallbackClient } from "../llm/FallbackClient";
-import { Planner, ModelOutputError } from "./Planner";
-import { Executor    } from "./Executor";
-import { AgentAction, PageSnapshot, SessionState } from "../types";
-import { logger       } from "../utils/logger";
-import { askYesNo, waitForUserEnter } from "../utils/hitl";
-import { CheckpointManager } from "./CheckpointManager";
-import { MetricsTracker, MetricsSummary } from "../utils/metrics";
-import { SafetyViolation, isSafetyViolation } from "./SafetyViolation";
-import { Guardrails } from "./Guardrails";
-import { loadPolicy } from "./Policy";
 import { NavigationGuard } from "../browser/NavigationGuard";
+import { FallbackClient } from "../llm/FallbackClient";
+import { LLMClient } from "../llm/LLMClient";
+import { PROVIDERS, Provider, modelFor } from "../llm/models";
+import { TraceRecorder } from "../trace/Trace";
+import type { RunTelemetry } from "../telemetry/RunTelemetry";
+import { tracerRegistered } from "../telemetry/registered";
+import { logger, progress } from "../utils/logger";
+import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
+import { runId } from "../utils/runId";
+import { envFlag, setting } from "../utils/env";
+import { AgentRun } from "./AgentRun";
+import { CheckpointManager } from "./CheckpointManager";
+import { Executor } from "./Executor";
+import { Guardrails } from "./Guardrails";
+import { compileOutputSchema } from "./OutputSchema";
+import { Planner } from "./Planner";
+import { loadPolicy, SafetyPolicy } from "./Policy";
+import { SafetyStage, SafetyViolation, isSafetyViolation } from "./SafetyViolation";
+import { Secrets } from "./secrets";
+
+/** The run's last line when a guardrail ended it; the blocked action is printed just above. */
+const STOPPED: Record<SafetyStage, string> = {
+  "pre-action":  "Stopped before a risky action",
+  "network":     "Stopped before loading a page that is not allowed",
+  "post-action": "Stopped on a page that looks risky",
+};
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -27,253 +44,283 @@ export interface AgentOptions {
   maxRetries?:    number;
   recordVideo?:   boolean;
   videoDir?:      string;
+  /** Use this model client instead of building one from LLM_PROVIDER (tests, custom providers). */
+  llm?:           LLMClient;
+  /** Model provider when llm is not given: gemini, openai or ollama. Defaults to LLM_PROVIDER, then gemini. */
+  provider?:      string;
+  /** Safety policy, or the path of a policy JSON file. Defaults to ORBIT_POLICY, then ./orbit.policy.json, then the built-in defaults. */
+  policy?:        SafetyPolicy | string;
+  /** Extra domains the agent may visit on top of the policy's allowlist (the CLI's --allow). */
+  allowDomains?:  string[];
+  /** How many times in a row a model request may fail (timeout, outage) before the run ends. */
+  providerRetries?:      number;
+  /** Wait before the first retry after a failed model request; doubles each time. */
+  providerRetryDelayMs?: number;
+  /**
+   * Send a screenshot to the model when the element list is empty or the
+   * last two steps failed (vision fallback). Needs a vision-capable model.
+   */
+  vision?:        boolean;
+  /**
+   * Never ask the user anything: blocked actions are refused and a stuck
+   * run does not pause. Defaults to NON_INTERACTIVE=true in the environment.
+   */
+  nonInteractive?: boolean;
+  /**
+   * Answers a guardrail's question ("Allow clicking Buy now once?") instead of
+   * the terminal. Resolve false for anything but a clear yes.
+   */
+  approve?:       (question: string) => Promise<boolean>;
+  /** Write an HTML + JSON trace of the run (steps, plan, actions, guardrail decisions, screenshots). */
+  trace?:         boolean;
+  traceDir?:      string;
+  /** Where downloadFile saves files. Defaults to DOWNLOAD_DIR, then ./downloads. */
+  downloadDir?:   string;
+}
+
+export interface RunOptions {
+  /**
+   * Called with the active page just before the browser closes, whether the
+   * run succeeded or not. Whatever it returns comes back as finalState.
+   */
+  inspectFinalState?: (ctx: { page: Page | null; context: BrowserContext }) => Promise<unknown>;
+  /**
+   * JSON Schema for a structured result. The model must finish with "data"
+   * matching it, and the run returns that data. A Zod schema can be passed
+   * as z.toJSONSchema(schema).
+   */
+  outputSchema?: object;
+}
+
+export interface AgentRunResult {
+  success:      boolean;
+  stepCount:    number;
+  visitedUrls:  string[];
+  error?:       string;
+  /** Present when the run ended because a guardrail blocked an action. */
+  violation?:   SafetyViolation;
+  /** The "answer" from the finish action, when the task asked for information. */
+  answer?:      string;
+  /** The finish "data", validated against RunOptions.outputSchema. */
+  data?:        unknown;
+  /** What RunOptions.inspectFinalState returned. */
+  finalState?:  unknown;
+  /** The HTML trace, when tracing was on. */
+  tracePath?:   string;
+  /** The run's OpenTelemetry trace id, when an OpenTelemetry SDK is recording (ORBIT_OTEL, or your own). */
+  traceId?:     string;
+  metrics?:     MetricsSummary;
+}
+
+/** The run result as the CLI (--json) and the MCP tool report it. */
+export function summarizeResult(result: AgentRunResult) {
+  return {
+    success:     result.success,
+    answer:      result.answer,
+    data:        result.data,
+    error:       result.error,
+    blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
+    steps:       result.stepCount,
+    visitedUrls: result.visitedUrls,
+  };
 }
 
 export class Agent {
   private browser:    Browser;
-  private options:    Required<AgentOptions>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve">>;
+  private nonInteractive?: boolean;
+  private approve?: (question: string) => Promise<boolean>;
+  private llm?:       LLMClient;
+  private provider?:  string;
+  private policy?:    SafetyPolicy | string;
+  private allowDomains?: string[];
 
   constructor(options: AgentOptions = {}) {
     this.options = {
-      headless:      options.headless      ?? (process.env.HEADLESS === "true"),
+      headless:      options.headless      ?? envFlag("HEADLESS", false),
       screenshotDir: options.screenshotDir ?? (process.env.SCREENSHOTS_DIR ?? "./screenshots"),
-      maxSteps:      options.maxSteps      ?? parseInt(process.env.MAX_STEPS  ?? "20", 10),
-      maxRetries:    options.maxRetries    ?? parseInt(process.env.MAX_RETRIES ?? "3",  10),
-      recordVideo:   options.recordVideo   ?? (process.env.RECORD_VIDEO === "true"),
+      maxSteps:      options.maxSteps      ?? setting("MAX_STEPS"),
+      maxRetries:    options.maxRetries    ?? setting("MAX_RETRIES"),
+      recordVideo:   options.recordVideo   ?? envFlag("RECORD_VIDEO", false),
       videoDir:      options.videoDir      ?? (process.env.VIDEO_DIR    ?? "./recordings"),
+      providerRetries:      options.providerRetries      ?? setting("LLM_PROVIDER_RETRIES"),
+      providerRetryDelayMs: options.providerRetryDelayMs ?? setting("LLM_PROVIDER_RETRY_DELAY_MS"),
+      vision:        options.vision        ?? envFlag("ORBIT_VISION", true),
+      trace:         options.trace         ?? envFlag("ORBIT_TRACE", false),
+      traceDir:      options.traceDir      ?? (process.env.ORBIT_TRACE_DIR ?? "./traces"),
+      downloadDir:   options.downloadDir   ?? (process.env.DOWNLOAD_DIR ?? "./downloads"),
     };
+    this.llm      = options.llm;
+    this.provider = options.provider;
+    this.policy   = options.policy;
+    this.allowDomains = options.allowDomains;
+    this.nonInteractive = options.nonInteractive;
+    this.approve = options.approve;
     this.browser = new Browser();
   }
 
-  async run(task: string): Promise<{
-    success:      boolean;
-    stepCount:    number;
-    visitedUrls:  string[];
-    error?:       string;
-    /** Present when the run ended because a guardrail blocked an action. */
-    violation?:   SafetyViolation;
-    /** The "answer" from the finish action, when the task asked for information. */
-    answer?:      string;
-    metrics?:     MetricsSummary;
-  }> {
-    logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-    logger.info(`Task: "${task}"`);
-    logger.info(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
-
-    // ── Metrics & State initialization ───────────
+  async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
+    // Check the schema before launching anything, so a bad one fails fast.
+    const checkOutput = runOptions.outputSchema ? compileOutputSchema(runOptions.outputSchema) : undefined;
     const metrics = new MetricsTracker();
-    const videoDir = this.options.recordVideo ? this.options.videoDir : undefined;
+    // Names this run's screenshot folder, trace and recording, so runs
+    // (including parallel ones in other processes) never overwrite each other.
+    const id = runId(task);
+    const recorder = this.options.trace ? new TraceRecorder(task) : undefined;
+    const provider = (this.provider ?? process.env.LLM_PROVIDER ?? "gemini").toLowerCase();
+    const knownProvider = !this.llm && (PROVIDERS as readonly string[]).includes(provider);
+    const modelName = this.llm ? (this.llm.name ?? "custom model") : knownProvider ? modelFor(provider as Provider) : provider;
+    const model = knownProvider ? `${provider} / ${modelName}` : modelName;
 
-    const session: SessionState = {
-      objective:       task,
-      visitedUrls:     [],
-      screenshotPaths: [],
-      stepCount:       0,
-    };
+    progress.header(task, model);
+    logger.info(`Task: "${task}" (${model})`);
 
-    let snapshot: PageSnapshot = { url: "about:blank", title: "", elements: [] };
-    let lastResult: { status: "success" | "failed"; error?: string } | undefined = undefined;
-    const previouslyCompletedSubtasks: string[] = [];
-
-    let consecutiveFailures = 0;
-    let success  = false;
-    let lastError: string | undefined = undefined;
-    let violation: SafetyViolation | undefined = undefined;
-    let answer: string | undefined = undefined;
-    let videoPage: import("playwright").Page | null = null;
-    let selfHealingCount = 0;
+    let run: AgentRun | undefined;
+    let pageManager: PageManager | undefined;
+    let error: string | undefined;
+    let violation: SafetyViolation | undefined;
+    let finalState: unknown;
+    let secrets = Secrets.none();
+    let deactivate = () => {};
+    // OpenTelemetry spans, when an SDK is registered to collect them (see
+    // telemetry/registered.ts). They mask with whatever secrets are known by
+    // then: none until the task's are read.
+    const telemetry: RunTelemetry | undefined = tracerRegistered()
+      ? new (await import("../telemetry/RunTelemetry")).RunTelemetry(
+        task, (text) => secrets.mask(text), { runId: id, model, provider: this.llm ? "custom" : provider, maxSteps: this.options.maxSteps })
+      : undefined;
 
     try {
-      await this.browser.launch(this.options.headless, videoDir);
-      let context       = this.browser.getContext();
+      // Policy and model first, so a bad policy path or a missing API key
+      // fails at once instead of after the browser has opened.
+      const policy = this.resolvePolicy();
+      secrets = Secrets.fromTask(task);
+      deactivate = secrets.activate();
+      const client = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
+      // Tracing inside masking: the spans record the messages as the model gets them, masked.
+      const llm = secrets.maskingClient(telemetry
+        ? telemetry.tracingClient(client, { provider: this.llm ? "custom" : provider, model: modelName })
+        : client);
+      await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
+      const context = this.browser.getContext();
 
-      const guardrails      = new Guardrails(loadPolicy());
+      const guardrails      = new Guardrails(policy, (text) => secrets.mask(text));
       const navigationGuard = new NavigationGuard(guardrails);
       await navigationGuard.install(context);
-      const pageManager = new PageManager(context, this.options.screenshotDir);
+      pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);
 
-      const provider = process.env.LLM_PROVIDER ?? "gemini";
-      const llm      = FallbackClient.create(provider, "ollama");
-      const planner  = new Planner(llm, metrics);
-      const executor = new Executor(pageManager, { guardrails, navigationGuard });
-      const checkpointManager = new CheckpointManager();
-
-      for (let step = 1; step <= this.options.maxSteps; step++) {
-        logger.info(`── Step ${step} / ${this.options.maxSteps} ─────────────────────`);
-        session.stepCount = step;
-
-        // ── Phase 7: Human-in-the-Loop consecutive failure check ──
-        if (consecutiveFailures > this.options.maxRetries + 1) {
-          logger.warn(`[HITL] ${consecutiveFailures} consecutive failures. Agent is stuck.`);
-          await waitForUserEnter(
-            "Please check the browser, manually resolve any issues (e.g. solve CAPTCHA), and press Enter to resume..."
-          );
-          consecutiveFailures = 0;
-          snapshot = await pageManager.snapshot(planner.getActiveSubtask());
-          lastResult = { status: "success" };
-          continue;
-        }
-
-        // ── Phase 8: Checkpoint restore / Auto-recovery ──
-        if (consecutiveFailures === this.options.maxRetries) {
-          const checkpoint = checkpointManager.getLastCheckpoint();
-          if (checkpoint) {
-            logger.warn(
-              `[Checkpoint] ${consecutiveFailures} consecutive failures. Rollback to Milestone: "${checkpoint.subtaskTitle}"...`
-            );
-            await checkpointManager.restoreCheckpoint(this.browser, pageManager, checkpoint);
-            context = this.browser.getContext();
-            await navigationGuard.install(context);
-            snapshot = await pageManager.snapshot(planner.getActiveSubtask());
-            consecutiveFailures = 0;
-            lastResult = { status: "success" };
-            continue;
-          } else {
-            logger.warn(
-              `${consecutiveFailures} consecutive failures — auto-recovering (refresh page)…`
-            );
-            const recoveryResult = await executor.run({ action: "refresh" }, snapshot);
-            if (recoveryResult.snapshot) snapshot = recoveryResult.snapshot;
-            consecutiveFailures++;
-            lastResult = { status: "failed", error: "Auto-recovery page refresh triggered" };
-            continue;
-          }
-        }
-
-        // ── Prune & Sort Snapshot by Active Subtask ──
-        const activeSubtask = planner.getActiveSubtask();
-        snapshot = await pageManager.snapshot(activeSubtask);
-
-        // Keep local references for finalization
-        selfHealingCount = pageManager.selfHealingCount;
-        videoPage = await pageManager.getPage().catch(() => null);
-
-        // ── Decide ──────────────────────────────────────
-        let actions: AgentAction[];
+      run = new AgentRun(task, {
+        maxSteps:             this.options.maxSteps,
+        maxRetries:           this.options.maxRetries,
+        providerRetries:      this.options.providerRetries,
+        providerRetryDelayMs: this.options.providerRetryDelayMs,
+        vision:               this.options.vision,
+        nonInteractive:       this.nonInteractive,
+        approve:              this.approve,
+        provider,
+      }, {
+        browser: this.browser,
+        context,
+        pageManager,
+        navigationGuard,
+        planner:     new Planner(llm, metrics),
+        executor:    new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir, secrets }),
+        checkpoints: new CheckpointManager(),
+        metrics,
+        recorder,
+        checkOutput,
+        secrets,
+        telemetry,
+      }, runOptions.outputSchema);
+      await run.execute();
+      error = run.lastError;
+    } catch (err: any) {
+      error = err?.message ?? String(err);
+      if (isSafetyViolation(err)) violation = err;
+      logger.info(`Run ended: ${error}`);
+    } finally {
+      // Let the caller (e.g. the eval suite) look at the final page before it goes away.
+      if (runOptions.inspectFinalState) {
         try {
-          actions = (await planner.decide(task, snapshot, session, lastResult)).actions ?? [];
-        } catch (err) {
-          if (!(err instanceof ModelOutputError)) throw err;
-          // Even the repair attempts failed. Count it as a failed step so the
-          // usual recovery (checkpoint rollback, then human help) kicks in.
-          logger.warn(`[Planner] No usable reply after repair attempts: ${err.message}`);
-          lastError = `Model output unusable: ${err.message}`;
-          consecutiveFailures++;
-          continue;
-        }
-        lastResult = undefined;
-
-        // ── Execute Actions Loop (Action Bundling) ──────
-        let executionFailed = false;
-
-        for (const action of actions || []) {
-          planner.recordAction(action);
-          metrics.recordAction();
-          logger.action(`LLM chose action: ${JSON.stringify(action)}`);
-
-          if (action.action === "finish") {
-            answer = action.answer;
-            logger.success(`Task complete ✔${answer !== undefined ? `  Answer: ${answer}` : ""}`);
-            success = true;
-            break;
-          }
-
-          let result = await executor.run(action, snapshot);
-
-          // ── Safety violation: ask the user, or abort ──
-          if (result.violation) {
-            const violation = result.violation;
-            logger.warn(`[HITL] Safety guardrail triggered: ${violation.message}`);
-            const question = violation.stage === "post-action"
-              ? "The page this action led to looks risky. Continue the task anyway?"
-              : `Orbit blocked this action: ${JSON.stringify(action)}. Allow it once?`;
-
-            if (!(await askYesNo(question))) {
-              logger.error("[HITL] Not approved. Aborting the run.");
-              throw violation;
-            }
-
-            if (violation.stage === "post-action") {
-              logger.warn("[HITL] Continuing after a post-action warning, as approved.");
-              result = { ...result, error: undefined, violation: undefined };
-            } else {
-              logger.warn("[HITL] Approved. Running this action once without guardrails.");
-              result = await executor.run(action, snapshot, { approved: true });
-            }
-          }
-
-          // Track visited URLs
-          if (result.snapshot?.url && result.snapshot.url !== snapshot.url) {
-            session.visitedUrls.push(result.snapshot.url);
-          }
-
-          // Track screenshots
-          if (result.screenshotPath) {
-            session.screenshotPaths.push(result.screenshotPath);
-          }
-
-          if (result.error) {
-            logger.warn(`Action failed: ${result.error}`);
-            lastError = result.error;
-
-            snapshot    = result.snapshot ?? snapshot;
-            lastResult  = { status: "failed", error: result.error };
-            consecutiveFailures++;
-            executionFailed = true;
-            break;
-          }
-
-          // Success on this action — update snapshot context
-          if (result.snapshot) snapshot = result.snapshot;
-        }
-
-        if (success) break;
-        if (executionFailed) continue;
-
-        // All actions in the bundle succeeded
-        consecutiveFailures = 0;
-        lastResult = { status: "success" };
-
-        // ── Checkpoint Check ──
-        const completedSubtask = planner.subtasks.find(
-          (s) => s.status === "done" && !previouslyCompletedSubtasks.includes(s.title)
-        );
-        if (completedSubtask) {
-          logger.info(`[Checkpoint] Subtask completed: "${completedSubtask.title}". Saving browser checkpoint...`);
-          await checkpointManager.saveCheckpoint(context, completedSubtask.title, snapshot.url);
-          previouslyCompletedSubtasks.push(completedSubtask.title);
-        }
-
-        if (step === this.options.maxSteps) {
-          logger.warn(`Reached maximum step limit (${this.options.maxSteps}). Stopping.`);
-          lastError = "Reached maximum step limit";
+          const page = run?.page && !run.page.isClosed() ? run.page : null;
+          finalState = await runOptions.inspectFinalState({ page, context: this.browser.getContext() });
+        } catch (err: any) {
+          logger.warn(`Final-state inspection failed: ${err.message ?? err}`);
+          finalState = { inspectionError: String(err.message ?? err) };
         }
       }
-    } catch (err: any) {
-      lastError = err.message || String(err);
-      if (isSafetyViolation(err)) violation = err;
-      logger.error(`Unhandled agent error: ${lastError}`);
-    } finally {
-      // Always close the browser context first so Playwright flushes and unlocks the video file!
+      // Close first: Playwright only finishes writing the video file then.
       await this.browser.close();
     }
 
-    // ── Finalize recording renaming & build metrics summary after context close ──
-    const metricsSummary = await this.finalizeRun(
-      videoPage, metrics, session.stepCount, selfHealingCount, task
-    );
+    // Finally: a throw while finishing up must not leave the secrets masking later runs' output.
+    try {
+      const success = run?.success ?? false;
+      const stepCount = run?.session.stepCount ?? 0;
+      // Read at the end: overlay dismissals in the last step count too.
+      const metricsSummary = await this.finalizeRun(run?.page ?? null, metrics, stepCount, pageManager?.selfHealingCount ?? 0, id);
+      metrics.logCard(metricsSummary, logger);
 
-    metrics.logCard(metricsSummary, logger);
+      let tracePath: string | undefined;
+      if (recorder) {
+        recorder.end({
+          success, answer: run?.answer, data: run?.data, error,
+          violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
+          metrics: { ...metricsSummary },
+        });
+        try {
+          // Absolute, so the path printed at the end can be clicked or pasted from anywhere.
+          tracePath = path.resolve(recorder.write(this.options.traceDir, id, secrets));
+          logger.success(`Run trace saved: ${tracePath}`);
+        } catch (err: any) {
+          logger.warn(`Could not write the run trace: ${err.message ?? err}`);
+        }
+      }
 
-    return {
-      success,
-      stepCount: session.stepCount,
-      visitedUrls: session.visitedUrls,
-      error: lastError,
-      violation,
-      answer,
-      metrics: metricsSummary,
-    };
+      const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
+        : violation ? STOPPED[violation.stage]
+        : `Failed: ${error}`;
+      progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
+      if (tracePath) progress.print(`Trace  ${tracePath}`);
+      if (metricsSummary.recordingPath) progress.print(`Video  ${metricsSummary.recordingPath}`);
+
+      telemetry?.endRun({
+        success, steps: stepCount, answer: run?.answer, data: run?.data, error,
+        violation: violation && { stage: violation.stage, reason: violation.reason },
+        tokens: { prompt: metricsSummary.promptTokens, completion: metricsSummary.completionTokens, estimated: metricsSummary.tokensEstimated },
+        costUsd: metricsSummary.costUsd,
+      });
+
+      // The caller (the CLI's --json, an MCP client) gets no secret either. finalState
+      // is left as read: it is the caller's own inspection of the page.
+      return {
+        success,
+        stepCount,
+        visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
+        error:       error === undefined ? undefined : secrets.mask(error),
+        violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
+          violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),
+        answer:      run?.answer === undefined ? undefined : secrets.mask(run.answer),
+        data:        secrets.maskDeep(run?.data),
+        finalState,
+        tracePath,
+        traceId: telemetry?.traceId,
+        metrics: metricsSummary,
+      };
+    } finally {
+      // A throw above still ends the run's span (a second call does nothing).
+      telemetry?.endRun();
+      deactivate();
+    }
+  }
+
+  /** The policy in force: the given one or the file's, plus any allowDomains. */
+  private resolvePolicy(): SafetyPolicy {
+    const loaded = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
+    const extra = this.allowDomains ?? [];
+    if (!extra.length) return loaded;
+    logger.info(`Also allowed for this run: ${extra.join(", ")}`);
+    return { ...loaded, allowedDomains: [...loaded.allowedDomains, ...extra] };
   }
 
   /**
@@ -281,58 +328,36 @@ export class Agent {
    * then returns the completed MetricsSummary.
    */
   private async finalizeRun(
-    videoPage: import("playwright").Page | null,
+    videoPage: Page | null,
     metrics: MetricsTracker,
     stepCount: number,
     selfHealingCount: number,
-    task: string,
+    id: string,
   ): Promise<MetricsSummary> {
-    let recordingPath: string | undefined;
-
-    if (videoPage && this.options.recordVideo) {
-      try {
-        const video = videoPage.video();
-        if (video) {
-          const rawPath = await video.path().catch(() => null);
-          if (rawPath) {
-            // Build a clean file name from the task text
-            const slug = task
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "_")
-              .substring(0, 50)
-              .replace(/^_|_$/g, "");
-            const dir        = path.dirname(rawPath);
-            const targetPath = path.join(dir, `orbit_${slug}.webm`);
-            
-            // Wait for Playwright to fully release the file handle
-            let renamed = false;
-            for (let attempt = 1; attempt <= 10; attempt++) {
-              try {
-                if (fs.existsSync(rawPath)) {
-                  fs.renameSync(rawPath, targetPath);
-                  recordingPath = targetPath;
-                  renamed = true;
-                  break;
-                }
-              } catch (err: any) {
-                if (attempt === 10) {
-                  logger.warn(`Could not rename video file after 10 attempts: ${err.message}`);
-                  recordingPath = rawPath;
-                } else {
-                  await new Promise((resolve) => setTimeout(resolve, 200));
-                }
-              }
-            }
-            if (renamed) {
-              logger.success(`Screen recording saved: ${recordingPath}`);
-            }
-          }
-        }
-      } catch (err: any) {
-        logger.warn(`Could not finalize recording: ${err.message}`);
-      }
-    }
-
+    const rawPath = this.options.recordVideo ? await videoPage?.video()?.path().catch(() => null) : null;
+    const recordingPath = rawPath ? await renameRecording(rawPath, path.join(path.dirname(rawPath), `orbit_${id}.webm`)) : undefined;
     return metrics.summary(stepCount, selfHealingCount, recordingPath);
   }
 }
+
+/**
+ * Gives the run's recording its run id as a name. Playwright may still be
+ * writing the file when the browser closes, so the rename is retried for
+ * up to two seconds; if it never works, the recording keeps its own name.
+ */
+async function renameRecording(rawPath: string, target: string): Promise<string | undefined> {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      fs.renameSync(rawPath, target);
+      logger.success(`Screen recording saved: ${target}`);
+      return target;
+    } catch (err: any) {
+      if (attempt === 10) {
+        logger.warn(`Could not rename the recording: ${err.message}`);
+        return fs.existsSync(rawPath) ? rawPath : undefined;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+

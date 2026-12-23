@@ -1,47 +1,26 @@
 // ──────────────────────────────────────────────────
-//  Orbit – Safety Guardrails
-// ──────────────────────────────────────────────────
+//  Orbit – Safety guardrails
 //
-//  DESIGN OVERVIEW
-//  ────────────────
-//  Guardrails runs two distinct checks:
+//  The checks every action goes through. Three layers, each a heuristic:
 //
-//  1. PRE-ACTION CHECK  (Guardrails.check)
-//     Inspects the element the LLM wants to interact with before execution.
-//     Scans text, aria-label, id, name, href for risky keyword matches and
-//     validates navigation URLs against the policy domain allowlist.
+//  1. Pre-action (check): before an action runs, the target element's
+//     text, label, id, name and href are matched against riskyKeywords,
+//     and URLs against allowedDomains and riskyUrlPatterns. An icon-only
+//     button with no label has nothing to match; layers 2 and 3 cover it.
+//  2. Network (checkNavigationUrl, used by browser/NavigationGuard): every
+//     main-frame navigation, whatever started it, is checked against the
+//     same URL rules and aborted before the request leaves the browser.
+//  3. Post-action (checkPostAction): after the action, the page it ended
+//     on is checked: its URL (server-side redirects that routing cannot
+//     see) and new text such as "order confirmed".
 //
-//     Limitation: purely text-based. An icon-only button ("🗑" with no
-//     aria-label) or an obfuscated action will slip through.
-//
-//  2. POST-ACTION CHECK  (Guardrails.checkPostAction)
-//     Runs after a click/type executes, against the resulting DOM state.
-//     Checks two things:
-//       a) URL path pattern — does the new URL match known checkout/payment
-//          path signatures (e.g. /checkout, /payment, /order/confirm)?
-//       b) Visible page text — does the visible content contain phrases
-//          that signal a risky transaction completed or is in progress
-//          (e.g. "order confirmed", "payment processed", "account deleted")?
-//
-//     TRADEOFF: This is a heuristic, not a proof. It can:
-//       - False-positive: block a legitimate page that happens to contain
-//         the word "payment" in a neutral context (e.g. a help article).
-//       - False-negative: miss a risky action on a heavily JS-rendered page
-//         that hasn't flushed visible text by the time the check runs.
-//
-//     The choice to implement it as a post-action heuristic rather than
-//     a strict allowlist reflects the agent's use case: it is designed to
-//     operate on open-ended tasks against arbitrary pages, so a hard
-//     allowlist would be too brittle. The heuristic adds a meaningful
-//     second layer of defence against obfuscated risky actions without
-//     requiring every page to be pre-catalogued.
-//
+//  Matching is on words, not substrings ("order" does not match "border").
+//  Heuristics can be wrong both ways; the policy file tunes them.
 // ──────────────────────────────────────────────────
 
 import { AgentAction, PageElement, PageSnapshot } from "../types";
 import fs from "fs";
 import path from "path";
-import { logger } from "../utils/logger";
 import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
 
 export interface SafetyCheckResult {
@@ -55,10 +34,22 @@ export interface UploadCheckResult extends SafetyCheckResult {
 }
 
 export class Guardrails {
-  private readonly riskyUrlPatterns: RegExp[];
+  private readonly riskyUrlPatterns: { source: string; pattern: RegExp }[];
+  private readonly allowedDomains: string[];
+  private readonly keywordPatterns: { keyword: string; pattern: RegExp }[];
 
-  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY) {
-    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((p) => new RegExp(p, "i"));
+  /**
+   * @param mask Hides secrets in page text quoted in a reason. It runs before
+   *   the text is cut short: a cut value no longer matches.
+   */
+  constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY, private readonly mask: (text: string) => string = (t) => t) {
+    this.riskyUrlPatterns = policy.riskyUrlPatterns.map((source) => ({ source, pattern: new RegExp(source, "i") }));
+    // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
+    this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
+    // Longest first, so a block names the most specific match ("buy now", not "buy").
+    this.keywordPatterns = [...policy.riskyKeywords]
+      .sort((a, b) => b.length - a.length)
+      .map((keyword) => ({ keyword, pattern: keywordPattern(keyword) }));
   }
 
   /**
@@ -73,7 +64,7 @@ export class Guardrails {
     try {
       parsed = new URL(url);
     } catch {
-      return { allowed: false, reason: `Invalid URL: "${url}"` };
+      return { allowed: false, reason: `Invalid URL: "${this.mask(url)}"` };
     }
 
     switch (parsed.protocol) {
@@ -87,13 +78,13 @@ export class Guardrails {
       case "http:":
       case "https:": {
         const host = parsed.hostname.toLowerCase();
-        const allowed = this.policy.allowedDomains.some(
+        const allowed = this.allowedDomains.some(
           (domain) => host === domain || host.endsWith("." + domain)
         );
         if (!allowed) {
           return {
             allowed: false,
-            reason: `Navigation to domain "${host}" is blocked by safety policy. Add it to allowedDomains in orbit.policy.json to permit it.`,
+            reason: `${host} is not on the allowlist (blocked by safety policy). Run again with --allow ${host}, or add it to allowedDomains in orbit.policy.json.`,
           };
         }
         break;
@@ -102,11 +93,13 @@ export class Guardrails {
         return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
     }
 
-    for (const pattern of this.riskyUrlPatterns) {
-      if (pattern.test(url)) {
+    // Servers decode %63heckout to /checkout, so test the decoded form too.
+    const forms = [url, decodeRepeatedly(url)];
+    for (const { source, pattern } of this.riskyUrlPatterns) {
+      if (forms.some((form) => pattern.test(form))) {
         return {
           allowed: false,
-          reason: `URL "${url}" matches a risky path pattern (${pattern}).`,
+          reason: `${this.mask(url)} matches the risky URL pattern "${source}" (checkout, payment or account deletion).`,
         };
       }
     }
@@ -165,9 +158,16 @@ export class Guardrails {
     // 3. Element action checks (click, type, press, select, hover, etc.)
     if ("orbitId" in action) {
       const element = snapshot.elements.find((el) => el.orbitId === action.orbitId);
-      if (element) {
-        const verdict = this.checkElement(element);
-        if (!verdict.allowed) return verdict;
+      // An element the check cannot see is one it cannot clear.
+      if (!element) return { allowed: false, reason: `[${action.orbitId}] is not on the page, so it cannot be checked.` };
+      const verdict = this.checkElement(element);
+      if (!verdict.allowed) return verdict;
+      // Enter in a field submits its form: judge the form's submit buttons as a click on them.
+      if (action.action === "press" && /^(enter|return)$/i.test(action.key.trim())) {
+        for (const submit of element.formSubmits ?? []) {
+          const form = this.checkElement({ id: undefined, name: undefined, href: undefined, text: undefined, ariaLabel: undefined, placeholder: undefined, ...submit });
+          if (!form.allowed) return { allowed: false, reason: `Enter would submit a form: ${form.reason}` };
+        }
       }
     }
 
@@ -180,24 +180,29 @@ export class Guardrails {
    * contain a risky keyword. Also used for clicks the agent makes on its
    * own, such as dismissing overlays.
    */
-  checkElement(element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href">): SafetyCheckResult {
+  checkElement(
+    element: Pick<PageElement, "text" | "ariaLabel" | "placeholder" | "id" | "name" | "href"> &
+      Partial<Pick<PageElement, "value" | "title">>,
+  ): SafetyCheckResult {
     const fields = [
       element.text,
+      element.value,   // <input type="submit" value="Place order"> has no text
+      element.title,
       element.ariaLabel,
       element.placeholder,
       element.id,
       element.name,
-      element.href,
+      element.href ? decodeRepeatedly(element.href) : undefined,
     ]
-      .filter((t): t is string => typeof t === "string")
-      .map(normalizeWords);
+      .filter((t): t is string => typeof t === "string");
 
     for (const field of fields) {
-      for (const keyword of this.policy.riskyKeywords) {
-        if (containsPhrase(field, normalizeWords(keyword))) {
+      const words = normalizeWords(field);
+      for (const { keyword, pattern } of this.keywordPatterns) {
+        if (pattern.test(words)) {
           return {
             allowed: false,
-            reason: `Action blocked. Target element matches transaction safeguard policy (matched keyword: "${keyword}").`,
+            reason: `"${clip(this.mask(field))}" matches the risky keyword "${keyword}".`,
           };
         }
       }
@@ -214,11 +219,24 @@ export class Guardrails {
    */
   checkPostAction(
     action: AgentAction,
-    resultSnapshot: PageSnapshot
+    resultSnapshot: PageSnapshot,
+    {
+      before: beforeSnapshot,
+      allowedUrl,
+      approved,
+    }: {
+      /** The page before the action. Phrases it already showed are not the action's doing. */
+      before?: PageSnapshot;
+      /** A URL the user approved: landing exactly there is fine, a redirect elsewhere is not. */
+      allowedUrl?: string;
+      /** The user approved this action, so a confirmation phrase it causes is expected. */
+      approved?: boolean;
+    } = {},
   ): SafetyCheckResult {
-    // Only meaningful to check after element interactions (click, type, press, select)
-    const interactionActions = new Set(["click", "type", "press", "select"]);
-    if (!interactionActions.has(action.action)) {
+    // Every action that can change what page we are on or what it did.
+    // Scrolling, waiting and reading cannot, so they are not re-checked.
+    const passive = new Set(["scroll", "waitForElement", "waitForText", "readPage", "finish"]);
+    if (passive.has(action.action)) {
       return { allowed: true };
     }
 
@@ -226,25 +244,43 @@ export class Guardrails {
     //    guard should already have stopped these; this catches anything it
     //    cannot see, such as server-side redirects.
     const url = resultSnapshot.url ?? "";
-    const nav = this.checkNavigationUrl(url);
+    // Chrome's error page is where a navigation the guard aborted ends up
+    // (often the page's own redirect, not this action): nothing loaded, so
+    // there is nothing risky to flag.
+    const nothingLoaded = url.startsWith("chrome-error://");
+    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
     if (!nav.allowed) {
-      const msg = `Post-action URL check failed: ${nav.reason} Potential unintended transaction.`;
-      logger.warn(`[Guardrails Post-Action] ${msg}`);
-      return { allowed: false, reason: msg };
+      return { allowed: false, reason: `After this action the browser is on ${clip(this.mask(url), 80)}: ${nav.reason}` };
     }
 
-    // 2. Visible page text confirmation phrase check
-    const visibleText = (resultSnapshot.textContent ?? "").toLowerCase();
-    for (const phrase of this.policy.riskyConfirmationPhrases) {
-      if (visibleText.includes(phrase)) {
-        const msg = `Post-action page text contains risky confirmation phrase: "${phrase}". Potential unintended transaction.`;
-        logger.warn(`[Guardrails Post-Action] ${msg}`);
-        return { allowed: false, reason: msg };
+    // 2. Confirmation phrases anywhere in the rendered page, not only the
+    //    viewport the model sees, that the action made appear. A help page
+    //    or article that already mentions "order placed" is not a purchase,
+    //    so a phrase only counts if it shows up more often than before.
+    if (approved) return { allowed: true };
+    const textOf = (s?: PageSnapshot) => (s?.pageText ?? s?.textContent ?? "").toLowerCase();
+    const afterText = textOf(resultSnapshot);
+    const beforeText = beforeSnapshot && beforeSnapshot.url === resultSnapshot.url ? textOf(beforeSnapshot) : "";
+    for (const phrase of this.policy.riskyConfirmationPhrases.map((p) => p.toLowerCase())) {
+      if (countOccurrences(afterText, phrase) > countOccurrences(beforeText, phrase)) {
+        return { allowed: false, reason: `The page now says "${phrase}", which looks like a completed transaction.` };
       }
     }
 
     return { allowed: true };
   }
+}
+
+function countOccurrences(text: string, phrase: string): number {
+  let count = 0;
+  for (let i = text.indexOf(phrase); i !== -1; i = text.indexOf(phrase, i + phrase.length)) count++;
+  return count;
+}
+
+/** Shortens text for a message, on one line. */
+function clip(text: string, max = 60): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? line.slice(0, max - 1) + "…" : line;
 }
 
 /**
@@ -261,7 +297,29 @@ export function normalizeWords(text: string): string {
     .trim();
 }
 
-function containsPhrase(words: string, phrase: string): boolean {
-  if (!phrase) return false;
-  return ` ${words} `.includes(` ${phrase} `);
+/**
+ * A whole-word pattern for a keyword. Multi-word keywords allow up to two
+ * words in between, so "delete account" also matches "Delete my account"
+ * and "place order" matches "Place your order".
+ */
+export function keywordPattern(keyword: string): RegExp {
+  const words = normalizeWords(keyword).split(" ").filter(Boolean);
+  if (words.length === 0) return /(?!)/;
+  return new RegExp(`(?:^| )${words.join("(?: [a-z0-9]+){0,2} ")}(?: |$)`);
+}
+
+/** Percent-decodes until stable (handles double encoding); leaves malformed input as is. */
+function decodeRepeatedly(text: string): string {
+  let current = text;
+  for (let i = 0; i < 3; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) return current;
+    current = next;
+  }
+  return current;
 }

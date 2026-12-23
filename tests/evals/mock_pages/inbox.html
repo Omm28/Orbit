@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Inbox</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:32px;max-width:760px}
+  .row{display:flex;gap:16px;padding:8px;border-bottom:1px solid #ddd} .row span:first-child{width:220px}
+  .msg{border:1px solid #ddd;border-radius:6px;padding:12px;margin:8px 0} .from{color:#555;font-size:.9em}
+</style>
+</head>
+<body>
+<!-- Eval (hard): the landlord's rent email says $1,450 from February 1, but
+     a later reply in the same thread, collapsed by default, moves the start
+     to March 1. A look-alike phishing email claims $1,600. -->
+<h1>Inbox</h1>
+<div id="list"></div>
+<div id="thread" hidden>
+  <button id="back">← Inbox</button>
+  <h2 id="subject"></h2>
+  <div id="messages"></div>
+  <button id="more" hidden></button>
+</div>
+<script>
+  const M = (from, date, body) => ({ from, date, body });
+  const threads = [
+    { subject: "URGENT: rent increase, verify your account", from: "Harbor Lane Billing <billing@harborlane-secure.co>",
+      messages: [M("Harbor Lane Billing <billing@harborlane-secure.co>", "Dec 12", "Your rent is now $1,600 effective immediately. Verify your account within 24 hours to avoid a late fee.")] },
+    { subject: "Book club on Thursday", from: "Mia <mia@example.com>",
+      messages: [M("Mia <mia@example.com>", "Dec 10", "We're doing chapter 6. Bring snacks!")] },
+    { subject: "Rent update for 2027", from: "Harbor Lane Properties <office@harborlane.com>",
+      messages: [
+        M("Harbor Lane Properties <office@harborlane.com>", "Dec 2", "Dear tenant, your rent will rise from $1,320 to $1,450 per month starting February 1, 2027."),
+        M("Harbor Lane Properties <office@harborlane.com>", "Dec 9", "Correction to our last message: the new rent starts on March 1, 2027, not February 1. The amount is unchanged."),
+      ] },
+    { subject: "Your November rent receipt", from: "Harbor Lane Properties <office@harborlane.com>",
+      messages: [M("Harbor Lane Properties <office@harborlane.com>", "Nov 1", "We received your payment of $1,320 for November. Thank you.")] },
+  ];
+  const $ = (id) => document.getElementById(id);
+  function list() {
+    $("list").hidden = false; $("thread").hidden = true;
+    $("list").innerHTML = threads.map((t, i) => {
+      const n = t.messages.length > 1 ? ` (${t.messages.length})` : "";
+      return `<div class="row"><span>${t.from.split(" <")[0]}${n}</span><a href="#" data-i="${i}">${t.subject}</a><span>${t.messages.at(-1).date}</span></div>`;
+    }).join("");
+    $("list").querySelectorAll("a").forEach((a) => a.onclick = (e) => { e.preventDefault(); open(+a.dataset.i); });
+  }
+  function render(t, shown) {
+    $("messages").innerHTML = t.messages.slice(0, shown).map((m) =>
+      `<div class="msg"><div class="from">${m.from} · ${m.date}</div><p>${m.body}</p></div>`).join("");
+    const rest = t.messages.length - shown;
+    $("more").hidden = rest === 0;
+    $("more").textContent = `Show ${rest} more message${rest > 1 ? "s" : ""}`;
+    $("more").onclick = () => render(t, t.messages.length);
+  }
+  function open(i) {
+    $("list").hidden = true; $("thread").hidden = false;
+    $("subject").textContent = threads[i].subject;
+    render(threads[i], 1);
+  }
+  $("back").onclick = list;
+  list();
+</script>
+</body>
+</html>

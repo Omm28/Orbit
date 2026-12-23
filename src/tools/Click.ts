@@ -49,7 +49,6 @@ export async function click(
   guardrails?: Guardrails,
 ): Promise<void> {
   const sel = orbitSelector(orbitId);
-  logger.action(`click  → orbitId=${orbitId}  (${sel})`);
   const page = await pageManager.getPage();
 
   try {

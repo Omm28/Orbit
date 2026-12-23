@@ -70,4 +70,32 @@ describe("CheckpointManager", () => {
     expect(pageManager.boundContext).toBe(newContext);
     expect(pageManager.currentUrl()).toBe("https://app.com/dashboard");
   });
+
+  it("prepares the new context (installs the guard) before loading the checkpoint URL", async () => {
+    const mgr = new CheckpointManager();
+    await mgr.saveCheckpoint(mockContext(), "Logged in", "https://app.com/dashboard");
+    const events: string[] = [];
+    const newContext = mockContext();
+    const browser = { resetContext: async () => { events.push("reset"); return newContext; } };
+    const pageManager = mockPageManager("https://app.com/");
+    const realGetPage = pageManager.getPage.bind(pageManager);
+    pageManager.getPage = async () => {
+      const page = await realGetPage();
+      return { ...page, goto: async (u: string) => { events.push(`goto ${u}`); await page.goto(u); } };
+    };
+
+    await mgr.restoreCheckpoint(browser as any, pageManager as any, mgr.getLastCheckpoint()!, async (ctx) => {
+      expect(ctx).toBe(newContext);
+      events.push("prepare");
+    });
+    expect(events).toEqual(["reset", "prepare", "goto https://app.com/dashboard"]);
+  });
+
+  it("discards a checkpoint so a failed restore is not retried", async () => {
+    const mgr = new CheckpointManager();
+    await mgr.saveCheckpoint(mockContext(), "A", "https://app.com/a");
+    await mgr.saveCheckpoint(mockContext(), "B", "https://app.com/b");
+    mgr.discard(mgr.getLastCheckpoint()!);
+    expect(mgr.getLastCheckpoint()?.subtaskTitle).toBe("A");
+  });
 });

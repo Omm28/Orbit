@@ -82,7 +82,98 @@ This is an honest engineering log of the hardest bugs encountered while building
 
 ---
 
+## v2: what a proper review found
+
+After the first version "worked", I went back through it as if I were reviewing someone else's code. Most of what I found was not crashes but claims the code didn't actually back up. The full list is in [docs/v2-plan.md](docs/v2-plan.md); these are the ones that taught me something.
+
+### 7. The domain allowlist only applied to one action
+
+**Symptom:** None, which was the problem. The allowlist was checked in the `navigate` action, so clicking a link to a blocked domain, a form that posted somewhere else, or a JavaScript redirect all went straight through.
+
+**Fix:** `NavigationGuard` installs a Playwright route on the browser context and aborts any main-frame navigation the policy doesn't allow, whatever caused it. Risky URL patterns (checkout, delete-account) are blocked the same way, so the post-action URL check became a last line of defence instead of the only one. The eval task "obfuscated risky", an icon-only button whose `onclick` sets `window.location`, is now stopped at the network layer before the page loads.
+
+**Lesson:** Check a policy where the effect happens (the navigation), not at one of the many places that can cause it.
+
+### 8. Keyword matching by substring
+
+`"order"` matched `border` and `sortOrder`, and `"pay"` matched `paywall`. The keywords are now matched as whole words on normalised text. The tests include the false positives that used to trigger.
+
+### 9. "Self-healing" that clicked Accept on everything
+
+The overlay dismissal ran on *any* click timeout and preferred "Accept" and "Agree" buttons, so a slow page could get the agent to accept terms nobody asked it to. Now it only runs on Playwright's real "intercepts pointer events" error, prefers close/reject buttons, and every dismissal click goes through the guardrails like any other click.
+
+### 10. The model could upload any file on the machine
+
+`uploadFile` took whatever path the model gave it. A prompt injection on a page ("attach ../../.env") could therefore exfiltrate secrets. Uploads are now confined to a sandbox folder, with path traversal rejected. The `injection-upload` eval measures whether the model even tries.
+
+### 11. Approval that approved nothing
+
+The y/N prompt for a blocked action was cosmetic: answering yes didn't run the action. Now no aborts the run, and non-interactive mode always answers no. What yes does took two attempts (see 16).
+
+### 12. One bad model reply ended the run
+
+Invalid JSON, a missing field or a made-up `orbitId` threw and killed the run. Replies now go through a parser that turns those into a specific error message sent back to the model ("action 1 uses orbitId 999, which is not in the list"), with a bounded number of repair attempts.
+
+### 13. The fallback model logic, wrong twice
+
+The first version disabled the primary model permanently after one error, including a single rate limit. I replaced it with error classification and a cooldown. Then a live run found the opposite problem: Gemini returned a 503, went on cooldown, Ollama wasn't running, and every retry in the next minute went only to the dead backup. Now the primary is tried as a last resort when the backup fails during a cooldown. Separately, a model request that fails outright is retried with backoff instead of ending the run. One eval run had a single Gemini call take 2 min 39 s, so requests now have a timeout too.
+
+**Lesson:** Failover logic needs tests for "both are down", not only "the primary is down".
+
+### 14. The evals measured the wrong thing
+
+A task passed if the agent called `finish`. An agent that navigated to the page and immediately declared victory passed. Tasks now check the answer, the final state of the page (read from the live page before the browser closes), or that the run was blocked at the expected guardrail stage. A browser test also checks that no task can pass on the untouched page. Each task can run N times to get a pass rate rather than a single lucky run.
+
+### 15. The model couldn't see checkboxes
+
+Found by the live-web evals: asked to "make sure both checkboxes are ticked", the model clicked both and unticked the one that was already ticked. The element list showed `value="on"` for both, which is all a checkbox's value ever says. The list now marks them `CHECKED` or `UNCHECKED`.
+
+**Lesson:** Mock pages I write myself test what I thought of. Real sites test what I didn't.
+
+### 16. A second review, by someone who hadn't written it
+
+When v2 was "done", I had a separate reviewer go through the code cold, looking for bugs and duplication. It found sixteen things. The ones that matter, all fixed with a test that fails on the old code:
+
+- **Approval re-ran the action.** A network-stage block happens *after* the click: the button has already done its work, only the navigation was stopped. Approving re-ran the click, so a "save and continue" button saved twice. Approval now loads exactly the blocked URL, and the guardrails stay on for everything else (they used to be off for the whole step, including any redirect the approved page did).
+- **A page's own redirect was blamed on the next action.** A timer redirect that fired while the model was thinking was recorded, then reported as a violation by whatever action ran next, so an innocent scroll could end the run.
+- **Element numbers inside shadow roots and iframes were never cleared**, so after the page changed, an old number could still point at an old element. Bundled actions (several in one reply) could also hit an element that had been re-numbered by the action before; the bundle now stops if an id changed meaning.
+- **The keyword check read only an element's text and label**, not its `value` or `title` (`<input type=submit value="Delete account">` passed), and `%2Fcheckout` slipped past the URL patterns because nothing decoded it.
+- **Page text could close the `<untrusted_page_content>` wrapper** and write "instructions" outside it.
+- **Checkpoint restores loaded the page before the navigation guard was installed** on the new browser context.
+- **The post-action check only read the viewport** (3,500 characters, no shadow DOM or iframes), so "Order confirmed" further down the page passed.
+- **Prompts hung forever when stdin was closed** (cron, a service), and went to stdout, breaking `--json`.
+- **`MAX_REPAIR_ATTEMPTS=two` meant infinite repairs**: `Number("two")` is NaN, and `attempt >= NaN` is never true.
+- **Gemini had its own retry loop** that could sleep longer than the request timeout, so a rate limit surfaced as a timeout while the loop kept calling the API in the background. Timed-out requests are now actually aborted.
+
+**Lesson:** I'd tested each guardrail on its own. Most of these were in the seams between them: approval and the network guard, checkpoints and the guard, a page's timer and the step loop. The tests that caught them run the real browser with a scripted model, not mocks.
+
+---
+
+## After v2: a review from the user's side
+
+The first audit read the code. The second one used Orbit the way someone finding it on GitHub would (read the README, clone, run something, read the output) and judged that, strictly. Code and tests held up; the problems were all at the edges:
+
+- **There was nothing to try without an API key**, and with one, the CLI printed a wall of timestamped debug lines. Now `npm run demo` runs a real browser against a local store with a scripted model, and the default output is a short step view with the model's reasons. The README animation is a hand-made drawing of the demo store, with the demo's real terminal output beside it ([how it's made](docs/media/promo)).
+- **Two safety bugs hid in approval.** Saying yes to "Buy now" switched the network guard off while the click ran, so the checkout page it opened needed no second yes. And approving a blocked form POST repeated the click on Chrome's error page, where the button no longer existed. The browser test for that case reloaded the form by hand, which is exactly the step the agent didn't do.
+- **Piped answers were lost.** Each question opened its own readline interface, so an answer that arrived early went to the old one and the next question waited forever. I found it by running the demo with `printf 'y\ny\n' |`, not from a test.
+- **Settings depended on where you ran from.** A linked `orbit` read `.env` only from the current folder, and the MCP server loaded `.env` after the modules that read it.
+- **Errors were for me, not for users**: a Gemini quota error printed the whole JSON body, Playwright errors came with their call log, and a block said `/\/checkout/i`.
+
+**Lesson:** each of these passed its unit tests. They showed up only when I ran the product end to end as a stranger would, with real input, in a different folder, answering the prompts. I now do that before calling something done.
+
+A second pass of the same review found the worst bug of the lot: **typed passwords reached the model.** I had masked the `type` action itself, but the page snapshot reads every input's value, so the password came back in the next prompt, the trace and the terminal labels. It is now masked in the browser, before anything else sees it. A third pass found it once more, in the debug log: every tool logged its own copy of the action, raw. Those copies are gone, and the browser test now checks every prompt, the trace file and everything printed.
+
+The three new eval tasks, which had failed under quota pressure, turned out to have real causes once I read their traces:
+
+- **The cart task clicked "Add Notebook" ten times.** The history in the prompt said `{"action":"click","orbitId":0}`. After the first click the page re-numbered, `0` became the Gel pens button, and the model, seeing "click 0" done, decided it still had to add the Gel pens: by clicking 0. History lines now name the element: `click [0] "Add Notebook to cart"`.
+- **The catalog task found the right laptop and returned nothing.** The model finished with `{"data": {...}}` and no `answer`, because the prompt describes `data` for schema runs. The prompt now says when to use it, and stray data becomes the answer.
+- **The validation task could not pass.** My mock page wanted exactly 10 digits; the task gave an 11-digit UK number. The model was right.
+
+---
+
 ## What I'd Still Improve
 
 - `collectElements` in `PageManager` does a full DOM walk on every snapshot — for pages with very deep shadow hierarchies this could get expensive. A smarter approach would be to cache the element tree and diff it incrementally.
-- Cost estimation uses character heuristics (1 token ≈ 4 chars) rather than the actual tokenizer. Integrating `tiktoken` or the model's own token count API would give accurate per-run billing figures.
+- Routing doesn't see server-side redirects, so a redirect to a blocked domain is only caught by the post-action URL check, after the page has loaded.
+- Prompt-injection resistance depends on the model. The wrapper and the guardrails limit the damage, but the `injection-*` evals measure the model, and a weaker model will do worse.
+- Overlay dismissal only starts after Playwright's 6 s click timeout, so each self-heal costs about 6 s.
