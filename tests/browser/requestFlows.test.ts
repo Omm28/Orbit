@@ -8,6 +8,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Agent, AgentOptions } from "../../src/agent/Agent";
+import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { act, idOf, scriptedModel } from "../support/scriptedModel";
 
 const button = (js: string) => `<button id="go">Continue</button><p id="m"></p><script>go.onclick = async () => { ${js} }</script>`;
@@ -25,10 +26,12 @@ const PAGES: Record<string, string> = {
   "/result": `<p>Saved</p>`,
   "/payment-window": button(`window.open('/pay-window')`),
   "/pay-window": `<script>${post("/api/orders")}.then(() => window.close())</script>`,
+  "/framed": `<iframe src="/go-away"></iframe>`,
   "/four": button(`await ${post("/api/address")}; await ${post("/api/shipping")}; await ${post("/api/billing")}; await ${post("/api/orders")}; m.textContent = "All set"`),
   "/by-itself": `<p>Hello</p><button id="go">Look</button>${form("/api/orders").replace('id="go"', "")}<script>go.onclick = () => setTimeout(() => f.submit(), 900)</script>`,
 };
 const received: string[] = [];
+const visited: string[] = [];
 let shop: http.Server;
 let base = "";
 beforeAll(async () => {
@@ -36,15 +39,17 @@ beforeAll(async () => {
     req.resume().on("end", () => {
       const at = new URL(req.url!, "http://x").pathname;
       if (req.method !== "GET") received.push(at);
+      visited.push(`${req.headers.host!.split(":")[0]} ${at}`);
+      if (at === "/go-away") { res.writeHead(302, { location: `${base.replace("127.0.0.1", "localhost")}/landed` }); return res.end(); }
       res.writeHead(200, { "content-type": "text/html" });
       res.end(PAGES[at] ?? "<p>ok</p>");
     });
   });
-  await new Promise<void>((r) => shop.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => shop.listen(0, r));
   base = `http://127.0.0.1:${(shop.address() as AddressInfo).port}`;
 });
 afterAll(() => { shop.close(); });
-beforeEach(() => { received.length = 0; });
+beforeEach(() => { received.length = 0; visited.length = 0; });
 
 type Reply = Parameters<typeof scriptedModel>[0][number];
 async function run(page: string, options: AgentOptions, after: Reply[] = []) {
@@ -55,7 +60,7 @@ async function run(page: string, options: AgentOptions, after: Reply[] = []) {
     () => act({ action: "finish", answer: "done" }),
   ]);
   const started = Date.now();
-  const result = await new Agent({ llm, headless: true, maxSteps: 9, allowDomains: ["127.0.0.1"], screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-rf-")), ...options }).run("go");
+  const result = await new Agent({ llm, headless: true, policy: DEFAULT_POLICY, maxSteps: 9, allowDomains: ["127.0.0.1"], screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-rf-")), ...options }).run("go");
   return { result, seconds: (Date.now() - started) / 1000 };
 }
 const yes = (questions: string[]) => async (q: string) => { questions.push(q); return true; };
@@ -133,6 +138,34 @@ describe("after a yes", () => {
     await run("/result-form", { approve: async () => answers.shift()! }, [() => act({ action: "refresh" })]);
     expect(answers).toHaveLength(0);
     expect(received).toEqual(["/result"]);
+  });
+});
+
+describe("a server that redirects to a site that is not allowed", () => {
+  const go = (options: AgentOptions, page = "/go-away") => new Agent({
+    llm: scriptedModel([() => act({ action: "navigate", url: base + page }), () => act({ action: "finish", answer: "done" })]),
+    headless: true, policy: DEFAULT_POLICY, maxSteps: 3, allowDomains: ["127.0.0.1"], screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-rf-")), ...options,
+  }).run("go");
+
+  it("is stopped before that site hears from the browser", async () => {
+    const result = await go({ nonInteractive: true });
+    expect(visited).not.toContain("localhost /landed");
+    expect(result.violation).toMatchObject({ stage: "network" });
+    expect(result.violation?.url).toContain("//localhost:");
+  });
+
+  it("is opened once after a yes", async () => {
+    const asked: string[] = [];
+    const result = await go({ approve: yes(asked) });
+    expect(asked[0]).toMatch(/^Allow opening http:\/\/localhost:\d+\/landed once\?$/);
+    expect(visited.filter((v) => v === "localhost /landed")).toHaveLength(1);
+    expect(result.success).toBe(true);
+  });
+
+  it("does not matter in a frame, as before", async () => {
+    const result = await go({ nonInteractive: true }, "/framed");
+    expect(result.success).toBe(true);
+    expect(visited).toContain("localhost /landed");
   });
 });
 

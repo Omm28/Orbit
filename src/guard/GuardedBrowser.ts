@@ -42,7 +42,7 @@ export async function openGuardedBrowser(policy: SafetyPolicy, options: { headle
     removeProfile();
   };
   try {
-    await requests.watch(context.browser()!);
+    await guard.watch(context.browser()!);
     await guard.install(context);
     return { endpoint: `http://127.0.0.1:${await debuggingPort(profile)}`, context, guard, close };
   } catch (err) {

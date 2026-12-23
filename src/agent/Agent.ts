@@ -216,7 +216,7 @@ export class Agent {
         (text) => secrets.mask(text),
       ));
       requests = navigationGuard.requests;
-      await requests?.watch(this.browser.getBrowser());
+      await navigationGuard.watch(this.browser.getBrowser());
       await navigationGuard.install(context);
       pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);
 

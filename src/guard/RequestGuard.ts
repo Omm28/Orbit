@@ -81,10 +81,9 @@ export class RequestGuard {
   }
 
   /** Guards the last door of the browser. Once per browser; without it only what pages send is seen. */
-  async watch(browser: Browser): Promise<void> {
-    if (this.rules.mode === "off") return;
+  async watch(browser: Browser, mayRedirectTo?: (url: string) => boolean): Promise<void> {
     this.watching = true;
-    await watchLastDoor(browser, (leaving) => this.leaving(leaving));
+    await watchLastDoor(browser, { decide: (leaving) => this.leaving(leaving), mayRedirectTo });
   }
 
   /** Says what is about to happen in the browser; decides how an unknown request is judged. */

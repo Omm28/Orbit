@@ -7,6 +7,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Agent, AgentOptions } from "../../src/agent/Agent";
+import { DEFAULT_POLICY } from "../../src/agent/Policy";
 import { act, idOf, scriptedModel } from "../support/scriptedModel";
 
 const received: string[] = [];
@@ -51,7 +52,7 @@ async function clickGo(page: string, options: AgentOptions = {}, extra: object[]
     ...extra.map((a) => () => act(a)),
     () => act({ action: "finish", answer: "done" }),
   ]);
-  return new Agent({ llm, headless: true, maxSteps: 6, allowDomains: ["127.0.0.1"], screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-rg-")), ...options }).run("go");
+  return new Agent({ llm, headless: true, policy: DEFAULT_POLICY, maxSteps: 6, allowDomains: ["127.0.0.1"], screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), "orbit-rg-")), ...options }).run("go");
 }
 
 describe("the request guard, whatever the button says", () => {

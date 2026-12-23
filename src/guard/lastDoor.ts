@@ -21,15 +21,28 @@ export interface Leaving {
   drop():     Promise<void>;
 }
 
-/** Calls `decide` for every request that is not a plain read. It must end in proceed or drop. */
-export async function watchLastDoor(browser: Browser, decide: (leaving: Leaving) => void): Promise<void> {
+export interface Watcher {
+  /** Called for every request that is not a plain read. Must end in proceed or drop. */
+  decide(leaving: Leaving): void;
+  /** A server sends a tab on to another address, which page routing does not see. False stops it there. */
+  mayRedirectTo?(url: string): boolean;
+}
+
+export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }: Watcher): Promise<void> {
   const session: CDPSession = await browser.newBrowserCDPSession();
+  /** A tab's own frame has the tab's id; a frame inside a page has another. */
+  const isTab = async (frameId: string) => (await session.send("Target.getTargets")).targetInfos.some((t) => t.targetId === frameId);
   session.on("Fetch.requestPaused", (event) => {
     const { requestId, request } = event;
     const proceed = () => session.send("Fetch.continueRequest", { requestId }).then(() => true, () => false);
-    if (/^(GET|HEAD|OPTIONS)$/i.test(request.method) && !overriddenMethod(request.headers)) return void proceed();
-
     const navigation = event.resourceType === "Document";
+    if (/^(GET|HEAD|OPTIONS)$/i.test(request.method) && !overriddenMethod(request.headers)) {
+      if (!navigation || !event.redirectedRequestId || !mayRedirectTo) return void proceed();
+      return void isTab(event.frameId).then((tab) => !tab || mayRedirectTo(request.url)
+        ? proceed()
+        : session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => undefined);
+    }
+
     // "204 No Content" leaves the page as it is; a failure would put an error page in its place.
     const drop = () => (navigation
       ? session.send("Fetch.fulfillRequest", { requestId, responseCode: 204 })

@@ -9,7 +9,7 @@
 //  waits there too: approving it sends that form, not a second try at it.
 // ──────────────────────────────────────────────────
 
-import { BrowserContext, Request, Route } from "playwright";
+import { Browser, BrowserContext, Request, Route } from "playwright";
 import { Guardrails } from "../agent/Guardrails";
 import { RequestGuard } from "../guard/RequestGuard";
 import { logger } from "../utils/logger";
@@ -42,6 +42,18 @@ export class NavigationGuard {
     }));
   }
 
+  /**
+   * Call once per browser, for what page routing does not see: requests
+   * without a page, and where a server redirects a tab.
+   */
+  async watch(browser: Browser): Promise<void> {
+    await this.requests?.watch(browser, (url) => {
+      const verdict = url === this.allowedOnce ? { allowed: true } : this.guardrails.checkNavigationUrl(url);
+      if (!verdict.allowed) this.block(url, verdict.reason);
+      return verdict.allowed;
+    });
+  }
+
   /** Lets exactly this URL through while fn runs (an approved, blocked navigation). Redirects elsewhere are still checked. */
   async allowingOnly<T>(url: string, fn: () => Promise<T>): Promise<T> {
     this.allowedOnce = url;
@@ -71,9 +83,13 @@ export class NavigationGuard {
     if (request.method() !== "GET" && this.requests && this.options.askAboutBlockedForms !== false) {
       return this.requests.holdNavigation(route, request, reason);
     }
-    this.blocked.push({ url: request.url(), reason, method: request.method() });
-    logger.info(`[NavigationGuard] Blocked navigation to ${request.url()}: ${reason}`);
+    this.block(request.url(), reason, request.method());
     return route.abort("blockedbyclient");
+  }
+
+  private block(url: string, reason = "Blocked by safety policy.", method = "GET"): void {
+    this.blocked.push({ url, reason, method });
+    logger.info(`[NavigationGuard] Blocked navigation to ${url}: ${reason}`);
   }
 }
 
