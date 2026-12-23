@@ -173,7 +173,8 @@ export class AgentRun {
     const { browser, pageManager, planner, executor, checkpoints, navigationGuard, recorder } = this.parts;
 
     if (failures > maxRetries + 1) {
-      if (isNonInteractive(nonInteractive)) {
+      // With an approve callback and no terminal, stdin is not a person: in the MCP server it is the protocol.
+      if (isNonInteractive(nonInteractive) || (this.settings.approve && !process.stdin.isTTY)) {
         throw new Error(`Stuck: ${failures} steps in a row failed. Last error: ${this.lastError ?? "unknown"}`);
       }
       logger.warn(`${failures} steps in a row failed. Waiting for the user to fix the page.`);

@@ -2,12 +2,13 @@
 //  Orbit – MCP server
 //  Exposes Orbit as one tool, "browse", so other agents (Claude Desktop,
 //  Cursor, any MCP client) can hand it a browser task. The same guardrails
-//  apply, and nobody is there to approve a blocked action, so blocked
-//  actions are always refused.
+//  apply. A blocked action is asked about in the client when it can show a
+//  form (MCP elicitation); otherwise nobody can approve it and it is refused.
 // ──────────────────────────────────────────────────
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { canElicit, elicitApproval } from "../guard/approval";
 import { Agent, AgentOptions, summarizeResult } from "../agent/Agent";
 
 export type AgentFactory = (options: AgentOptions) => Pick<Agent, "run">;
@@ -31,8 +32,8 @@ export type OrbitMcpServer = McpServer & { idle(): Promise<void> };
 const BROWSE_DESCRIPTION =
   "Carry out a task in a real web browser (Chromium) and return the result. " +
   "Give a complete instruction including the starting URL, e.g. \"Go to https://en.wikipedia.org/wiki/Playwright_(software) " +
-  "and find who develops it\". Navigation is limited to the domains in Orbit's safety policy, and payment, " +
-  "account-deletion and similar actions are blocked. Pass outputSchema (a JSON Schema) to get structured data back.";
+  "and find who develops it\". Navigation is limited to the domains in Orbit's safety policy, and orders, payments, " +
+  "deletions and similar actions need the user's approval. Pass outputSchema (a JSON Schema) to get structured data back.";
 
 export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpServer {
   const makeAgent = options.makeAgent ?? ((o: AgentOptions) => new Agent(o));
@@ -56,8 +57,11 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
     },
     async ({ task, maxSteps, outputSchema }) => {
       const run = queue.then(async () => {
-        // Nobody can answer an approval prompt here: blocked actions are refused.
-        const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, nonInteractive: true });
+        // Without a client that can ask its user, blocked actions are refused.
+        const approval = canElicit(server.server)
+          ? { nonInteractive: false, approve: elicitApproval(server.server) }
+          : { nonInteractive: true };
+        const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, ...approval });
         const result = await agent.run(task, { outputSchema });
         // A client may close the server as soon as it has the result.
         const sent = result.traceId && options.afterRun ? await options.afterRun(result.traceId) : true;

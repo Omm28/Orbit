@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createOrbitMcpServer, AgentFactory, OrbitMcpOptions } from "../../src/mcp/server";
 import { SafetyViolation } from "../../src/agent/SafetyViolation";
@@ -111,5 +112,34 @@ describe("MCP server", () => {
     expect((first.content as any)[0].text).toMatch(/browser crashed/);
     const second = await client.callTool({ name: "browse", arguments: { task: "go" } });
     expect(second.isError).toBe(false);
+  });
+});
+
+describe("browse and approvals", () => {
+  const seen: any[] = [];
+  const factory: AgentFactory = (o) => { seen.push(o); return { run: async () => { await o.approve?.("Send it?"); return ok(); } }; };
+
+  it("refuses for a client that cannot ask its user", async () => {
+    const client = await connect(factory);
+    await client.callTool({ name: "browse", arguments: { task: "t" } });
+    expect(seen.pop()).toMatchObject({ nonInteractive: true });
+  });
+
+  it.each([
+    [{ action: "accept" as const, content: { send: true } }, true],
+    [{ action: "accept" as const, content: { send: false } }, false],
+    [{ action: "accept" as const, content: {} }, false],
+    [{ action: "decline" as const }, false],
+    [{ action: "cancel" as const }, false],
+  ])("asks a client that can: %j", async (reply, expected) => {
+    let answered: boolean | undefined;
+    const server = createOrbitMcpServer({ makeAgent: (o) => ({ run: async () => { answered = await o.approve!("Send it?"); return ok(); } }) });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "test", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    client.setRequestHandler(ElicitRequestSchema, (r) => { expect(r.params.message).toBe("Send it?"); return reply; });
+    await client.connect(clientSide);
+    await client.callTool({ name: "browse", arguments: { task: "t" } });
+    expect(answered).toBe(expected);
   });
 });

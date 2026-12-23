@@ -1,0 +1,117 @@
+// ──────────────────────────────────────────────────
+//  Orbit – The guard as an MCP server
+//    orbit guard                          guards Playwright MCP
+//    orbit guard -- <command> [args]      guards another browser MCP server
+//
+//  Starts a guarded browser, starts the other server connected to it
+//  (--cdp-endpoint), and passes its tools through unchanged. Your agent
+//  drives as before; what it makes the browser send goes through Orbit.
+// ──────────────────────────────────────────────────
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { CallToolRequestSchema, CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { logger } from "../utils/logger";
+import { ANSWER_TIMEOUT_MS, Ask, canElicit, elicitApproval } from "./approval";
+import { GuardedBrowser } from "./GuardedBrowser";
+import { Phase } from "./effects";
+
+/**
+ * Tools that are kept from the agent. They run code in the other server's
+ * own process, where a request can be sent without the browser, and so
+ * without the guard.
+ */
+const UNGUARDABLE = /run_code|run_playwright|cdp_(send|command)/i;
+
+/** What a tool makes the browser do. The rest only look. */
+function phaseOf(tool: string): Phase | undefined {
+  if (/navigate|goto|reload|tabs/i.test(tool)) return "load";
+  if (/click|type|press|key|fill|select|hover|drag|drop|upload|evaluate|dialog|check|submit|mouse|touch|act/i.test(tool)) return "input";
+  return undefined;
+}
+
+/** A page can send its order a moment after the click has returned. */
+const SETTLE_MS = 400;
+
+export interface GuardServerOptions {
+  browser: GuardedBrowser;
+  /** Connects to the server being guarded. */
+  downstream: Transport;
+  /** How to ask when the MCP client has no forms. Without it, the answer is no. */
+  fallbackAsk?: Ask;
+  version: string;
+}
+
+export async function createGuardServer({ browser, downstream, fallbackAsk, version }: GuardServerOptions): Promise<Server> {
+  const { guard } = browser;
+  const client = new Client({ name: "orbit-guard", version });
+  await client.connect(downstream);
+
+  const server = new Server({ name: "orbit-guard", version }, {
+    capabilities: { tools: {} },
+    instructions: "A browser whose outgoing requests are guarded by Orbit. When an action would send an order, a payment, a deletion or another change, the user is asked first. If a result says the user refused, do not try another way: tell the user.",
+  });
+
+  server.setRequestHandler(ListToolsRequestSchema, async (request) => {
+    const listed = await client.listTools(request.params);
+    return { ...listed, tools: listed.tools.filter((t) => !UNGUARDABLE.test(t.name)) };
+  });
+
+  // One tool at a time: an answer must belong to the action that caused the question.
+  let turn: Promise<unknown> = Promise.resolve();
+  server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const run = turn.then(() => call(request.params.name, request.params.arguments));
+    turn = run.catch(() => undefined);
+    return run;
+  });
+
+  async function call(name: string, args?: Record<string, unknown>): Promise<CallToolResult> {
+    if (UNGUARDABLE.test(name)) {
+      return { isError: true, content: [{ type: "text", text: `Orbit does not allow ${name}: it could send requests outside the guarded browser.` }] };
+    }
+    const notes: string[] = [];
+    // Something a page sent since the last tool ran is answered first.
+    await answerHeld(notes);
+    guard.takeBlocked();
+    const phase = phaseOf(name);
+    if (phase) guard.requests.enter(phase);
+
+    let finished = false;
+    const result = (client.callTool({ name, arguments: args }, undefined, { timeout: ANSWER_TIMEOUT_MS }) as Promise<CallToolResult>)
+      .catch((err): CallToolResult => ({ isError: true, content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }] }))
+      .finally(() => { finished = true; });
+    // The tool may be waiting for the very request that is held, so ask while it runs.
+    while (!finished) {
+      await answerHeld(notes);
+      await Promise.race([result, new Promise((resolve) => setTimeout(resolve, 50))]);
+    }
+    if (phase) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await answerHeld(notes);
+
+    for (const blocked of guard.takeBlocked()) notes.push(`Stopped before loading ${blocked.url}: ${blocked.reason}`);
+    const answer = await result;
+    // First, so an error or a long page snapshot does not bury it.
+    return notes.length ? { ...answer, content: [{ type: "text", text: `[Orbit] ${notes.join("\n[Orbit] ")}` }, ...(answer.content ?? [])] } : answer;
+  }
+
+  async function answerHeld(notes: string[]): Promise<void> {
+    for (let held = guard.requests.next; held; held = guard.requests.next) {
+      const ask = canElicit(server) ? elicitApproval(server) : fallbackAsk;
+      const yes = ask ? await ask(held.question).catch(() => false) : false;
+      if (yes) {
+        const sent = await held.send();
+        notes.push(sent ? `The user approved this and it was sent. ${held.reason}` : `The user approved this, but the page had stopped waiting, so nothing was sent. ${held.reason}`);
+      } else {
+        await held.refuse();
+        notes.push(ask
+          ? `NOT SENT: the user refused. ${held.reason}. Do not try another way; ask the user what to do.`
+          : `NOT SENT: there is no way to ask the user here. ${held.reason}. Tell the user, so they can do this step themselves.`);
+      }
+      logger.info(`[Guard] ${notes[notes.length - 1]}`);
+    }
+  }
+
+  server.onclose = () => { void client.close(); };
+  return server;
+}
