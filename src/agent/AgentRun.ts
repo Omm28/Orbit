@@ -28,6 +28,8 @@ import { Secrets } from "./secrets";
 
 /** How many guardrails one action may be approved past before Orbit stops asking. */
 const MAX_APPROVALS = 3;
+/** How many paused requests one action may send, each with its own yes. Real flows send a handful. */
+const MAX_REQUESTS = 25;
 
 export interface RunSettings {
   maxSteps:             number;
@@ -129,7 +131,7 @@ export class AgentRun {
       }
 
       const activeSubtask = planner.getActiveSubtask();
-      this.snapshot = await pageManager.snapshot(activeSubtask);
+      this.snapshot = await this.look(activeSubtask);
       recorder?.startStep(step, this.view(this.snapshot));
       telemetry?.stepPage(this.view(this.snapshot), activeSubtask);
       this.page = await pageManager.getPage().catch(() => null);
@@ -159,6 +161,18 @@ export class AgentRun {
     this.lastError = `Reached the step limit (${this.settings.maxSteps}) without finishing`;
   }
 
+  /** The page as it is now. If it is paused on something it wants to send by itself, that is answered first. */
+  private async look(activeSubtask?: string): Promise<PageSnapshot> {
+    const { executor } = this.parts;
+    for (;;) {
+      const snapshot = await executor.look(activeSubtask);
+      if (snapshot) return snapshot;
+      const nothing: AgentAction = { action: "finish", answer: "" };
+      const held = executor.heldRequest(nothing);
+      if (held) await this.resolveViolations(nothing, this.snapshot, held, activeSubtask, undefined, "the page sends something by itself");
+    }
+  }
+
   // ── Recovery ────────────────────────────────────
 
   /**
@@ -181,7 +195,7 @@ export class AgentRun {
       await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...");
       this.note("Stuck: paused for the user to fix the page by hand.");
       this.consecutiveFailures = 0;
-      this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+      this.snapshot = await this.look(planner.getActiveSubtask());
       this.lastResult = { status: "success" };
       return true;
     }
@@ -193,6 +207,8 @@ export class AgentRun {
       logger.warn(`${failures} steps in a row failed. Refreshing the page.`);
       this.note(`${failures} failures in a row: refreshed the page.`);
       const refreshed = await executor.run({ action: "refresh" }, this.snapshot);
+      // Refreshing the answer to a form sends the form again. That was Orbit's idea, not the user's: no.
+      if (refreshed.violation?.stage === "request") await executor.refuseHeldRequest();
       if (refreshed.snapshot) this.snapshot = refreshed.snapshot;
       // One more failure goes on to the stuck check above.
       this.consecutiveFailures++;
@@ -401,8 +417,12 @@ export class AgentRun {
     let result = first;
     let approved = false;
 
+    // A request needs its own yes each time, so those do not use up the limit
+    // that keeps one action from being repeated forever.
+    let requests = 0;
     for (let round = 0; result.violation; round++) {
       const violation = result.violation;
+      if (violation.stage === "request" && ++requests <= MAX_REQUESTS) round--;
       logger.info(`Guardrail (${violation.stage}): ${violation.reason}`);
       progress.action(stepLabel, text, "blocked");
       progress.detail(violation.reason, "red");
@@ -413,8 +433,8 @@ export class AgentRun {
         : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
         : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
-      const tooMany = round >= MAX_APPROVALS;
-      if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
+      const tooMany = violation.stage === "request" ? requests > MAX_REQUESTS : round >= MAX_APPROVALS;
+      if (tooMany) progress.detail(`Not run: this one action has already been approved ${violation.stage === "request" ? MAX_REQUESTS : MAX_APPROVALS} times, which is the limit.`);
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
       let yes: boolean | { error: unknown } = false;
@@ -459,7 +479,7 @@ export class AgentRun {
       } else if (violation.stage === "network" && violation.url) {
         // The action already ran; only its navigation was stopped. Let that
         // one navigation through (see Executor.allowNavigation).
-        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask, actionApproved: approved });
+        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { activeSubtask });
       } else {
         result = await executor.run(action, snapshot, { approved: true, activeSubtask });
       }

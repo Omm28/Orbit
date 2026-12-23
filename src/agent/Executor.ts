@@ -75,48 +75,23 @@ export class Executor {
    * is let through, and the page it ends on is still checked: a server-side
    * redirect from it (which routing cannot see) is caught there.
    *
-   * A GET is loaded directly rather than repeating the action, which has
-   * already run (a click that saved something and then navigated must not
-   * run twice). A form POST never reached the server, so the action itself
-   * is repeated to send it; loading the URL with GET would drop the form.
-   * The block left Chromium's error page in place of the form, so Orbit
-   * goes back to it first, and sends it only if it is the same form with
-   * the same values the user saw when they approved.
+   * It is loaded directly rather than by repeating the action, which has
+   * already run: a click that saved something and then navigated must not
+   * run twice. A blocked form never comes here; it waits in the request
+   * guard, and approving it sends that very form.
    */
   async allowNavigation(
     blocked: { url: string; method?: string },
-    original: { action: AgentAction; snapshot: PageSnapshot },
-    opts: { activeSubtask?: string; actionApproved?: boolean } = {},
+    opts: { activeSubtask?: string } = {},
   ): Promise<StepResult> {
-    const isGet = (blocked.method ?? "GET").toUpperCase() === "GET";
-    const action: AgentAction = isGet ? { action: "navigate", url: blocked.url } : original.action;
-    let snapshot: PageSnapshot = { url: "", title: "", elements: [] };
-    if (!isGet) {
-      const restored = await this.backToForm(original.snapshot, original.action, opts.activeSubtask);
-      if (!restored) {
-        return { action, error: "Could not get back to the form after the block, so it was not sent. Ask for this step again." };
-      }
-      snapshot = restored;
+    const action: AgentAction = { action: "navigate", url: blocked.url };
+    if ((blocked.method ?? "GET").toUpperCase() !== "GET") {
+      return { action, error: "The page tried to send a form there. It was stopped, and opening the address without the form would not do the same." };
     }
-    // Only this URL is let through. A repeated POST skips the pre-action
-    // check only if the user already approved that action.
-    const run = () => this.execute(action, snapshot, {
-      checkBefore: !isGet && !opts.actionApproved, approved: true, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
+    const run = () => this.execute(action, { url: "", title: "", elements: [] }, {
+      checkBefore: false, approved: true, allowedUrl: blocked.url, activeSubtask: opts.activeSubtask,
     });
     return this.navigationGuard ? this.navigationGuard.allowingOnly(blocked.url, run) : run();
-  }
-
-  /** Leaves the error page a blocked POST left behind; returns the form page if it is unchanged. */
-  private async backToForm(before: PageSnapshot, action: AgentAction, activeSubtask?: string): Promise<PageSnapshot | undefined> {
-    const page = await this.pageManager.getPage();
-    if (page.url().startsWith("chrome-error://")) {
-      await page.goBack({ waitUntil: "domcontentloaded", timeout: 10_000 }).catch(() => null);
-    }
-    const now = await this.pageManager.snapshot(activeSubtask);
-    if ("orbitId" in action && !sameElement(before, now, action.orbitId)) return undefined;
-    const valueOf = (s: PageSnapshot, id: number) => s.elements.find((e) => e.orbitId === id)?.value;
-    const sameValues = before.elements.every((e) => e.value === undefined || valueOf(now, e.orbitId) === e.value);
-    return sameValues ? now : undefined;
   }
 
   private async execute(
@@ -141,7 +116,6 @@ export class Executor {
     for (const stale of this.navigationGuard?.takeBlocked() ?? []) {
       logger.warn(`[NavigationGuard] The page tried to navigate to ${stale.url} on its own; it was blocked.`);
     }
-
 
     const safety = checkBefore ? this.guardrails.check(action, currentSnapshot) : { allowed: true } as const;
     if (!safety.allowed) {
@@ -224,10 +198,31 @@ export class Executor {
     await Promise.race([done, requests.navigationHeld()]);
   }
 
-  /** The user said no to the paused request. */
+  /** The user said no to the paused request. Anything else that is waiting belongs to the same action and goes with it. */
   async refuseHeldRequest(): Promise<void> {
-    await this.navigationGuard?.requests?.next?.refuse();
-    await this.unfinished;
+    const requests = this.navigationGuard?.requests;
+    // The page may send its next request as soon as this one is refused.
+    for (let i = 0; requests?.next && i < 20; i++) {
+      await requests.refuseAll();
+      await this.settled();
+    }
+  }
+
+  /** Waits for the browser work that a paused request interrupted, unless the page is paused again. */
+  private async settled(): Promise<void> {
+    await Promise.race([this.unfinished, this.navigationGuard?.requests?.navigationHeld()]);
+  }
+
+  /** The page as it is now, or undefined when it is paused on a request that needs an answer first. */
+  async look(activeSubtask?: string): Promise<PageSnapshot | undefined> {
+    let snapshot: PageSnapshot | undefined;
+    let failure: { error: unknown } | undefined;
+    await this.unlessPageIsHeld(async () => {
+      try { snapshot = await this.pageManager.snapshot(activeSubtask); } catch (error) { failure = { error }; }
+    });
+    if (this.navigationGuard?.requests?.next?.navigation) return undefined;
+    if (failure) throw failure.error;
+    return snapshot;
   }
 
   /** A block for a request that was already waiting before this action, if there is one. */
@@ -250,17 +245,26 @@ export class Executor {
   ): Promise<StepResult> {
     const { action, snapshot: before } = original;
     const requests = this.navigationGuard?.requests;
-    const sent = await requests?.next?.send();
+    const held = requests?.next;
+    const sent = await held?.send();
     if (!sent) return { action, error: "The page had stopped waiting for this request, so it was not sent. Nothing was changed." };
 
-    await this.unfinished;
+    await this.settled();
     let snapshot = before;
     let screenshotPath: string | undefined;
     await this.unlessPageIsHeld(async () => {
-      const page = await this.pageManager.getPage();
-      await page.waitForTimeout(500);
-      snapshot = await this.pageManager.snapshot(opts.activeSubtask);
-      screenshotPath = await this.pageManager.takeScreenshot().catch(() => undefined);
+      // It has been sent: whatever goes wrong with looking at the page now (a
+      // payment window that closes itself) does not make it a failed step.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          snapshot = await this.pageManager.snapshot(opts.activeSubtask);
+          screenshotPath = await this.pageManager.takeScreenshot().catch(() => undefined);
+          return;
+        } catch (err) {
+          logger.info(`Could not look at the page after sending: ${err instanceof Error ? err.message.split("\n")[0] : err}`);
+        }
+      }
     });
     if (violation.beforeAction) {
       if (action.action === "finish") return this.heldRequest(action) ?? { action, snapshot };
@@ -272,7 +276,7 @@ export class Executor {
 
     const result: StepResult = { action, snapshot, screenshotPath };
     const blocked = this.navigationGuard?.takeBlocked()[0];
-    const after = this.guardrails.checkPostAction(action, snapshot, { before, approved: true });
+    const after = this.guardrails.checkPostAction(action, snapshot, { before, approved: true, allowedUrl: held!.url });
     const next = requests?.next;
     if (blocked) result.violation = new SafetyViolation("network", `Stopped before loading: ${blocked.reason}`, blocked.url, blocked.method);
     else if (next) result.violation = new SafetyViolation("request", next.reason, next.url, next.method, next.question);
