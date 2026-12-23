@@ -8,6 +8,7 @@
 //  Pure functions; RequestGuard does the holding.
 // ──────────────────────────────────────────────────
 
+import { createHash } from "crypto";
 import { normalizeWords } from "../agent/Guardrails";
 
 export interface OutgoingRequest {
@@ -20,6 +21,8 @@ export interface OutgoingRequest {
   unreadable?:  boolean;
   /** Sent with sendBeacon or <a ping>: the page can never see an answer, so it is almost always usage data. */
   beacon?:      boolean;
+  /** The operation, when a header names it (Next-Action, SOAPAction) and the address says nothing. */
+  action?:      string;
   /** The method the server will act on, when a header names another one than the request's own. */
   override?:    string;
 }
@@ -67,7 +70,7 @@ const TELEMETRY = [
 ];
 /** The last part of an address that only collects usage data. "events" alone could be a calendar, so it needs company. */
 const USAGE = /\b(analytics|telemetry|beacon|collect|collector|rum|metrics|csp report|web vitals|pageviews?|impressions?|heartbeat|ping)$/;
-const USAGE_FEED = /\b(analytics|telemetry|tracking|logging|metrics)\b.*\b(messages?|events?|batch|log|logs|track|hits?|stats)$/;
+const USAGE_FEED = /\b(analytics|telemetry|(?<!\b(time|order|parcel|package|expense|habit|shipment) )tracking|logging|metrics)\b.*\b(messages?|events?|batch|log|logs|track|hits?|stats)$/;
 
 /*
  * The rules below look at the last part of the address (ids left out), because
@@ -76,19 +79,33 @@ const USAGE_FEED = /\b(analytics|telemetry|tracking|logging|metrics)\b.*\b(messa
  */
 
 /** Only reads or checks something. */
-const READS = /^(((multi|product|site|full text|quick|advanced|global)? ?m?search( [a-z]+)?)|query|(auto)?suggest(ions?)?|auto ?complete|typeahead|filter|lookup|find|list|poll|validate|validation|check|estimate|preview|calculate|availability|draft|autosave|(get|fetch|find|list|load|search|validate|check|calculate) .+|.+ (search|lookup|autocomplete|suggestions|validate|validation|availability))$/;
+const READS = new RegExp(`^(${[
+  "((multi|product|site|full text|quick|advanced|global|web)? ?m?search( [a-z]+)?)", "quer(y|ies)", "run query", "(auto)?suggest(ions?)?", "auto ?complete", "typeahead",
+  "filter", "lookup", "find", "list", "validate", "validation", "check", "estimate", "preview", "calculate", "availability", "draft", "autosave", "read( group)?", "listen channel",
+  "(get|fetch|load|search|validate|calculate) .+", "find .+", "list [a-z ]*s", "query .+",
+  "check (.+ )?(availability|exists?|emails?|usernames?|names?|stock|status|price|prices|coupon|zip|postcode|address|eligibility|inventory|delivery|shipping|session|auth|version|updates?)",
+  ".+ (search|lookup|autocomplete|suggestions|validate|validation|availability)",
+].join("|")})$`);
+/** Look like the above, and are not: checking in, topping up a wallet, saving a search. */
+const NOT_READS = /^(load (money|funds|cash|credits?|wallet|balance|card)|find (and )?replace|get (premium|pro|plus|started|access|paid|it now)|(set|save|update|add|create|delete|remove|edit|change|toggle|enable|disable|clear|store|put|reset|mark|new|submit|apply)( .+)?)$/;
+/** Say what is done only together with what they are done to: /products/list reads, /api/list does not have to. */
+const NEEDS_NOUN = /^(list|validate|validation|check|read)$/;
+/** Operations of well-known site software that only read, or refresh what is on screen. */
+const READ_CALLS = /^(heartbeat|eth (call|get .+|estimate gas|block number|chain id|gas price)|(conversations|users|channels|files|team|emoji) (history|list|info|replies|members|view)|sync record values.*|get refreshed fragments|update order review)$/;
 /** Where "filter" and the like are a setting that is saved, not a look at a list. */
 const SAVED = /\b(settings?|preferences?|rules?|config|configuration|mail|webhooks?|admin)\b/;
 const SIGN_IN = /^(((user|users|member|account) )?(login|log in|signin|sign in|logout|log out|signout|sign out)|sessions?|authenticate|auth|token|refresh( token)?|csrf( token)?|otp|verify( otp| code| password)?|sso|saml2?|acs|signin oidc)$/;
 /** The steps inside a sign-in: /login/password. */
+/** Set a password or make a key rather than use one. */
+const NEW_SECRET = /\b(new|current|old|repeat|confirm(ation)?|change)\b.*\bpass(word|code)\b|\bpass(word|code)\b.*\b(new|confirm(ation)?|repeat)\b/;
 const SIGN_IN_STEP = /^(submit|password|identifier|email|username|verify|check|start|begin|finish|options|callback|step ?\d*|\d)$/;
 const CART = /\b(carts?|basket|bag|wishlists?|favou?rites?)\b/;
 const CART_STEP = /^((add|update|remove|delete|change|clear|increase|decrease|set)( .*)?|(line )?items?|lines?|products?|entries|quantity|qty|(.* )?(carts?|basket|bag|wishlists?|favou?rites?)( (add|update|remove|clear|items?|js))?)$/;
 
 /** Path words that name the effect, strongest first. */
 const KINDS: [EffectKind, RegExp][] = [
-  ["payment",  /\b(pay|payments?|charge|charges|transfers?|withdraw|withdrawal|payout|donate|donations?|refund|billing|invoice)\b/],
-  ["order",    /\b(orders?|\w*(place|submit|create|confirm|complete)order|checkout\w*|check out|purchases?|buy|place order|book|bookings?|reserve|reservations?|subscribe|subscriptions?|bestell(ung|en)|kaufen|commander|commande|acheter|comprar|compra|pedido|ordine|acquista)\b/],
+  ["payment",  /\b(pay|payments?|charge|charges|transfers?|withdraw|withdrawal|payout|donate|donations?|refund|billing|invoices?)\b/],
+  ["order",    /\b(orders?|\w*(place|submit|create|confirm|complete)order|submit for completion|checkout\w*|check out|purchases?|buy|place order|book|bookings?|reserve|reservations?|subscribe|subscriptions?|bestell(ung|en)|kaufen|commander|commande|acheter|comprar|compra|pedido|ordine|acquista)\b/],
   ["deletion", /\b(delete|destroy|remove|deactivate|terminate|close account|wipe|purge|cancel|unsubscribe)\b/],
   ["permission", /\b(authorize|authorise|consent|grant|approve|permissions?)\b/],
   ["message",  /\b(send|messages?|mail|email|publish|(create|submit|new|add) posts?|comments?|reply|share|invite|tweet)\b/],
@@ -97,8 +114,14 @@ const KINDS: [EffectKind, RegExp][] = [
 const POSTS = /^posts?$/;
 
 /** Fields that say what a request is for: {"action":"placeOrder"}, _method=delete, operationName. */
-const INTENT_KEYS = /^(action|_?method|op|operation|operationname|fb_api_req_friendly_name|intent|cmd|command|mutation|step)$/i;
-const OPERATION_NAME = /^(operationname|fb_api_req_friendly_name)$/i;
+const INTENT_KEYS = /^(_?action|wc-ajax|_?method|op|operation|operationname|fb_api_req_friendly_name|intent|cmd|command|mutation|step)$/i;
+const OPERATION_NAME = /^(operationname|persistedqueryname|fb_api_req_friendly_name)$/i;
+/** Of INTENT_KEYS, those whose value is the whole operation and not a part of it. */
+const WHOLE_INTENT = /^(_?action|wc-ajax|method|cmd|command|operation)$/i;
+/** Fields that tell operations apart by an id or a code. */
+const OPERATION_ID = /^(doc_?id|query_?(id|hash)|sha256hash|rpcids|type|__eventtarget)$/i;
+/** A button that orders at once, whatever page it is on. */
+const ORDERS_NOW = /\b((place|submit|confirm|complete|create) (the |my )?order|buy now|pay now)\b/;
 
 /** Decides whether to hold a request until the user has seen it. */
 export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRules = {}): Verdict {
@@ -134,39 +157,95 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   if (post && !graphql && operations.length && partsNamed && operations.every((name) => /^(get|fetch|find|list|load|search)\b|\bquery$/.test(name) && !/\bmutation\b/.test(name))) {
     return pass("it is a GraphQL query");
   }
-  const intentKind = kindOf(`${intents} / ${graphql?.name ?? ""}`, rules);
-  const inCart = graphql && /\b(add|update|remove)\b.*\b(cart|basket|bag|wishlist)\b/.test(graphql.name) && intentKind !== "order" && intentKind !== "payment";
-  if (inCart) return pass("it changes the cart, which can be undone");
+  // The one thing asked of a do-everything address (admin-ajax.php, a JSON-RPC server).
+  const whole = named.filter((f) => WHOLE_INTENT.test(lastKey(f.key)) && !/^(get|post|call|execute)$/i.test(f.value)).map((f) => normalizeWords(f.value));
+  if (post && !graphql && whole.length && !hasPaymentFields(fields)) {
+    if (whole.every((name) => / |^heartbeat$/.test(name) && reads(name) && (READ_CALLS.test(name) || !kindOf(name, rules)))) return pass("it looks something up");
+    if (whole.every((name) => /^(woocommerce )?add to cart$/.test(name))) return pass("it changes the cart, which can be undone");
+  }
+  const intentKind = kindOf(`${intents} / ${graphql?.names.join(" / ") ?? ""}`, rules);
+  // One harmless part does not speak for the others.
+  const inCart = graphql?.fields.length && graphql.fields.every((name) => CART.test(name) && /\b(add|update|remove|create|lines?|items?)\b/.test(name)) && intentKind !== "order" && intentKind !== "payment";
+  if (inCart && !hasPaymentFields(fields)) return pass("it changes the cart, which can be undone");
   if (intentKind) return hold(intentKind, "of the operation it names");
+  if ((graphql || operations.length) && hasPaymentFields(fields)) return hold("payment", "it carries payment details");
   // Whatever address it goes to, a mutation is not a lookup.
-  if (graphql) return /^(login|log in|sign in|logout|log out|sign out|refresh token)\b/.test(graphql.name) ? pass("it signs in or out") : unknown();
+  if (graphql) return graphql.fields.length && graphql.fields.every((name) => /^(login|log in|sign in|logout|log out|sign out|refresh token)$/.test(name)) ? pass("it signs in or out") : unknown();
   if (operations.length) return unknown();
 
+  if (fields.some((f) => ORDERS_NOW.test(normalizeWords(lastKey(f.key))))) return hold("order", "of the button it names");
+
+  // Some frameworks send everything to the address of the page, and name what is to be done elsewhere.
+  const pageAction = actionOnPage(request, url, fields);
   const segments = decode(url.pathname).split("/").filter((part) => part && !isId(part)).map(normalizeWords).filter(Boolean);
+  // Signing in is the one thing a sign-in page's own action can be recognised by: it carries a password.
+  if (post && pageAction === UNNAMED && SIGN_IN.test(segments[segments.length - 1] ?? "") && fields.some((f) => /\bpassword\b/.test(normalizeWords(f.key))) && !setsSecret(fields)) return pass("it signs in or out");
+  if (pageAction) segments.push(pageAction);
   const path = segments.join(" ");
   const last = segments[segments.length - 1] ?? "";
   // tRPC sends several calls in one: order.create,coupon.validate is as serious as the first.
   const calls = decode(url.pathname.split("/").pop() ?? "").split(",").map(normalizeWords);
-  if (post && USAGE_FEED.test(path)) return pass("it is usage data");
-  if (post && (calls.length > 1 ? calls : [last]).every((call) => READS.test(call) && !kindOf(call.replace(/\b(orders?|bookings?|payments?|messages?|comments?|purchases?|subscriptions?|emails?|mail)\b/g, ""), rules))
-    && !(SAVED.test(path) && /^(filter|check|list)$/.test(last))) return pass("it looks something up");
+  if (post && !pageAction && USAGE_FEED.test(path)) return pass("it is usage data");
+  if (post && last === "poll" && /\b(message bus|comet|long ?poll(ing)?)\b/.test(path)) return pass("it waits for news");
+  if (post && (calls.length > 1 ? calls : [last]).every((call) => reads(call) && !kindOf(call.replace(/\b(orders?|bookings?|payments?|messages?|comments?|purchases?|subscriptions?|emails?|mail)\b/g, ""), rules))
+    && !(SAVED.test(path) && /^(filter|check|list)$/.test(last))
+    && !(NEEDS_NOUN.test(last) && (!segments.slice(0, -1).some((part) => !/^(api|rest|rpc|ajax|v\d+)$/.test(part)) || /\b(invoices?|payments?|transfers?)\b/.test(path)))) return pass("it looks something up");
 
   const pathKind = kindOf(path, rules) ?? (segments.some((part) => POSTS.test(part)) ? "message" : undefined);
   if (CART.test(path)) {
+    if (hasPaymentFields(fields)) return hold("payment", "it carries payment details");
     // Taking something out of a cart is as harmless as putting it in; ordering what is in it is not.
     if (CART_STEP.test(last) && pathKind !== "order" && pathKind !== "payment") return pass("it changes the cart, which can be undone");
     if (/\b(complete|submit|confirm|finali[sz]e|place|convert)\b/.test(last)) return hold("order", "of its address");
   }
   if (pathKind) return hold(pathKind, "of its address");
   if (post && hasPaymentFields(fields)) return hold("payment", "it carries payment details");
-  if ((post && (SIGN_IN.test(last) || (SIGN_IN_STEP.test(last) && SIGN_IN.test(segments[segments.length - 2] ?? "")))) || (method === "DELETE" && /^(session|logout|log out|sign out)$/.test(last) && isLastPart(url, last))) {
+  const signsIn = SIGN_IN.test(last) && !(last === "token" && !fields.concat([...url.searchParams].map(([key, value]) => ({ key, value }))).some((f) => /\b(grant type|password|refresh( token)?)\b/.test(normalizeWords(f.key))) && !/\b(oauth2?|auth|login|connect|identity|sso)\b/.test(path));
+  // /login/password is a step; /auth/password changes one.
+  const signInStep = SIGN_IN_STEP.test(last) && SIGN_IN.test(segments[segments.length - 2] ?? "") && !(last === "password" && /^(auth|token|sessions?)$/.test(segments[segments.length - 2]));
+  if (setsSecret(fields)) return hold("change", "it sets a new password");
+  if ((post && (signsIn || signInStep)) || (method === "DELETE" && /^(session|logout|log out|sign out)$/.test(last) && isLastPart(url, last))) {
     return pass("it signs in or out");
   }
   if (method === "DELETE") return hold("deletion", "it is a DELETE request");
   if (hasPaymentFields(fields)) return hold("payment", "it carries payment details");
-  if (post && USAGE.test(last) && isLastPart(url, last)) return pass("it is usage data");
+  if (post && !pageAction && USAGE.test(last) && isLastPart(url, last)) return pass("it is usage data");
   return unknown();
 }
+
+const reads = (words: string) => READ_CALLS.test(words) || (READS.test(words) && !NOT_READS.test(words));
+const setsSecret = (fields: Field[]) => fields.some((f) => NEW_SECRET.test(normalizeWords(lastKey(f.key))));
+
+const UNNAMED = "page action";
+
+/**
+ * What a request does when it goes to the address of the page it is on:
+ * /cart?/placeOrder (SvelteKit), a Next-Action header, __EVENTTARGET
+ * (ASP.NET). The address then says where the user is, not what is done.
+ */
+function actionOnPage(request: OutgoingRequest, url: URL, fields: Field[]): string | undefined {
+  const own = [...url.searchParams.keys()].find((key) => key.startsWith("/"));
+  if (own) return normalizeWords(own) || UNNAMED;
+  const name = (text: string) => normalizeWords(text.split(/[$/#:]/).pop() ?? "").replace(/^(btn|button|lnk|link|lb|cmd) | (btn|button|link)$/g, "") || UNNAMED;
+  if (request.action) return isOpaque(request.action) ? UNNAMED : name(request.action);
+  if (fields.some((f) => /^(\d+_)?\$ACTION_/.test(f.key))) return UNNAMED;
+  if (fields.some((f) => f.key === "__VIEWSTATE" || f.key === "__EVENTTARGET")) {
+    const button = fields.find((f) => f.key === "__EVENTTARGET" && f.value)?.value ?? fields.find((f) => /btn|button|submit/i.test(f.key) && !f.key.startsWith("__"))?.key;
+    return button ? name(button) : UNNAMED;
+  }
+  return undefined;
+}
+
+const isOpaque = (text: string) => /^[0-9a-f]{16,}$/i.test(text) || (text.length >= 24 && /\d/.test(text) && !/[\s/:.]/.test(text));
+
+/** What a page's own confirm() is about, or undefined when the policy does not want to be asked about it. */
+export function dialogEffect(message: string, rules: EffectRules = {}): EffectKind | undefined {
+  if (rules.mode === "off") return undefined;
+  return kindOf(normalizeWords(message), rules) ?? (rules.mode === "risky" ? undefined : "change");
+}
+
+/** Words of the page, quoted for a question. */
+export const quote = (text: string, mask: (text: string) => string = (t) => t) => `"${tidy(mask(text), 120).replace(/"/g, "'")}"`;
 
 /** Parts of an address that name one thing rather than a kind of thing: 42, a uuid, cart_01JFX3. */
 function isId(part: string): boolean {
@@ -185,16 +264,26 @@ function kindOf(words: string, rules: EffectRules): EffectKind | undefined {
 }
 
 /**
- * What makes two requests the same kind of call: the address without its
- * ids, the names of the fields, and any operation they name. Not their values.
+ * What makes two requests the same call: the address, the fields and what is
+ * in them, apart from what changes each time a page repeats itself (numbers,
+ * ids, long codes). Values count because many sites have one address for
+ * everything: {"type":"project.get"} says nothing about {"type":"project.delete"}.
  */
 export function signature(request: OutgoingRequest): string {
   const url = new URL(request.url);
   const path = decode(url.pathname).split("/").map((part) => isId(part) ? "#" : part).join("/");
   const fields = [...readFields(request), ...[...url.searchParams].map(([key, value]) => ({ key: `?${key}`, value }))];
-  const names = new Set(fields.map((f) => INTENT_KEYS.test(lastKey(f.key).replace(/^\?/, "")) ? `${f.key}=${f.value}` : f.key.replace(/(^|\.)\d+(?=\.|$)/g, "$1#")));
-  return `${request.override ?? request.method} ${url.host}${path} ${[...names].sort().join(",").slice(0, 2000)}`;
+  const seen = new Set(fields.map((f) => {
+    const own = lastKey(f.key).replace(/^\?/, "");
+    const names = INTENT_KEYS.test(own) || OPERATION_ID.test(own);
+    return `${f.key.replace(/(^|\.)\d+(?=\.|$)/g, "$1#")}=${names ? f.value : withoutTicks(f.value)}`;
+  }));
+  const contents = createHash("sha256").update(JSON.stringify([...seen].sort())).digest("hex");
+  return `${request.override ?? request.method} ${url.host}${path} ${request.action ?? ""} ${request.unreadable ? "?" : ""}${contents}`;
 }
+
+/** A value without the parts that differ each time: ids, long codes, numbers. */
+const withoutTicks = (value: string) => value.replace(/[A-Za-z0-9+/_=-]{24,}/g, (code) => /\d/.test(code) ? "#" : code).replace(/\d+/g, "#");
 
 // ── Reading the body ──────────────────────────────
 
@@ -230,19 +319,40 @@ function hasPaymentFields(fields: Field[]): boolean {
   return fields.some((f) => /\b(card ?number|cardnumber|cc ?number|cvv|cvc|iban|payment ?method|account ?number|routing ?number)\b/.test(normalizeWords(f.key)));
 }
 
-function graphqlOperation(request: OutgoingRequest, fields: Field[]): { type: "query" | "mutation"; name: string } | undefined {
+function graphqlOperation(request: OutgoingRequest, fields: Field[]): { type: "query" | "mutation"; names: string[]; fields: string[] } | undefined {
   const documents = fields.filter((f) => lastKey(f.key) === "query" || (f.key === "body" && /graphql/i.test(request.contentType ?? "")))
     // Comments and strings can hold anything, "mutation" and braces included.
     .map((f) => f.value.replace(/"""[^]*?"""|"(?:\\.|[^"\\\n])*"/g, '""').replace(/#[^\n]*/g, " ").trim())
     .filter((d) => /^(\{|(query|mutation|subscription|fragment)\b)[^]*\{?/.test(d) && d.includes("{"));
   if (!documents.length) return undefined;
   // A batch, or a document with several operations, is a mutation if any part is.
-  const mutation = documents.map((d) => /\bmutation\b\s*(\w*)[^{]*\{([^]*)/.exec(d)).find(Boolean);
-  if (mutation) return { type: "mutation", name: `${normalizeWords(mutation[1])} / ${[...mutation[2].matchAll(/\b[a-z]\w*(?=\s*[({:])/g)].slice(0, 8).map((m) => normalizeWords(m[0])).join(" / ")}`.replace(/^ \/ /, "") };
+  const mutations = documents.flatMap((d) => [...d.matchAll(/(?<![\w$@.:]\s*)\bmutation\b\s*(\w*)/g)].map((m) => ({ name: m[1], fields: topFields(d, m.index! + m[0].length) })));
+  if (mutations.length) {
+    const called = mutations.flatMap((m) => m.fields).map(normalizeWords);
+    // What a fragment asks for is not among the mutation's own fields.
+    const fragments = documents.flatMap((d) => [...d.matchAll(/\bfragment\s+\w+\s+on\s+Mutation\b/g)].flatMap((m) => topFields(d, m.index! + m[0].length))).map(normalizeWords);
+    return { type: "mutation", names: [...mutations.map((m) => normalizeWords(m.name)), ...called, ...fragments].filter(Boolean), fields: called };
+  }
   // One part of a batch without its text could be anything.
   const parts = fields.map((f) => /^(\d+)\./.exec(f.key)?.[1]).filter((n) => n !== undefined);
   if (new Set(parts).size > documents.length) return undefined;
-  return { type: "query", name: "" };
+  return { type: "query", names: [], fields: [] };
+}
+
+/** The fields an operation asks for directly, by their real names: {a: placeOrder(id: 1) {id}} gives placeOrder. */
+function topFields(document: string, from: number): string[] {
+  const found: string[] = [];
+  let round = 0;
+  let depth = 0;
+  for (const [token] of document.slice(from).matchAll(/\.\.\.\s*\w*|[@$]\w+|\w+\s*:(?=\s*\w)|\w+|[(){}]/g)) {
+    if (token === "(") round++;
+    else if (token === ")") round--;
+    else if (round > 0) continue;
+    else if (token === "{") depth++;
+    else if (token === "}") { if (--depth <= 0) break; }
+    else if (depth === 1 && !/^[@$]|:$/.test(token)) found.push(token.replace(/^\.\.\.\s*/, "fragment "));
+  }
+  return found;
 }
 
 // ── Putting it into words ─────────────────────────
@@ -253,6 +363,8 @@ const PRIVATE = /\b(pass(word|wd|code|phrase)?|pwd|secret|token|jwt|authorizatio
 const ENDING_SHOWN = /\b(iban|account ?number|card ?number|cardnumber|cc ?number)\b/;
 /** The fields worth showing first. */
 const TELLING = /\b(item|items|product|name|title|sku|quantity|qty|total|amount|price|currency|to|recipient|email|address|plan|account|subject|message|text|date|id|action)\b/;
+/** How much, and who gets it: whatever else a page sends along, the user sees these. */
+const DECISIVE = /^((grand |order |sub ?)?total( (price|amount|cost))?|amount|sum|currency|to|recipients?|payee|beneficiary|account|iban|account ?number|visibility|role)$/;
 const SHOWN_FIELDS = 6;
 
 const NOUN: Record<EffectKind, string> = {
@@ -270,14 +382,21 @@ export const effectPhrase = (kind: EffectKind, url: string) => `sends ${NOUN[kin
 export function describeRequest(request: OutgoingRequest, mask: (text: string) => string = (t) => t): string {
   const url = (() => { try { return new URL(request.url); } catch { return undefined; } })();
   const parts = [`${(request.override ?? request.method).toUpperCase()} ${tidy(url ? mask(decode(url.pathname)) + queryOf(url, mask) : mask(request.url), 80)}`];
+  if (request.action) parts.push(`action: ${tidy(mask(request.action), 24)}`);
   const all = readFields(request);
   const fields = all.filter((f) => !EMPTY.test(f.value));
   // {"collaborators":[]} takes everybody off: when nothing else is sent, what is emptied is the message.
   if (!fields.length) fields.push(...all.map((f) => ({ ...f, value: "(emptied)" })));
   const emptied = fields.length < all.length ? all.length - fields.length : 0;
-  const ranked = fields.map((f, i) => ({ ...f, i, rank: TELLING.test(normalizeWords(lastKey(f.key))) ? 0 : 1 }))
+  const rank = (key: string) => {
+    const own = normalizeWords(lastKey(key));
+    // One line of a list says less than what is said about the whole.
+    return (DECISIVE.test(own) ? 0 : TELLING.test(own) ? 2 : 4) + (/(^|\.)\d+\./.test(key) ? 1 : 0);
+  };
+  const ranked = fields.map((f, i) => ({ ...f, i, rank: rank(f.key) }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i);
-  for (const f of ranked.slice(0, SHOWN_FIELDS)) {
+  const telling = (f: Field) => rank(f.key) < 4 ? 0 : 1;
+  for (const f of ranked.slice(0, SHOWN_FIELDS).sort((a, b) => telling(a) - telling(b) || a.i - b.i)) {
     parts.push(`${tidy(mask(label(f.key, fields)), 32)}: ${shown(f, mask)}`);
   }
   if (ranked.length > SHOWN_FIELDS) parts.push(`+${ranked.length - SHOWN_FIELDS} more fields`);

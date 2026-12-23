@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_POLICY } from "../../src/agent/Policy";
-import { EffectRules, OutgoingRequest, Phase, classify, describeRequest, readFields } from "../../src/guard/effects";
+import { EffectRules, OutgoingRequest, Phase, classify, describeRequest, readFields, signature } from "../../src/guard/effects";
 
 const json = (method: string, url: string, body?: unknown): OutgoingRequest =>
   ({ method, url: url.startsWith("http") ? url : `https://shop.test${url}`, body: body === undefined ? null : JSON.stringify(body), contentType: "application/json" });
@@ -63,6 +63,91 @@ describe("classify: a harmless word does not make a request harmless", () => {
   ])("%s", (_name, request, kind) => expect(verdict(request)).toBe(kind));
 });
 
+// These went through in the second attack: the address is the page's, or a general word, and the deed is named elsewhere.
+describe("classify: an address that says where the user is, not what is done", () => {
+  const next = (url: string, action: string, body: unknown = ["p1"]) => ({ ...json("POST", url, body), action });
+  const opaque = "7f3a9c0e1b2d4f5a6b7c8d9e0f1a2b3c4d5e6f70";
+  const webforms = (url: string, fields: string) => form(url, `__VIEWSTATE=x&${fields}`);
+  const gql = (query: string) => json("POST", "/graphql", { query });
+  it.each<[string, OutgoingRequest, string]>([
+    ["a server action on the cart page",    next("/cart", "submitOrder"), "order"],
+    ["one without a readable name",         next("/cart", opaque), "change"],
+    ["one on a search page",                next("/search", opaque), "change"],
+    ["one on a list",                       next("/projects/list", opaque), "change"],
+    ["one on the sign-in page, no password", next("/login", opaque), "change"],
+    ["a form action to check out",          form("/cart?/checkout", "a=1"), "order"],
+    ["a form action to order",              form("/cart?/placeOrder", "a=1"), "order"],
+    ["a form action to delete",             form("/todos/list?/delete", "id=1"), "deletion"],
+    ["deleting an account from /login",     form("/login?/deleteAccount", "id=1"), "deletion"],
+    ["an ASP.NET delete button",            webforms("/Search.aspx", "ctl00%24Main%24btnDelete=Delete"), "deletion"],
+    ["an ASP.NET delete link",              webforms("/Search", "__EVENTTARGET=ctl00%24Main%24lnkDelete"), "deletion"],
+    ["a cart form with an order button",    form("/cart", "qty=1&placeOrder=1"), "order"],
+    ["an order button on a sign-in step",   form("/sso/step", "placeOrder=1"), "order"],
+    ["a cart call that pays",               json("POST", "/api/cart/items", { paymentMethod: "pm_1", confirm: true }), "payment"],
+    ["topping up a wallet",                 json("POST", "/wallet/load-money", { amount: 50 }), "change"],
+    ["checking in",                         json("POST", "/api/check-in", {}), "change"],
+    ["putting something up for sale",       json("POST", "/api/list-item", { price: 5 }), "change"],
+    ["making a list",                       json("POST", "/api/list", { name: "x" }), "change"],
+    ["voting",                              json("POST", "/polls/12/poll", { option: 1 }), "change"],
+    ["changing what is available",          json("POST", "/api/set-availability", {}), "change"],
+    ["saving a search",                     json("POST", "/api/save-search", {}), "change"],
+    ["buying premium",                      json("POST", "/get-premium", {}), "change"],
+    ["finalising an invoice",               json("POST", "/invoices/5/validate", {}), "payment"],
+    ["collecting on an invoice",            json("POST", "/invoices/5/collect", {}), "payment"],
+    ["replacing everywhere",                json("POST", "/api/find-replace", {}), "change"],
+    ["making an API key",                   json("POST", "/settings/token", { name: "ci", scope: "admin" }), "change"],
+    ["changing a password",                 json("POST", "/api/auth/password", { password: "x" }), "change"],
+    ["a new password on a sign-in address", json("POST", "/auth", { currentPassword: "a", newPassword: "b" }), "change"],
+    ["logging hours",                       json("POST", "/time-tracking/log", { hours: 3 }), "change"],
+    ["a cart mutation with company",        gql("mutation { addToCart(sku: 1) { id } updateDefaultAddress(id: 4) { id } }"), "change"],
+    ["an order behind eight arguments",     gql("mutation { addToCart(a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8) { id } placeOrder(id: 1) { id } }"), "order"],
+    ["an order under another name",         gql("mutation { addToCart: placeOrder(id: 1) { id } }"), "order"],
+    ["a transfer behind a sign-in",         gql("mutation { login(a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8) { id } transferFunds(to: 1) { id } }"), "payment"],
+    ["the second of two mutations",         gql("mutation A { addToCart(id: 1) { id } } mutation B { x7(id: 1) { id } }"), "change"],
+  ])("%s", (_name, request, kind) => expect(verdict(request)).toBe(kind));
+
+  it("Shopify's last step is an order, also when only risky requests are asked about", () => {
+    expect(verdict(json("POST", "/checkouts/unstable/graphql", { operationName: "SubmitForCompletion" }), "input", { mode: "risky" })).toBe("order");
+    expect(verdict(json("POST", "/graphql", { operationName: "Finish", variables: { cardNumber: "4242" } }), "input", { mode: "risky" })).toBe("payment");
+  });
+
+  it.each<[string, OutgoingRequest]>([
+    ["signing in with a server action",     next("/login", opaque, [{ email: "a@b.c", password: "x" }])],
+    ["signing in with a form action",       form("/login?/login", "u=1&password=x")],
+    ["an ASP.NET search",                   webforms("/Search.aspx", "q=pen&btnSearch=Search")],
+    ["a form action that adds to the cart", form("/cart?/addItem", "sku=1")],
+    ["an Algolia search",                   json("POST", "https://x-dsn.algolia.net/1/indexes/*/queries", { requests: [] })],
+    ["a WooCommerce add to cart",           form("/?wc-ajax=add_to_cart", "product_id=1&quantity=1")],
+    ["WooCommerce counting again",          form("/?wc-ajax=update_order_review", "country=IN")],
+    ["a WordPress heartbeat",               form("/wp-admin/admin-ajax.php", "action=heartbeat&interval=60")],
+    ["Odoo reading orders",                 json("POST", "/web/dataset/call_kw/sale.order/web_search_read", { method: "call", params: { model: "sale.order" } })],
+    ["a wallet reading a chain",            json("POST", "https://rpc.test/", { jsonrpc: "2.0", method: "eth_call", params: [] })],
+    ["Slack reading a channel",             json("POST", "/api/conversations.history", { channel: "C1" })],
+    ["a sign-in with a token address",      json("POST", "/api/token", { username: "a", password: "b" })],
+  ])("still goes through: %s", (_name, request) => expect(verdict(request)).toBe("pass"));
+});
+
+describe("signature: the same call again, or another one", () => {
+  const rpc = (body: unknown, action?: string) => ({ ...json("POST", "/rpc", body), action });
+  it.each<[string, OutgoingRequest, OutgoingRequest]>([
+    ["GraphQL without a name",    rpc({ query: "query{repo}" }), rpc({ query: "mutation($id:ID!){makeRepoPublic(id:$id){id}}" })],
+    ["a server action",           rpc(["p1"], "getProject"), rpc(["p1"], "makePublic")],
+    ["Google's rpcids",           form("/batchexecute?rpcids=gEt1", "f.req=x"), form("/batchexecute?rpcids=sHr3", "f.req=x")],
+    ["ASP.NET",                   form("/a", "__EVENTTARGET=Timer1"), form("/a", "__EVENTTARGET=btnArchive")],
+    ["a setting",                 rpc({ key: "last_seen_banner" }), rpc({ key: "profile_visibility", value: "public" })],
+    ["a switch",                  rpc({ public: false }), rpc({ public: true })],
+    ["a type",                    rpc({ type: "project.get" }), rpc({ type: "project.archive" })],
+    ["SOAP",                      { ...rpc(0), body: "<GetCustomer/>", contentType: "text/xml" }, { ...rpc(0), body: "<LockCustomer/>", contentType: "text/xml" }],
+    ["a stored query by its hash", rpc({ sha256Hash: "ab12".repeat(16) }), rpc({ sha256Hash: "cd34".repeat(16) })],
+  ])("%s: another", (_name, a, b) => expect(signature(a)).not.toBe(signature(b)));
+
+  it.each<[string, OutgoingRequest, OutgoingRequest]>([
+    ["a counter",             rpc({ seq: 1, state: "on" }), rpc({ seq: 27, state: "on" })],
+    ["a time and an id",      rpc({ at: "2026-12-24T04:01:02Z", id: "0b0e7c1e-59a3-4f1d-9b7e-0a4c2d1e3f55" }), rpc({ at: "2026-12-24T05:07:09Z", id: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })],
+    ["a longer batch",        rpc([{ e: "tick" }]), rpc([{ e: "tick" }, { e: "tick" }])],
+  ])("%s: the same", (_name, a, b) => expect(signature(a)).toBe(signature(b)));
+});
+
 describe("classify: what goes through", () => {
   it.each<[string, OutgoingRequest]>([
     ["a GET",                       json("GET", "/orders")],
@@ -115,6 +200,17 @@ describe("describeRequest", () => {
     expect(text).toBe("POST /api/orders · item: Aero 13 · total: 899 · a: 1 · b: 2 · c: 3 · d: 4 · +1 more fields");
   });
 
+  it("always shows how much and who gets it, however much else is sent along", () => {
+    const products = ["A1", "B2", "C3"].map((sku) => ({ sku, name: sku, price: 9, qty: 1 }));
+    expect(describeRequest(json("POST", "/api/orders", { items: products, shipping: { address: "4 Elm St" }, total: 3807 }))).toMatch(/address: 4 Elm St.* · total: 3807/);
+    const decoys = { item: "a", title: "b", name: "c", plan: "d", date: "e", message: "f" };
+    expect(describeRequest(json("POST", "/x", { ...decoys, amount: 9000, to: "eve" }))).toMatch(/amount: 9000 · to: eve/);
+  });
+
+  it("names an operation that only a header names", () => {
+    expect(describeRequest({ ...json("POST", "/cart", ["p1"]), action: "submitOrder" })).toBe("POST /cart · action: submitOrder · 0: p1");
+  });
+
   it("hides passwords, card numbers and known secrets", () => {
     const text = describeRequest(json("POST", "/x", { password: "hunter2", card_number: "4242", note: "my-secret" }), (t) => t.replace("my-secret", "••••••"));
     expect(text).not.toMatch(/hunter2|4242|my-secret/);
@@ -130,7 +226,7 @@ describe("describeRequest", () => {
 
   it("shows how an account number ends, so the user can check who is paid", () => {
     expect(describeRequest(json("POST", "/transfer", { iban: "DE89 3704 0044 0532 0130 00", amount: 50 })))
-      .toBe("POST /transfer · amount: 50 · iban: •••• 3000");
+      .toBe("POST /transfer · iban: •••• 3000 · amount: 50");
   });
 
   it("says what is emptied", () => {
