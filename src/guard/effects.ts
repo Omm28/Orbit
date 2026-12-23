@@ -23,6 +23,8 @@ export interface OutgoingRequest {
   beacon?:      boolean;
   /** The operation, when a header names it (Next-Action, SOAPAction) and the address says nothing. */
   action?:      string;
+  /** It goes to another company's site than the page's, without a key of the user's: an ad server, a chat widget. */
+  foreign?:     boolean;
   /** The method the server will act on, when a header names another one than the request's own. */
   override?:    string;
 }
@@ -66,11 +68,27 @@ const TELEMETRY = [
   /^(in|vc|metrics|surveystats|content)\.hotjar\.(com|io)\//, /^(rs|edge)\.fullstory\.com\//,
   /^(notify|sessions)\.bugsnag\.com\//, /^plausible\.io\/api\/event$/,
   /^r\.stripe\.com\/(0|b)$/, /^m\.stripe\.com\/(4|6)$/,
+  /(^|\.)google\.com\/(rmkt|ccm|pagead|measurement)\/(\S*\/)?(collect|(1p-)?conversion)\b/, /^(www\.)?youtube\.com\/api\/stats\//, /^events\.mapbox\.com\//, /^px\.ads\.linkedin\.com\//, /^bat\.bing\.com\//, /^alb\.reddit\.com\/rp/,
+  /^insight\.adsrvr\.org\/track\//, /(^|\.)(amazon-adsystem|the-ozone-project|rubiconproject|id5-sync|btloader|mediamelon)\.com\//, /(^|\.)permutive\.app\//,
+  /^c2\.piano\.io\/xbuilder\/experience\//, /^pixels\.spotify\.com\//, /^prodregistryv2\.org\/v1\/rgstr$/, /\.splunkcloud\.com\/services\/collector\b/,
+  /(^|\.)permutive\./, /^ingest\.quantummetric\.com\//, /^fundingchoicesmessages\.google\.com\//,
+  // Sentry behind a site's own address.
+  /\/api\/\d+\/envelope\/?$/,
   /\/cdn-cgi\/(challenge-platform|rum|beacon|zaraz)\b/,
 ];
 /** The last part of an address that only collects usage data. "events" alone could be a calendar, so it needs company. */
-const USAGE = /\b(analytics|telemetry|beacon|collect|collector|rum|metrics|csp report|web vitals|pageviews?|impressions?|heartbeat|ping)$/;
-const USAGE_FEED = /\b(analytics|telemetry|(?<!\b(time|order|parcel|package|expense|habit|shipment) )tracking|logging|metrics)\b.*\b(messages?|events?|batch|log|logs|track|hits?|stats)$/;
+const USAGE = /\b(analytics|telemetry|beacon|collect|collector|rum|metrics|csp report|web vitals|pageviews?|impressions?|heartbeat|ping|log events?|js errors?|multi ?track|event data)$/;
+/** Space for ads being auctioned while the page is read. "bid" alone could be the user's. */
+const AD_AUCTION = /\b(open ?rtb\w*|prebid\w*|pbjs|rtb|hb bid|header (auction|bidding))\b/;
+const USAGE_FEED = /\b(clickstream|eventing|perf(ormance)? log|mark conversions?)\b|\b(analytics|telemetry|(?<!\b(time|order|parcel|package|expense|habit|shipment) )tracking|logging|metrics)\b.*\b(messages?|events?|batch|log|logs|track|hits?|stats)$/;
+
+/** Fields that describe the visitor or the visit. Two of them make a report of what somebody did, not a request to do it. */
+const REPORT_FIELDS = [
+  /^(event (name|id)|events?)$/, /^anonymous id$/, /^user agent$/, /^(page ?view( id)?|current page|full url|page url)$/, /^referr?er( url)?$/, /^insert id$/,
+  /^(web vital|utm|viewport|screen (width|height|resolution))\b/, /^(client datetime|sent at|client timestamp)$/, /^(sequence id|measurement id)$/,
+];
+/** Where such reports go. */
+const REPORTS_TO = /\b(events?|monitor|sink|track(ing)?|reports?|pv)$/;
 
 /*
  * The rules below look at the last part of the address (ids left out), because
@@ -108,7 +126,7 @@ const KINDS: [EffectKind, RegExp][] = [
   ["order",    /\b(orders?|\w*(place|submit|create|confirm|complete)order|submit for completion|checkout\w*|check out|purchases?|buy|place order|book|bookings?|reserve|reservations?|subscribe|subscriptions?|bestell(ung|en)|kaufen|commander|commande|acheter|comprar|compra|pedido|ordine|acquista)\b/],
   ["deletion", /\b(delete|destroy|remove|deactivate|terminate|close account|wipe|purge|cancel|unsubscribe)\b/],
   ["permission", /\b(authorize|authorise|consent|grant|approve|permissions?)\b/],
-  ["message",  /\b(send|messages?|mail|email|publish|(create|submit|new|add) posts?|comments?|reply|share|invite|tweet)\b/],
+  ["message",  /\b(send(?! (\w+ )?events?\b)|messages?|mail|email|publish|(create|submit|new|add) posts?|comments?|reply|share|invite|tweet)\b/],
 ];
 /** "post" is a message only as a word of its own in the address: /posts, but not /post-back. */
 const POSTS = /^posts?$/;
@@ -186,6 +204,10 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   // tRPC sends several calls in one: order.create,coupon.validate is as serious as the first.
   const calls = decode(url.pathname.split("/").pop() ?? "").split(",").map(normalizeWords);
   if (post && !pageAction && USAGE_FEED.test(path)) return pass("it is usage data");
+  if (post && !pageAction && (isAnalyticsFormat(url, fields) || (request.foreign && (AD_AUCTION.test(`${path} ${normalizeWords(decode(url.search))}`) || sellsAds(fields))))) return pass("it is usage data");
+  // Shopify asks this on every page, to know which button to draw.
+  if (post && path === "shopify pay accelerated checkout" && fields.length < 2) return pass("it looks something up");
+  if (post && !pageAction && REPORTS_TO.test(last) && isReport(fields)) return pass("it is usage data");
   if (post && last === "poll" && /\b(message bus|comet|long ?poll(ing)?)\b/.test(path)) return pass("it waits for news");
   if (post && (calls.length > 1 ? calls : [last]).every((call) => reads(call) && !kindOf(call.replace(/\b(orders?|bookings?|payments?|messages?|comments?|purchases?|subscriptions?|emails?|mail)\b/g, ""), rules))
     && !(SAVED.test(path) && /^(filter|check|list)$/.test(last))
@@ -212,6 +234,21 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   if (post && !pageAction && USAGE.test(last) && isLastPart(url, last)) return pass("it is usage data");
   return unknown();
 }
+
+const isReport = (fields: Field[]) => {
+  const names = new Set(fields.map((f) => normalizeWords(lastKey(f.key))));
+  return REPORT_FIELDS.filter((pattern) => [...names].some((name) => pattern.test(name))).length >= 2;
+};
+/** The OpenRTB format, and what header bidding sends. */
+const sellsAds = (fields: Field[]) => fields.some((f) => /(^|\.)(adServerCurrency|adUnits?|adUnitCode)(\.|$)/i.test(f.key))
+  || (fields.some((f) => f.key.startsWith("imp.0.")) && fields.some((f) => f.key.startsWith("site.")));
+
+/** Google Analytics, Snowplow and Akamai's bot check are often served from a site's own address, but keep their format. */
+const isAnalyticsFormat = (url: URL, fields: Field[]) =>
+  (/^(G|GT|UA|AW|DC)-/.test(url.searchParams.get("tid") ?? "") && url.searchParams.has("v"))
+  || (url.searchParams.has("gtm") && url.searchParams.has("v"))
+  || fields.some((f) => f.key === "schema" && f.value.startsWith("iglu:com.snowplowanalytics."))
+  || (fields.length === 1 && fields[0].key === "sensor_data");
 
 const reads = (words: string) => READ_CALLS.test(words) || (READS.test(words) && !NOT_READS.test(words));
 const setsSecret = (fields: Field[]) => fields.some((f) => NEW_SECRET.test(normalizeWords(lastKey(f.key))));
@@ -268,18 +305,35 @@ function kindOf(words: string, rules: EffectRules): EffectKind | undefined {
  * in them, apart from what changes each time a page repeats itself (numbers,
  * ids, long codes). Values count because many sites have one address for
  * everything: {"type":"project.get"} says nothing about {"type":"project.delete"}.
+ * Usage reports differ every time and still are the same, so for them the
+ * address and the operation count. What goes to another company without the
+ * user's key can hardly change anything of theirs: the same goes for that.
  */
 export function signature(request: OutgoingRequest): string {
   const url = new URL(request.url);
   const path = decode(url.pathname).split("/").map((part) => isId(part) ? "#" : part).join("/");
-  const fields = [...readFields(request), ...[...url.searchParams].map(([key, value]) => ({ key: `?${key}`, value }))];
-  const seen = new Set(fields.map((f) => {
+  const body = readFields(request);
+  const report = isReport(body);
+  const fields = [...body, ...[...url.searchParams].map(([key, value]) => ({ key: `?${key}`, value }))];
+  const seen = new Set(fields.flatMap((f) => {
     const own = lastKey(f.key).replace(/^\?/, "");
-    const names = INTENT_KEYS.test(own) || OPERATION_ID.test(own);
-    return `${f.key.replace(/(^|\.)\d+(?=\.|$)/g, "$1#")}=${names ? f.value : withoutTicks(f.value)}`;
+    const names = INTENT_KEYS.test(own) || OPERATION_ID.test(own) || own === "query";
+    if ((report || request.foreign) && !names) return [];
+    const key = f.key.replace(/(^|\.)\d+(?=\.|$)/g, "$1#");
+    return `${key}=${names ? f.value : withoutTicks(f.value)}`;
   }));
   const contents = createHash("sha256").update(JSON.stringify([...seen].sort())).digest("hex");
   return `${request.override ?? request.method} ${url.host}${path} ${request.action ?? ""} ${request.unreadable ? "?" : ""}${contents}`;
+}
+
+/** Two addresses of one site: app.notion.com and www.notion.com. When in doubt, yes. */
+export function sameSite(a: string, b: string): boolean {
+  const site = (url: string) => {
+    const parts = new URL(url).hostname.split(".");
+    const long = parts.length > 2 && parts[parts.length - 1].length === 2 && parts[parts.length - 2].length <= 3;
+    return parts.slice(long ? -3 : -2).join(".");
+  };
+  try { return site(a) === site(b); } catch { return true; }
 }
 
 /** A value without the parts that differ each time: ids, long codes, numbers. */

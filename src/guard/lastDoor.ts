@@ -9,7 +9,7 @@
 
 import type { Browser, CDPSession } from "playwright";
 import { logger } from "../utils/logger";
-import type { OutgoingRequest } from "./effects";
+import { OutgoingRequest, sameSite } from "./effects";
 
 /** A request that is about to leave the browser. */
 export interface Leaving {
@@ -61,7 +61,7 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
         outgoing: {
           method: request.method, url: request.url + (request.urlFragment ?? ""), body,
           contentType: header(request.headers, "content-type"), action: namedAction(request.headers), override: overriddenMethod(request.headers),
-          unreadable: !whole, beacon: event.resourceType === "Ping",
+          unreadable: !whole, foreign: isForeign(request.url, header(request.headers, "referer") ?? header(request.headers, "origin"), request.headers), beacon: event.resourceType === "Ping",
         },
         navigation, approved: () => { approvedIds.add(requestId); }, proceed, drop,
       });
@@ -75,6 +75,11 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
 
 export function header(headers: Record<string, string>, name: string): string | undefined {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+/** To another site than the page's, and with no key: an API of the app itself would need one. */
+export function isForeign(url: string, page: string | undefined, headers: Record<string, string>): boolean {
+  return !!page && /^https?:/.test(page) && !sameSite(url, page) && !Object.keys(headers).some((name) => /^(authorization|x-.*(token|auth|key|csrf|xsrf|session).*)$/i.test(name));
 }
 
 /** Next.js and SOAP name the operation in a header. */

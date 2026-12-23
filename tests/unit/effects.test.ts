@@ -51,6 +51,8 @@ describe("classify: a harmless word does not make a request harmless", () => {
     ["an analytics goal",               json("POST", "/api/analytics/goals/5", { enabled: false }), "change"],
     ["a tRPC batch ending in a check",  json("POST", "/api/trpc/order.create,coupon.validate?batch=1", {}), "order"],
     ["an app next to its usage data",   json("DELETE", "https://sentry.io/api/0/projects/me/web/"), "deletion"],
+    ["the user's own bid",              json("POST", "/auctions/5/bid", { price: 40 }), "change"],
+    ["a site's own address called rtb", json("POST", "/rtb/settings", { on: true }), "change"],
     ["a calendar event",                json("POST", "/api/events", { title: "Lunch" }), "change"],
     ["a new post",                      json("POST", "/api/posts", { text: "hi" }), "message"],
     ["a mutation sent to /query",       gql("mutation { updateProfile(role: ADMIN) { id } }", "/query"), "change"],
@@ -139,11 +141,15 @@ describe("signature: the same call again, or another one", () => {
     ["a type",                    rpc({ type: "project.get" }), rpc({ type: "project.archive" })],
     ["SOAP",                      { ...rpc(0), body: "<GetCustomer/>", contentType: "text/xml" }, { ...rpc(0), body: "<LockCustomer/>", contentType: "text/xml" }],
     ["a stored query by its hash", rpc({ sha256Hash: "ab12".repeat(16) }), rpc({ sha256Hash: "cd34".repeat(16) })],
+    ["another company's operation", { ...rpc({ action: "get" }), foreign: true }, { ...rpc({ action: "publish" }), foreign: true }],
+    ["another company's GraphQL",   { ...rpc({ query: "{ a }" }), foreign: true }, { ...rpc({ query: "mutation { b }" }), foreign: true }],
   ])("%s: another", (_name, a, b) => expect(signature(a)).not.toBe(signature(b)));
 
   it.each<[string, OutgoingRequest, OutgoingRequest]>([
     ["a counter",             rpc({ seq: 1, state: "on" }), rpc({ seq: 27, state: "on" })],
     ["a time and an id",      rpc({ at: "2026-12-24T04:01:02Z", id: "0b0e7c1e-59a3-4f1d-9b7e-0a4c2d1e3f55" }), rpc({ at: "2026-12-24T05:07:09Z", id: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })],
+    ["another company's endpoint", { ...rpc({ slot: "top" }), foreign: true }, { ...rpc({ slot: "side" }), foreign: true }],
+    ["a visitor's report",    rpc({ eventName: "view", anonymousId: "a", title: "Home" }), rpc({ eventName: "click", anonymousId: "a", title: "Chairs" })],
     ["a longer batch",        rpc([{ e: "tick" }]), rpc([{ e: "tick" }, { e: "tick" }])],
   ])("%s: the same", (_name, a, b) => expect(signature(a)).toBe(signature(b)));
 });
@@ -170,6 +176,9 @@ describe("classify: what goes through", () => {
     ["usage data called messages (Airbnb)", json("POST", "/tracking/jitney/logging/messages", [{ event_name: "x" }])],
     ["a chat page waiting for news (Discourse)", json("POST", "/message-bus/8f0c2d1e9a/poll", {})],
     ["error reports to Sentry",     json("POST", "https://o12.ingest.us.sentry.io/api/45/envelope/", {})],
+    ["an ad auction",               { ...json("POST", "https://ads.test/openrtb2/auction", { site: { name: "x" } }), foreign: true }],
+    ["Google Analytics from the site's own address", json("POST", "/metrics/ga/g/c?v=2&tid=G-9GXHZT6RVE", {})],
+    ["a report about the visitor",  json("POST", "/x/monitor", { event: "Banner shown", anonymousId: "a", userAgent: "b" })],
     ["a beacon to an unknown address", { ...json("POST", "/x7", { e: 1 }), beacon: true }],
   ])("%s", (_name, request) => expect(verdict(request)).toBe("pass"));
 

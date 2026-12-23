@@ -19,7 +19,7 @@ import { createHash } from "crypto";
 import { Browser, Dialog, Page, Request, Route } from "playwright";
 import { logger } from "../utils/logger";
 import { EffectKind, EffectRules, OutgoingRequest, Phase, classify, describeRequest, dialogEffect, quote, effectPhrase, hostOf, signature } from "./effects";
-import { Leaving, namedAction, overriddenMethod, watchLastDoor } from "./lastDoor";
+import { Leaving, isForeign, namedAction, overriddenMethod, watchLastDoor } from "./lastDoor";
 
 export interface HeldRequest {
   readonly url:     string;
@@ -341,7 +341,7 @@ function read(request: Request): OutgoingRequest {
   } catch {
     unreadable = true;
   }
-  return { method: request.method(), url: request.url(), body, contentType: headers["content-type"], unreadable, action: namedAction(headers), override: overriddenMethod(headers), beacon: request.resourceType() === "ping" };
+  return { method: request.method(), url: request.url(), body, contentType: headers["content-type"], unreadable, action: namedAction(headers), override: overriddenMethod(headers), foreign: isForeign(request.url(), pageOf(request)?.url(), headers), beacon: request.resourceType() === "ping" };
 }
 
 function isTopFrame(request: Request): boolean {
