@@ -142,4 +142,16 @@ describe("browse and approvals", () => {
     await client.callTool({ name: "browse", arguments: { task: "t" } });
     expect(answered).toBe(expected);
   });
+
+  it("a client that leaves while it is being asked has said no", async () => {
+    let answered: boolean | undefined;
+    const server = createOrbitMcpServer({ makeAgent: (o) => ({ run: async () => { answered = await o.approve!("Send it?"); return { success: true, steps: 1 }; } }) as any });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "test", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    client.setRequestHandler(ElicitRequestSchema, () => { setTimeout(() => server.clientGone(), 20); return new Promise<never>(() => undefined); });
+    await client.connect(clientSide);
+    void client.callTool({ name: "browse", arguments: { task: "t" } }).catch(() => undefined);
+    await expect.poll(() => answered, { timeout: 3000 }).toBe(false);
+  });
 });

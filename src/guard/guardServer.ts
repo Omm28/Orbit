@@ -24,9 +24,11 @@ import { Phase } from "./effects";
  */
 const UNGUARDABLE = /run_code|run_playwright|cdp_(send|command)/i;
 
-/** What a tool makes the browser do. The rest only look. */
-function phaseOf(tool: string): Phase | undefined {
-  if (/navigate|goto|reload|tabs/i.test(tool)) return "load";
+/** What a tool makes the browser do. The rest only look, and change nothing about what was done before. */
+export function phaseOf(tool: string, args: Record<string, unknown> = {}): Phase | undefined {
+  if (/tabs/i.test(tool)) return args.action === "new" ? "load" : undefined;
+  // javascript: runs in the page that is open, as a click does.
+  if (/navigate|goto|reload/i.test(tool)) return /^\s*javascript:/i.test(String(args.url ?? "")) ? "input" : "load";
   if (/click|type|press|key|fill|select|hover|drag|drop|upload|evaluate|dialog|check|submit|mouse|touch|act/i.test(tool)) return "input";
   return undefined;
 }
@@ -35,18 +37,25 @@ function phaseOf(tool: string): Phase | undefined {
 const SETTLE_MS = 400;
 
 export interface GuardServerOptions {
-  browser: GuardedBrowser;
-  /** Connects to the server being guarded. */
-  downstream: Transport;
+  /**
+   * Opens the browser and names the server being guarded. Called at once, but
+   * not waited for: starting both can take half a minute the first time, and
+   * a client expects an answer to its greeting well before that.
+   */
+  open: () => Promise<{ browser: GuardedBrowser; downstream: Transport }>;
   /** How to ask when the MCP client has no forms. Without it, the answer is no. */
   fallbackAsk?: Ask;
   version: string;
 }
 
-export async function createGuardServer({ browser, downstream, fallbackAsk, version }: GuardServerOptions): Promise<Server> {
-  const { guard } = browser;
+/** `ready` rejects when the browser or the guarded server could not be started. */
+export function createGuardServer({ open, fallbackAsk, version }: GuardServerOptions): Server & { ready: Promise<void> } {
   const client = new Client({ name: "orbit-guard", version });
-  await client.connect(downstream);
+  const opened = open().then(async ({ browser, downstream }) => {
+    await client.connect(downstream);
+    return browser.guard;
+  });
+  opened.catch(() => undefined); // reported by whichever call needs it, and by `ready`
 
   const server = new Server({ name: "orbit-guard", version }, {
     capabilities: { tools: {} },
@@ -54,6 +63,7 @@ export async function createGuardServer({ browser, downstream, fallbackAsk, vers
   });
 
   server.setRequestHandler(ListToolsRequestSchema, async (request) => {
+    await opened;
     const listed = await client.listTools(request.params);
     return { ...listed, tools: listed.tools.filter((t) => !UNGUARDABLE.test(t.name)) };
   });
@@ -70,11 +80,12 @@ export async function createGuardServer({ browser, downstream, fallbackAsk, vers
     if (UNGUARDABLE.test(name)) {
       return { isError: true, content: [{ type: "text", text: `Orbit does not allow ${name}: it could send requests outside the guarded browser.` }] };
     }
+    const guard = await opened;
     const notes: string[] = [];
     // Something a page sent since the last tool ran is answered first.
-    await answerHeld(notes);
+    await answerHeld(guard, notes);
     guard.takeBlocked();
-    const phase = phaseOf(name);
+    const phase = phaseOf(name, args);
     if (phase) guard.requests.enter(phase);
 
     let finished = false;
@@ -83,11 +94,11 @@ export async function createGuardServer({ browser, downstream, fallbackAsk, vers
       .finally(() => { finished = true; });
     // The tool may be waiting for the very request that is held, so ask while it runs.
     while (!finished) {
-      await answerHeld(notes);
+      await answerHeld(guard, notes);
       await Promise.race([result, new Promise((resolve) => setTimeout(resolve, 50))]);
     }
     if (phase) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-    await answerHeld(notes);
+    await answerHeld(guard, notes);
 
     for (const blocked of guard.takeBlocked()) notes.push(`Stopped before loading ${blocked.url}: ${blocked.reason}`);
     const answer = await result;
@@ -95,7 +106,7 @@ export async function createGuardServer({ browser, downstream, fallbackAsk, vers
     return notes.length ? { ...answer, content: [{ type: "text", text: `[Orbit] ${notes.join("\n[Orbit] ")}` }, ...(answer.content ?? [])] } : answer;
   }
 
-  async function answerHeld(notes: string[]): Promise<void> {
+  async function answerHeld(guard: GuardedBrowser["guard"], notes: string[]): Promise<void> {
     for (let held = guard.requests.next; held; held = guard.requests.next) {
       const ask = canElicit(server) ? elicitApproval(server) : fallbackAsk;
       const yes = ask ? await ask(held.question).catch(() => false) : false;
@@ -113,5 +124,5 @@ export async function createGuardServer({ browser, downstream, fallbackAsk, vers
   }
 
   server.onclose = () => { void client.close(); };
-  return server;
+  return Object.assign(server, { ready: opened.then(() => undefined) });
 }

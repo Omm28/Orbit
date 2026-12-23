@@ -28,6 +28,8 @@ async function main(): Promise<void> {
   const telemetry = startTelemetry();
   const server = createOrbitMcpServer({ afterRun: telemetry && ((traceId) => telemetry.flush(traceId)) });
   const transport = new StdioServerTransport();
+  // Nobody is left to answer a question: a run that is waiting for one gets a no and ends.
+  process.stdin.once("end", () => server.clientGone());
   // The client closed the connection: once a run in progress has finished
   // (so its trace is whole), send what is left and say if it could not go.
   // No process.exit: the process ends by itself once the result is written,

@@ -9,7 +9,7 @@ import { loadPolicy } from "../agent/Policy";
 import { UsageError, domainOf } from "../cliArgs";
 import { logToStderr, logger } from "../utils/logger";
 import { windowApproval } from "./approval";
-import { openGuardedBrowser } from "./GuardedBrowser";
+import { GuardedBrowser, openGuardedBrowser } from "./GuardedBrowser";
 import { createGuardServer } from "./guardServer";
 
 export const GUARD_USAGE = `Usage: orbit guard [options] [-- <browser MCP server command>]
@@ -55,33 +55,45 @@ export async function runGuard(argv: string[]): Promise<void> {
   logToStderr(); // stdout carries the MCP protocol
 
   const base = loadPolicy(options.policy);
-  const browser = await openGuardedBrowser({
+  const policy = {
     ...base,
     allowedDomains: options.allow.length ? options.allow : ["*"],
     // Looking at a checkout page is fine here: what it sends is what is guarded.
     riskyUrlPatterns: [],
-    requests: options.riskyOnly ? "risky" : base.requests,
-  }, { headless: options.headless });
+    requests: options.riskyOnly ? "risky" as const : base.requests,
+  };
 
-  let closing: Promise<void> | undefined;
-  const close = () => (closing ??= browser.close());
+  let browser: GuardedBrowser | undefined;
+  let stopping = false;
+  const stop = async (code = 0) => {
+    if (stopping) return;
+    stopping = true;
+    await server.close().catch(() => undefined);
+    await browser?.close();
+    process.exit(code);
+  };
+  const server = createGuardServer({
+    open: async () => {
+      browser = await openGuardedBrowser(policy, { headless: options.headless });
+      browser.context.once("close", () => void stop());
+      // The client left while the browser was starting.
+      if (stopping) await browser.close();
+      const [command, ...args] = options.command;
+      return { browser, downstream: new StdioClientTransport({ command, args: [...args, "--cdp-endpoint", browser.endpoint], stderr: "inherit", env: getDefaultEnvironment() }) };
+    },
+    fallbackAsk: options.headless ? undefined : windowApproval(),
+    version: require("../../package.json").version,
+  });
+  process.stdin.once("end", () => void stop());
+  process.once("SIGINT", () => void stop());
+  process.once("SIGTERM", () => void stop());
+  await server.connect(new StdioServerTransport());
   try {
-    const [command, ...args] = options.command;
-    const server = await createGuardServer({
-      browser,
-      downstream: new StdioClientTransport({ command, args: [...args, "--cdp-endpoint", browser.endpoint], stderr: "inherit", env: getDefaultEnvironment() }),
-      fallbackAsk: options.headless ? undefined : windowApproval(),
-      version: require("../../package.json").version,
-    });
-    const stop = () => { void server.close().then(close).then(() => process.exit(0)); };
-    process.stdin.once("end", stop);
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-    browser.context.once("close", stop);
-    await server.connect(new StdioServerTransport());
-    logger.info(`Orbit guard ready, in front of: ${options.command.join(" ")}`);
+    await server.ready;
   } catch (err) {
-    await close();
-    throw err;
+    if (stopping) return;
+    logger.error(`orbit guard could not start: ${err instanceof Error ? err.message : err}`);
+    return stop(1);
   }
+  logger.info(`Orbit guard ready, in front of: ${options.command.join(" ")}`);
 }

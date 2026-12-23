@@ -21,8 +21,8 @@ export const canElicit = (server: Server): boolean => {
   return !!elicitation && (!!elicitation.form || Object.keys(elicitation).length === 0);
 };
 
-/** Asks through the client. Only accepting with the box ticked is a yes. */
-export const elicitApproval = (server: Server): Ask => async (question) => {
+/** Asks through the client. Only accepting with the box ticked is a yes. Once the client is `gone` the answer is no. */
+export const elicitApproval = (server: Server, gone?: AbortSignal): Ask => async (question) => {
   try {
     const answer = await server.elicitInput({
       message: question,
@@ -31,7 +31,7 @@ export const elicitApproval = (server: Server): Ask => async (question) => {
         properties: { send: { type: "boolean", title: "Send it", description: "Leave this off to stop it.", default: false } },
         required: ["send"],
       },
-    }, { timeout: ANSWER_TIMEOUT_MS });
+    }, { timeout: ANSWER_TIMEOUT_MS, signal: gone });
     return answer.action === "accept" && answer.content?.send === true;
   } catch (err) {
     logger.warn(`Could not ask through the MCP client, so the answer is no: ${err instanceof Error ? err.message : err}`);

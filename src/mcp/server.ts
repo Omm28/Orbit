@@ -27,7 +27,7 @@ export interface OrbitMcpOptions {
 }
 
 /** The server, and a way to wait for the run in progress, if any. */
-export type OrbitMcpServer = McpServer & { idle(): Promise<void> };
+export type OrbitMcpServer = McpServer & { idle(): Promise<void>; clientGone(): void };
 
 const BROWSE_DESCRIPTION =
   "Carry out a task in a real web browser (Chromium) and return the result. " +
@@ -43,6 +43,7 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
   // One browser task at a time: each run launches its own browser, and
   // parallel runs would compete for the same machine and model quota.
   let queue: Promise<unknown> = Promise.resolve();
+  const gone = new AbortController();
 
   server.registerTool(
     "browse",
@@ -59,7 +60,7 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
       const run = queue.then(async () => {
         // Without a client that can ask its user, blocked actions are refused.
         const approval = canElicit(server.server)
-          ? { nonInteractive: false, approve: elicitApproval(server.server) }
+          ? { nonInteractive: false, approve: elicitApproval(server.server, gone.signal) }
           : { nonInteractive: true };
         const agent = makeAgent({ headless: true, maxSteps: maxSteps ?? 15, ...approval });
         const result = await agent.run(task, { outputSchema });
@@ -84,5 +85,5 @@ export function createOrbitMcpServer(options: OrbitMcpOptions = {}): OrbitMcpSer
     },
   );
 
-  return Object.assign(server, { idle: () => queue.then(() => undefined) });
+  return Object.assign(server, { idle: () => queue.then(() => undefined), clientGone: () => gone.abort() });
 }

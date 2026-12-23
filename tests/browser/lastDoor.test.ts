@@ -163,7 +163,10 @@ describe("the two looks agree", () => {
 describe("what a page does by itself", () => {
   it("the same call it already made while loading is not asked about; one with a new field is", async () => {
     await guarded(async ({ page, requests }) => {
-      await clickGo(page, requests, "/housekeeping");
+      await page.goto(base + "/housekeeping");
+      await expect.poll(() => received.length).toBe(1);
+      requests.enter("input");
+      await page.click("#go", { noWaitAfter: true });
       expect((await held(requests))!.question).toContain("visibility: public");
       await requests.refuseAll();
       await sleep(200);

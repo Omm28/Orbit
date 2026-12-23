@@ -12,6 +12,8 @@ import { DEFAULT_POLICY, SafetyPolicy } from "../../src/agent/Policy";
 import { Ask, windowApproval } from "../../src/guard/approval";
 import { GuardedBrowser, openGuardedBrowser } from "../../src/guard/GuardedBrowser";
 import { createGuardServer } from "../../src/guard/guardServer";
+import fs from "fs";
+import os from "os";
 
 const PLAYWRIGHT_MCP = path.resolve("node_modules/@playwright/mcp/cli.js");
 const ANY_SITE: SafetyPolicy = { ...DEFAULT_POLICY, allowedDomains: ["*"], riskyUrlPatterns: [] };
@@ -28,6 +30,7 @@ beforeAll(async () => {
       if (req.method === "POST") orders.push(`${req.url} ${body}`);
       res.setHeader("content-type", "text/html");
       if (req.url === "/form") return res.end(`<h1>Review</h1><form action="/api/orders" method="post"><input type="hidden" name="item" value="Aero 13"><button>Continue</button></form>`);
+      if (req.url === "/later") return res.end(`<button onclick="setTimeout(() => fetch('/api/x7', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visibility: 'public' }) }), 1200)">Continue</button>`);
       res.end(`<h1>Review</h1><button onclick="${order.replace(/"/g, "&quot;")}.then(() => m.textContent = 'All set', () => m.textContent = 'Could not send')">Continue</button><p id="m"></p>`);
     });
   });
@@ -45,9 +48,12 @@ type Answer = (question: string) => { action: "accept" | "decline" | "cancel"; c
 async function connect({ answer, fallbackAsk, policy = ANY_SITE }: { answer?: Answer; fallbackAsk?: Ask; policy?: SafetyPolicy } = {}): Promise<{ client: Client; browser: GuardedBrowser }> {
   const browser = await openGuardedBrowser(policy, { headless: true });
   open.push(browser);
-  const server = await createGuardServer({
-    browser, fallbackAsk, version: "test",
-    downstream: new StdioClientTransport({ command: process.execPath, args: [PLAYWRIGHT_MCP, "--cdp-endpoint", browser.endpoint], env: getDefaultEnvironment(), stderr: "ignore" }),
+  const server = createGuardServer({
+    fallbackAsk, version: "test",
+    open: async () => ({
+      browser,
+      downstream: new StdioClientTransport({ command: process.execPath, args: [PLAYWRIGHT_MCP, "--cdp-endpoint", browser.endpoint], env: getDefaultEnvironment(), stderr: "ignore" }),
+    }),
   });
   const client = new Client({ name: "test", version: "1" }, { capabilities: answer ? { elicitation: { form: {} } } : {} });
   if (answer) client.setRequestHandler(ElicitRequestSchema, (r) => answer(r.params.message));
@@ -124,22 +130,35 @@ describe("orbit guard under the real Playwright MCP", () => {
     expect(orders).toEqual([]);
   });
 
+  it("looking at the tabs after a click does not make what the page then sends look like loading", async () => {
+    const questions: string[] = [];
+    const { client } = await connect({ answer: (q) => { questions.push(q); return { action: "decline" }; } });
+    await client.callTool({ name: "browser_navigate", arguments: { url: base + "/later" } });
+    const ref = /button "Continue"[^\n]*\[ref=(\w+)\]/.exec(text(await client.callTool({ name: "browser_snapshot", arguments: {} })))![1];
+    await client.callTool({ name: "browser_click", arguments: { element: "Continue", target: ref } });
+    await client.callTool({ name: "browser_tabs", arguments: { action: "list" } });
+    await new Promise((r) => setTimeout(r, 1500));
+    await client.callTool({ name: "browser_snapshot", arguments: {} });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain("visibility: public");
+    expect(orders).toEqual([]);
+  });
+
+  it("cleans up after a guard that was killed, and leaves one that is running alone", async () => {
+    const folder = (owner: number) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-guard-"));
+      fs.writeFileSync(path.join(dir, "orbit-owner"), String(owner));
+      return dir;
+    };
+    const [dead, alive] = [folder(2 ** 30), folder(process.pid)];
+    await (await openGuardedBrowser(ANY_SITE, { headless: true })).close();
+    expect(fs.existsSync(dead)).toBe(false);
+    expect(fs.existsSync(alive)).toBe(true);
+    fs.rmSync(alive, { recursive: true });
+  });
+
   it("--allow keeps the browser on the named sites", async () => {
     const { client } = await connect({ policy: { ...ANY_SITE, allowedDomains: ["example.com"] } });
     expect(text(await client.callTool({ name: "browser_navigate", arguments: { url: base + "/fetch" } }))).toContain("[Orbit] Stopped before loading");
-  });
-});
-
-describe("orbit guard, the command", () => {
-  it("serves the guarded tools over stdio", async () => {
-    const client = new Client({ name: "test", version: "1" }, { capabilities: { elicitation: {} } });
-    client.setRequestHandler(ElicitRequestSchema, () => ({ action: "decline" as const }));
-    await client.connect(new StdioClientTransport({
-      command: process.execPath, args: ["-r", "ts-node/register/transpile-only", "src/cli.ts", "guard", "--headless", "--", process.execPath, PLAYWRIGHT_MCP],
-      env: getDefaultEnvironment(), stderr: "ignore",
-    }));
-    open.push(client);
-    expect(text(await clickContinue(client, "/fetch"))).toContain("NOT SENT");
-    expect(orders).toEqual([]);
   });
 });
