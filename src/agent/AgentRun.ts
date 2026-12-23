@@ -442,7 +442,8 @@ export class AgentRun {
       try {
         if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
         else if (decidedBy === "user") {
-          const answer = await ask(question, { nonInteractive: this.settings.nonInteractive });
+          // The terminal has just shown what is in the request, on the line above.
+          const answer = await ask(violation.stage === "request" ? "      Send it?" : question, { nonInteractive: this.settings.nonInteractive });
           yes = answer.yes;
           // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
           if (!answer.answered) decidedBy = "non-interactive";

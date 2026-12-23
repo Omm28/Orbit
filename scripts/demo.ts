@@ -72,7 +72,6 @@ async function main(): Promise<void> {
       allowDomains: ["127.0.0.1"],
       trace:        true,
       // Answer the question yourself when there is a terminal.
-      nonInteractive: !process.stdin.isTTY,
     });
     const result = await agent.run(`${TASK} (${shop.url}login)`);
     const traceLine = result.traceId && await telemetry?.traceLine(result.traceId);
