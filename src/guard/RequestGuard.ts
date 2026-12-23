@@ -40,6 +40,10 @@ export interface HeldRequest {
 /** One line of the record of what left the browser, or was stopped. */
 export interface SentRequest {
   method:   string;
+  /** The address without its query, with secrets masked. */
+  url:      string;
+  /** What it looked like, for one that was asked about. */
+  kind?:    EffectKind;
   /** Host, address and fields, with secrets masked. */
   summary:  string;
   decision: "passed" | "approved" | "refused" | "abandoned";
@@ -204,7 +208,7 @@ export class RequestGuard {
     const held: Waiting = {
       url, method: "CONFIRM", kind, navigation: true, reason, question: `${reason}. Answer OK?`, key: "",
       exit: { proceed: () => answer(true), drop: async () => { await answer(false); } },
-      send: async () => this.leave(held) && held.exit.proceed({ method: "", summary: "", decision: "approved", why: "" }),
+      send: async () => this.leave(held) && held.exit.proceed({ method: "", url, summary: "", decision: "approved", why: "" }),
       refuse: async () => { if (this.leave(held)) await held.exit.drop(); },
     };
     this.enqueue(held);
@@ -258,7 +262,7 @@ export class RequestGuard {
 
   private hold(outgoing: OutgoingRequest, kind: EffectKind, why: string, navigation: boolean, exit: Exit, before = ""): void {
     if (this.closed) {
-      this.record(outgoing, "refused", "the run had ended");
+      this.record(outgoing, "refused", "the run had ended", kind);
       void exit.drop();
       return;
     }
@@ -271,7 +275,7 @@ export class RequestGuard {
       key: keyOf(outgoing), body: bodyOf(outgoing), exit,
       send: async () => {
         if (!this.leave(held)) return false;
-        const entry = this.record(outgoing, "approved", "the user said yes");
+        const entry = this.record(outgoing, "approved", "the user said yes", kind);
         if (kind === "change" && !outgoing.unreadable) this.approvedChanges.add(`${keyOf(outgoing)} ${bodyOf(outgoing)}`);
         if (await held.exit.proceed(entry)) return true;
         entry.decision = "abandoned";
@@ -280,7 +284,7 @@ export class RequestGuard {
       },
       refuse: async () => {
         if (!this.leave(held)) return;
-        this.record(outgoing, "refused", why);
+        this.record(outgoing, "refused", why, kind);
         await held.exit.drop();
       },
     };
@@ -300,8 +304,8 @@ export class RequestGuard {
     return true;
   }
 
-  private record(request: OutgoingRequest, decision: SentRequest["decision"], why: string): SentRequest {
-    const entry: SentRequest = { method: methodOf(request), summary: `${hostOf(request.url)} · ${describeRequest(request, this.mask)}`, decision, why };
+  private record(request: OutgoingRequest, decision: SentRequest["decision"], why: string, kind?: EffectKind): SentRequest {
+    const entry: SentRequest = { method: methodOf(request), url: this.mask(request.url.split(/[?#]/)[0]), kind, summary: `${hostOf(request.url)} · ${describeRequest(request, this.mask)}`, decision, why };
     if (this.sent.length >= MAX_RECORDED) {
       // What the user decided stays on the record; the oldest usage data makes room.
       const oldest = this.sent.findIndex((e) => e.decision === "passed");

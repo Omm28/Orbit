@@ -5,6 +5,7 @@
 //  self-contained HTML viewer with the screenshots embedded.
 // ──────────────────────────────────────────────────
 
+import type { BlockedNavigation } from "../browser/NavigationGuard";
 import type { SentRequest } from "../guard/RequestGuard";
 import fs from "fs";
 import path from "path";
@@ -57,6 +58,8 @@ export interface RunTrace {
   violation?:  { stage: string; message: string };
   /** What the browser sent that could change something, and what was stopped. */
   requests?:   SentRequest[];
+  /** Pages the policy kept from loading. */
+  blockedNavigations?: BlockedNavigation[];
   steps:       TraceStep[];
   metrics?:    Record<string, unknown>;
 }
@@ -102,7 +105,7 @@ export class TraceRecorder {
     else this.trace.steps.push({ step: 0, startedAt: this.now().toISOString(), url: "", title: "", elementCount: 0, elements: [], subtasks: [], actions: [], notes: [text] });
   }
 
-  end(result: Pick<RunTrace, "success" | "answer" | "data" | "error" | "violation" | "metrics" | "requests">): void {
+  end(result: Pick<RunTrace, "success" | "answer" | "data" | "error" | "violation" | "metrics" | "requests" | "blockedNavigations">): void {
     Object.assign(this.trace, result, { endedAt: this.now().toISOString() });
   }
 

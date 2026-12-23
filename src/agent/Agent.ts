@@ -9,7 +9,7 @@ import fs   from "fs";
 import { BrowserContext, Page } from "playwright";
 import { Browser } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
-import { NavigationGuard } from "../browser/NavigationGuard";
+import { BlockedNavigation, NavigationGuard } from "../browser/NavigationGuard";
 import { RequestGuard, SentRequest } from "../guard/RequestGuard";
 import { FallbackClient } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
@@ -117,6 +117,8 @@ export interface AgentRunResult {
 }
 
 /** The run result as the CLI (--json) and the MCP tool report it. */
+  /** Pages the policy kept from loading, also those a page tried on its own. */
+  blockedNavigations?: BlockedNavigation[];
 export function summarizeResult(result: AgentRunResult) {
   return {
     success:     result.success,
@@ -132,6 +134,7 @@ export function summarizeResult(result: AgentRunResult) {
 
 export class Agent {
   private browser:    Browser;
+    blockedNavigations: result.blockedNavigations?.length ? result.blockedNavigations : undefined,
   private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve">>;
   private nonInteractive?: boolean;
   private approve?: (question: string) => Promise<boolean>;
@@ -192,6 +195,7 @@ export class Agent {
     // telemetry/registered.ts). They mask with whatever secrets are known by
     // then: none until the task's are read.
     const telemetry: RunTelemetry | undefined = tracerRegistered()
+    let navigations: NavigationGuard | undefined;
       ? new (await import("../telemetry/RunTelemetry")).RunTelemetry(
         task, (text) => secrets.mask(text), { runId: id, model, provider: this.llm ? "custom" : provider, maxSteps: this.options.maxSteps })
       : undefined;
@@ -228,6 +232,7 @@ export class Agent {
         vision:               this.options.vision,
         nonInteractive:       this.nonInteractive,
         approve:              this.approve,
+      navigations = navigationGuard;
         provider,
       }, {
         browser: this.browser,
@@ -293,6 +298,7 @@ export class Agent {
 
       const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
         : violation ? STOPPED[violation.stage]
+          blockedNavigations: navigations?.stopped.length ? navigations.stopped : undefined,
         : `Failed: ${error}`;
       progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
       if (tracePath) progress.print(`Trace  ${tracePath}`);
@@ -327,6 +333,7 @@ export class Agent {
       telemetry?.endRun();
       deactivate();
     }
+        blockedNavigations: secrets.maskDeep(navigations?.stopped),
   }
 
   /** The policy in force: the given one or the file's, plus any allowDomains. */

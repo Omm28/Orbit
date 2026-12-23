@@ -20,8 +20,12 @@ export interface BlockedNavigation {
   method: string;
 }
 
+const MAX_RECORDED = 200;
+
 export class NavigationGuard {
   private blocked: BlockedNavigation[] = [];
+  /** Every navigation stopped so far, also those a page tried on its own between two actions. */
+  readonly stopped: BlockedNavigation[] = [];
   private allowedOnce?: string;
 
   constructor(
@@ -93,6 +97,8 @@ export class NavigationGuard {
 
   private block(url: string, reason = "Blocked by safety policy.", method = "GET"): void {
     this.blocked.push({ url, reason, method });
+    // A page can try for ever.
+    if (this.stopped.length < MAX_RECORDED) this.stopped.push({ url, reason, method });
     logger.info(`[NavigationGuard] Blocked navigation to ${url}: ${reason}`);
   }
 }
