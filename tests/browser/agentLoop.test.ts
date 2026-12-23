@@ -405,8 +405,10 @@ describe("agent loop, end to end", () => {
     const seen = [
       printed.join("\n"), ...llm.prompts, JSON.stringify(result),
       fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"),
-      fs.readFileSync(result.tracePath!, "utf8"),
+      // Without the screenshots: a few letters of the value turn up in base64 by chance.
+      fs.readFileSync(result.tracePath!, "utf8").replace(/data:image\/\w+;base64,[A-Za-z0-9+/=]+/g, "(image)"),
     ].join("\n");
+    expect(seen).toContain("(image)");
     // Any 5-character run of the value, in any form, is a leak.
     for (const piece of ["Kq7", "zW\\x", "x9L", "L'm", "%27m", "m!e", "e fQ", "e+fQ", "e%20fQ"]) {
       expect(seen, `leaked "${piece}"`).not.toContain(piece);
