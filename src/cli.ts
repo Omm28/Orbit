@@ -149,7 +149,8 @@ function usageError(message: string): string {
 }
 
 async function main(): Promise<void> {
-  if (process.argv[2] === "guard") {
+  // "orbit guard my cart" is a task that happens to start with that word.
+  if (process.argv[2] === "guard" && (process.argv[3] === undefined || process.argv[3].startsWith("-"))) {
     try {
       await runGuard(process.argv.slice(3));
     } catch (err: any) {

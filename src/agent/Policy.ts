@@ -32,7 +32,8 @@ export const SafetyPolicySchema = z.object({
   uploadDir: z.string().min(1),
 });
 
-export type SafetyPolicy = z.infer<typeof SafetyPolicySchema>;
+/** The two about requests may be left out in code written before there was a request guard: it then asks. */
+export type SafetyPolicy = Omit<z.infer<typeof SafetyPolicySchema>, "requests" | "allowRequests"> & Partial<Pick<z.infer<typeof SafetyPolicySchema>, "requests" | "allowRequests">>;
 
 export const DEFAULT_POLICY: SafetyPolicy = {
   // Exact sites, not hosting platforms: "herokuapp.com" or "google.com"
@@ -153,7 +154,7 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
   const policy: SafetyPolicy = { ...DEFAULT_POLICY, ...fields };
   if (!replaceDefaults) {
     for (const key of LIST_FIELDS) {
-      if (fields[key]) policy[key] = [...new Set([...DEFAULT_POLICY[key], ...fields[key]!])];
+      if (fields[key]) policy[key] = [...new Set([...(DEFAULT_POLICY[key] ?? []), ...fields[key]!])];
     }
   }
   logger.info(`Policy: ${resolved}${replaceDefaults ? " (replaces the defaults)" : " (added to the defaults)"}`);
