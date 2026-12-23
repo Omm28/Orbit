@@ -336,6 +336,9 @@ export class Planner {
 // ── Model output parsing ─────────────────────────────
 
 /** The model's reply could not be turned into valid actions. Worth a retry. */
+/** The most actions one reply may hold. */
+const MAX_ACTIONS = 20;
+
 export class ModelOutputError extends Error {
   constructor(message: string) {
     super(message);
@@ -381,6 +384,11 @@ export function parseModelResponse(raw: string, snapshot: PageSnapshot): LLMResp
   }
 
   const knownIds = new Set(snapshot.elements.map((el) => el.orbitId));
+  // One step is one look at the page; what follows a long list was not decided on what is there by then.
+  if (rawActions.length > MAX_ACTIONS) {
+    throw new ModelOutputError(`${rawActions.length} actions at once; give at most ${MAX_ACTIONS}, then look at the page again`);
+  }
+
   const actions: AgentAction[] = rawActions.map((rawAct, i) => {
     const result = AgentActionSchema.safeParse(rawAct);
     if (!result.success) {
