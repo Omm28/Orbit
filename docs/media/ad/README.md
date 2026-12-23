@@ -1,0 +1,22 @@
+# The film
+
+`ad.html` is the whole film: one page whose picture at any moment is a function of the time (`seek(t)`). Open it in a browser to watch it without sound.
+
+What is real in it, and what is drawn:
+
+- **The two orders** at the start are a run of `npm run demo -- --live` with Gemini 3.1 Flash-Lite and the request guard switched off (`"requests": "off"` in the policy). The shop received two.
+- **The shop's pages** are screenshots of the demo shop, in the states a second run went through, with the guard on. The numbers on the elements are the ones Orbit gave them in that run, and the request on the orange card is the one it stopped (`run.json`).
+- **The trace** is that run's own `trace.html`.
+- **The scores** are from [docs/evals/mock.md](../../evals/mock.md).
+- **Drawn:** the cursor, the camera, and the card and voice bubble. In a terminal the question is a line of text; with `--voice` or `orbit guard` it is a small window.
+- **The five buttons** ("Continue", "Yes, place it", "Bestellung abschicken", "Delete", "✓") are a [test](../../../tests/browser/requestGuard.test.ts): the shop receives nothing for any of them.
+
+To make it again (needs ffmpeg, and Python with numpy for the sound):
+
+```bash
+npx ts-node -T docs/media/ad/capture.ts <trace.html of the run>   # the pages
+python docs/media/ad/soundtrack.py sound.wav                      # the music, synthesised
+node docs/media/ad/render.js docs/media/orbit-ad.mp4 sound.wav    # the film
+```
+
+Fonts: Host Grotesk and JetBrains Mono, both under the SIL Open Font License (texts in `fonts/`).
