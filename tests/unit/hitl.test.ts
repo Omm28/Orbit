@@ -41,6 +41,30 @@ describe("askYesNo", () => {
     expect(r.stderr).toContain("Allow? [y/N]");
   });
 
+  /** Runs a script with a stdin that says it is a keyboard; `type` sends a line `ms` after the start. */
+  const atKeyboard = (body: string) => spawnSync(process.execPath, ["-e", `require("ts-node/register/transpile-only");
+    const { PassThrough } = require("stream");
+    const stdin = Object.assign(new PassThrough(), { isTTY: true });
+    Object.defineProperty(process, "stdin", { value: stdin });
+    const { ask } = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+    const type = (line, ms) => setTimeout(() => stdin.write(line + "\\n"), ms);
+    const say = (...x) => process.stdout.write(x.join(",") + ";");
+    (async () => { ${body} })();`], { encoding: "utf8", timeout: 20_000 }).stdout;
+
+  it("a y typed before the question could be read does not answer it", () => {
+    // Pressed twice at the first question: the second one must not approve the next order.
+    expect(atKeyboard(`type("y", 300); type("y", 310); type("n", 1200);
+      say((await ask("Send order 1?")).yes); await new Promise((r) => setTimeout(r, 300)); say((await ask("Send order 2?")).yes);`)).toBe("true;false;");
+    // Also when the next question is there at once.
+    expect(atKeyboard(`type("y", 300); type("y", 310); type("n", 1200);
+      say((await ask("Send order 1?")).yes); say((await ask("Send order 2?")).yes);`)).toBe("true;false;");
+  });
+
+  it("a question nobody waits for any more does not take the next one's answer", () => {
+    expect(atKeyboard(`const stop = new AbortController(); setTimeout(() => stop.abort(), 100); type("y", 800);
+      const first = await ask("Send?", { signal: stop.signal }); say(first.yes, first.answered); say((await ask("Next?")).yes);`)).toBe("false,false;true;");
+  });
+
   it("reads each answer in turn when they arrive together, then exits", () => {
     // Piped answers all arrive before the second question is asked; none may be lost.
     const script = `require("ts-node/register/transpile-only");

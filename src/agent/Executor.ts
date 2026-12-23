@@ -119,7 +119,7 @@ export class Executor {
 
     const safety = checkBefore ? this.guardrails.check(action, currentSnapshot) : { allowed: true } as const;
     if (!safety.allowed) {
-      const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.");
+      const violation = new SafetyViolation("pre-action", safety.reason ?? "Blocked by safety guardrail.", undefined, undefined, undefined, undefined, safety.final);
       logger.info(`Guardrail (pre-action): ${violation.reason}`);
       return { action, error: violation.message, violation };
     }

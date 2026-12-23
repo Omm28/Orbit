@@ -30,6 +30,8 @@ const write = (line: string) => sink(maskActive(line));
 // NO_COLOR (https://no-color.org) and output that is not a terminal get plain text.
 let color = !process.env.NO_COLOR && !!process.stdout.isTTY;
 
+export const getOutputMode = (): OutputMode => mode;
+
 export function setOutputMode(next: OutputMode): void {
   mode = next;
 }

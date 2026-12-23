@@ -24,6 +24,8 @@ export class SafetyViolation extends Error {
     public readonly question?: string,
     /** For the request stage: it was sent by the page before this action, which has not run yet. */
     public readonly beforeAction?: boolean,
+    /** No approval can allow it, so nobody is asked. */
+    public readonly final?: boolean,
   ) {
     super(`Safety violation (${stage}): ${reason}`);
     this.name = "SafetyViolation";

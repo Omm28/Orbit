@@ -17,7 +17,7 @@ import { TraceRecorder } from "../trace/Trace";
 import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
 import { ask, isNonInteractive, readLine } from "../utils/hitl";
-import { logger, progress } from "../utils/logger";
+import { getOutputMode, logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
 import { actionPhrase, describeAction, redact, sameElement } from "./describe";
@@ -438,23 +438,29 @@ export class AgentRun {
         : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
       const tooMany = violation.stage === "request" ? requests > MAX_REQUESTS : round >= MAX_APPROVALS;
-      if (tooMany) progress.detail(`Not run: this one action has already been approved ${violation.stage === "request" ? MAX_REQUESTS : MAX_APPROVALS} times, which is the limit.`);
+      // A yes could not change this: the file would still not be uploaded.
+      const never = violation.final === true;
+      if (never) progress.detail("Not run: this is never allowed, whoever asks.");
+      else if (tooMany) progress.detail(`Not run: this one action has already been approved ${violation.stage === "request" ? MAX_REQUESTS : MAX_APPROVALS} times, which is the limit.`);
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
       let yes: boolean | { error: unknown } = false;
-      let decidedBy: Decider = tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
+      let decidedBy: Decider = never ? "policy" : tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
       try {
-        if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
+        if (decidedBy === "approve-callback") yes = (await this.settings.approve!(question)) === true;
         else if (decidedBy === "user") {
           // The terminal has just shown what is in the request, on the line above.
-          const answer = await ask(violation.stage === "request" ? `      ${question.slice(violation.reason.length).replace(/^\. /, "")}` : question, { nonInteractive: this.settings.nonInteractive });
+          const answer = await ask(violation.stage === "request" && getOutputMode() !== "silent" ? `      ${question.slice(violation.reason.length).replace(/^\. /, "")}` : question, { nonInteractive: this.settings.nonInteractive, signal: this.settings.signal });
           yes = answer.yes;
           // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
           if (!answer.answered) decidedBy = "non-interactive";
         }
       } catch (error) {
         yes = { error };
-        throw error;
+        const problem = `Could not get an answer, so it was not allowed: ${error instanceof Error ? error.message : error}`;
+        progress.detail(problem);
+        logger.warn(problem);
+        this.note(problem);
       } finally {
         decided?.(yes, decidedBy);
       }

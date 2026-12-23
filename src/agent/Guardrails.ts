@@ -26,6 +26,8 @@ import { DEFAULT_POLICY, SafetyPolicy, hostOnly } from "./Policy";
 export interface SafetyCheckResult {
   allowed: boolean;
   reason?: string;
+  /** No approval can allow it. */
+  final?: boolean;
 }
 
 export interface UploadCheckResult extends SafetyCheckResult {
@@ -154,7 +156,7 @@ export class Guardrails {
     // 2. Uploads must come from the upload folder
     if (action.action === "uploadFile") {
       const upload = this.checkUpload(action.filePath);
-      if (!upload.allowed) return upload;
+      if (!upload.allowed) return { ...upload, final: true };
     }
 
     // 3. Element action checks (click, type, press, select, hover, etc.)
