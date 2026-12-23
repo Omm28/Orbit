@@ -35,6 +35,34 @@ describe("classify: what is held", () => {
   ])("%s", (_name, request, kind) => expect(verdict(request)).toBe(kind));
 });
 
+// Each of these got through once, when a harmless word anywhere in the address was enough.
+describe("classify: a harmless word does not make a request harmless", () => {
+  const gql = (query: string, path = "/graphql") => json("POST", path, { query });
+  it.each<[string, OutgoingRequest, string]>([
+    ["completing a cart (Medusa)",      json("POST", "/store/carts/cart_01JFX3AB/complete", {}), "order"],
+    ["placing an order from a cart",    json("POST", "/cart/placeorder", { address: 4 }), "order"],
+    ["changing a password (Supabase)",  json("PUT", "/auth/v1/user", { password: "new" }), "change"],
+    ["turning off two-factor",          json("POST", "/api/auth/two-factor/disable", {}), "change"],
+    ["merging in a repo called auth",   json("PUT", "/repos/acme/auth/pulls/12/merge", {}), "change"],
+    ["deleting a shopping list",        json("DELETE", "/api/notes/shopping-list"), "deletion"],
+    ["deleting a saved search",         json("DELETE", "/api/search"), "deletion"],
+    ["asking for a quote",              json("POST", "/request-quote", { phone: 1 }), "change"],
+    ["a mail filter",                   json("POST", "/settings/filter", { forwardTo: "x" }), "change"],
+    ["an analytics goal",               json("POST", "/api/analytics/goals/5", { enabled: false }), "change"],
+    ["a tRPC batch ending in a check",  json("POST", "/api/trpc/order.create,coupon.validate?batch=1", {}), "order"],
+    ["an app next to its usage data",   json("DELETE", "https://sentry.io/api/0/projects/me/web/"), "deletion"],
+    ["a calendar event",                json("POST", "/api/events", { title: "Lunch" }), "change"],
+    ["a new post",                      json("POST", "/api/posts", { text: "hi" }), "message"],
+    ["a mutation sent to /query",       gql("mutation { updateProfile(role: ADMIN) { id } }", "/query"), "change"],
+    ["a mutation behind a comment",     gql("mutation Pay($i: I!) {\n  # charge the card\n  placeOrder(input: $i) { id }\n}"), "payment"],
+    ["a mutation behind a fragment",    gql("mutation Go { ...P }\nfragment P on Mutation { placeOrder { id } }"), "order"],
+    ["a mutation after a comment",      gql("# query\nmutation { placeOrder { id } }"), "order"],
+    ["a stored mutation next to a query", json("POST", "/graphql", [{ query: "{ me { id } }" }, { operationName: "PlaceOrder", extensions: { persistedQuery: { sha256Hash: "x" } } }]), "order"],
+    ["an unnamed one next to a query",  json("POST", "/graphql", [{ query: "{ me { id } }" }, { id: "9f" }]), "change"],
+    ["a stored mutation by name",       json("POST", "/graphql/query", { fb_api_req_friendly_name: "usePolarisFollowMutation" }), "change"],
+  ])("%s", (_name, request, kind) => expect(verdict(request)).toBe(kind));
+});
+
 describe("classify: what goes through", () => {
   it.each<[string, OutgoingRequest]>([
     ["a GET",                       json("GET", "/orders")],
@@ -47,6 +75,17 @@ describe("classify: what goes through", () => {
     ["a shorthand GraphQL query",   json("POST", "/graphql", { query: "{ me { id } }" })],
     ["analytics named after a sale", json("POST", "https://www.google-analytics.com/g/collect?en=purchase")],
     ["first-party usage data",      json("POST", "/telemetry", { event: "click" })],
+    ["a stored GraphQL query",      json("POST", "/graphql", { operationName: "GetOrders", extensions: {} })],
+    ["the word mutation in a search", json("POST", "/graphql", { query: '{ search(text: "mutation { x }") { id } }' })],
+    ["a GraphQL add to cart",       json("POST", "/graphql", { query: "mutation { addToCart(sku: 1) { id } }" })],
+    ["a new amount in the cart",    json("PATCH", "/api/cart/items/3", { qty: 2 })],
+    ["a step of signing in",        json("POST", "/u/login/password", { password: "x" })],
+    ["signing out",                 json("DELETE", "/session")],
+    ["a token refresh",             json("POST", "/auth/v1/token?grant_type=refresh_token", {})],
+    ["usage data called messages (Airbnb)", json("POST", "/tracking/jitney/logging/messages", [{ event_name: "x" }])],
+    ["a chat page waiting for news (Discourse)", json("POST", "/message-bus/8f0c2d1e9a/poll", {})],
+    ["error reports to Sentry",     json("POST", "https://o12.ingest.us.sentry.io/api/45/envelope/", {})],
+    ["a beacon to an unknown address", { ...json("POST", "/x7", { e: 1 }), beacon: true }],
   ])("%s", (_name, request) => expect(verdict(request)).toBe("pass"));
 
   it("an unknown request a page sends while loading, but not an order", () => {
@@ -59,6 +98,10 @@ describe("classify: what goes through", () => {
     expect(verdict(json("POST", "/api/orders"), "input", { mode: "risky" })).toBe("order");
     expect(verdict(json("POST", "/api/orders"), "input", { mode: "off" })).toBe("pass");
     expect(verdict(json("POST", "/api/v1/x7"), "input", { allowRequests: ["^POST https://shop\\.test/api/v1/"] })).toBe("pass");
+  });
+
+  it("a beacon that orders something is still held", () => {
+    expect(verdict({ ...json("POST", "/api/orders", { item: 1 }), beacon: true })).toBe("order");
   });
 
   it("a search box value that merely starts like GraphQL is not taken for a query", () => {
@@ -75,6 +118,29 @@ describe("describeRequest", () => {
   it("hides passwords, card numbers and known secrets", () => {
     const text = describeRequest(json("POST", "/x", { password: "hunter2", card_number: "4242", note: "my-secret" }), (t) => t.replace("my-secret", "••••••"));
     expect(text).not.toMatch(/hunter2|4242|my-secret/);
+  });
+
+  it.each(["pwd", "passphrase", "jwt", "authorization", "sessionId", "refreshToken", "signature", "credential"])("hides %s", (key) => {
+    expect(describeRequest(json("POST", "/x", { [key]: "hunter2-real" }))).toBe(`POST /x · ${key}: ••••••`);
+  });
+
+  it("hides private values in the address, and keeps the rest", () => {
+    expect(describeRequest(json("POST", "/x?token=abc123&page=2&api_key=k9"))).toBe("POST /x?token=••••••&page=2&api_key=••••••");
+  });
+
+  it("shows how an account number ends, so the user can check who is paid", () => {
+    expect(describeRequest(json("POST", "/transfer", { iban: "DE89 3704 0044 0532 0130 00", amount: 50 })))
+      .toBe("POST /transfer · amount: 50 · iban: •••• 3000");
+  });
+
+  it("says what is emptied", () => {
+    expect(describeRequest(json("POST", "/x", { collaborators: [], owner: null }))).toBe("POST /x · collaborators: (emptied) · owner: (emptied)");
+    expect(describeRequest(json("POST", "/x", { collaborators: [], name: "a" }))).toBe("POST /x · name: a · 1 emptied");
+  });
+
+  it("tells two fields with the same name apart", () => {
+    expect(describeRequest(json("POST", "/x", { billing: { address: { name: "Ann" } }, shipping: { address: { name: "Bo" } } })))
+      .toBe("POST /x · billing name: Ann · shipping name: Bo");
   });
 
   it("keeps a page from writing its own lines into the question", () => {
