@@ -13,7 +13,7 @@ import { PageManager } from "../browser/PageManager";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
 import { keyHelp } from "../llm/models";
-import { stopReason } from "../utils/limit";
+import { pause, stopReason } from "../utils/limit";
 import { TraceRecorder } from "../trace/Trace";
 import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
@@ -308,7 +308,7 @@ export class AgentRun {
     // Back off, but wait at least as long as a rate limit asked.
     const delay = Math.max(providerRetryDelayMs * 2 ** (failures - 1), hint ?? 0);
     logger.warn(`Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${failures}/${providerRetries}).`);
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    await pause(delay, this.settings.signal);
   }
 
   /** A screenshot for the model when the element list is not enough. */

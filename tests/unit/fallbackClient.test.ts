@@ -185,6 +185,15 @@ describe("timeouts and retry hints", () => {
     expect(seen?.aborted).toBe(true);
   });
 
+  it("a caller that stops is not kept waiting by a client that ignores the signal, nor is its process by the timer", async () => {
+    const before = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const stop = new AbortController();
+    const reply = withTimeout(() => new Promise<never>(() => undefined), 100_000, "x", stop.signal);
+    stop.abort();
+    await expect(reply).rejects.toThrow("Stopped by the caller.");
+    expect(process.getActiveResourcesInfo().filter((r) => r === "Timeout").length).toBeLessThanOrEqual(before);
+  });
+
   it("passes a live signal through to a request that finishes in time", async () => {
     let seen: AbortSignal | undefined;
     expect(await withTimeout(async (signal) => { seen = signal; return "ok"; }, 1000, "x")).toBe("ok");

@@ -5,6 +5,7 @@ import { OllamaClient } from "./Ollama";
 import { OpenAIClient } from "./OpenAI";
 import { logger } from "../utils/logger";
 import { setting } from "../utils/env";
+import { unlessStopped } from "../utils/limit";
 
 export type LlmErrorKind = "rate_limit" | "auth" | "network" | "other";
 
@@ -30,11 +31,12 @@ export class LlmTimeoutError extends Error {
  * Runs request with an AbortSignal and rejects with LlmTimeoutError after
  * ms. The signal is aborted at the timeout too, so a client that passes it
  * on stops the underlying HTTP request instead of leaving it running (and
- * billing) in the background.
+ * billing) in the background. When the caller stops, it rejects at once and
+ * leaves no timer behind, also for a client that ignores the signal.
  */
-export function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>, ms: number, provider: string): Promise<T> {
+export function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>, ms: number, provider: string, caller?: AbortSignal): Promise<T> {
   const controller = new AbortController();
-  if (!(ms > 0)) return request(controller.signal);
+  if (!(ms > 0)) return unlessStopped(request(controller.signal), caller);
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -42,7 +44,7 @@ export function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>, ms:
       reject(new LlmTimeoutError(provider, ms));
     }, ms);
   });
-  return Promise.race([request(controller.signal), timeout]).finally(() => clearTimeout(timer));
+  return unlessStopped(Promise.race([request(controller.signal), timeout]), caller).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -157,7 +159,7 @@ export class FallbackClient implements LLMClient {
   private ask(side: { name: string; client: LLMClient | null }, messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply> {
     return withTimeout((limit) => side.client!.chat(messages, {
       ...options, signal: options?.signal ? AbortSignal.any([options.signal, limit]) : limit,
-    }), this.timeoutMs, side.name);
+    }), this.timeoutMs, side.name, options?.signal);
   }
 
   async chat(messages: ChatMessage[], options?: ChatOptions): Promise<LLMReply> {

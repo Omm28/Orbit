@@ -96,6 +96,20 @@ describe("stopping a run", () => {
 });
 
 describe("without anyone stopping it", () => {
+  it.each([Infinity, 2 ** 31])("a limit of %s is no limit", async (timeoutMs) => {
+    expect((await run("/plain", { timeoutMs })).error).toBeUndefined();
+  }, 60_000);
+
+  it.each([NaN, -1])("a limit of %s is a mistake, and says so", async (timeoutMs) => {
+    expect((await run("/plain", { timeoutMs })).error).toMatch(/^timeoutMs must be a number of milliseconds/);
+  }, 60_000);
+
+  it("a look at the final page does not outlast the limit by much", async () => {
+    const start = Date.now();
+    await run("/loop", { timeoutMs: 4_000, inspectFinalState: ({ page }) => page!.title() });
+    expect(Date.now() - start).toBeLessThan(20_000);
+  }, 60_000);
+
   it("a page in an endless loop ends the run with an error that says so", async () => {
     const result = await run("/loop", {});
     expect(result.success).toBe(false);

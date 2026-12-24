@@ -21,7 +21,7 @@ import { logger, progress } from "../utils/logger";
 import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
 import { runId } from "../utils/runId";
 import { envFlag, setting } from "../utils/env";
-import { stopReason, unlessStopped, within } from "../utils/limit";
+import { MAX_TIMER_MS, stopReason, unlessStopped, within } from "../utils/limit";
 import { AgentRun } from "./AgentRun";
 import { CheckpointManager } from "./CheckpointManager";
 import { Executor } from "./Executor";
@@ -42,6 +42,7 @@ const STOPPED: Record<SafetyStage, string> = {
 
 /** A page stuck in a loop must not keep a finished run from ending. */
 const INSPECT_LIMIT_MS = 60_000;
+const INSPECT_STOPPED_MS = 5_000;
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -204,8 +205,9 @@ export class Agent {
     let navigations: NavigationGuard | undefined;
     let secrets = Secrets.none();
     let deactivate = () => {};
-    const limit = runOptions.timeoutMs === undefined ? undefined : new AbortController();
-    const limitTimer = limit && setTimeout(() => limit.abort(new Error(`Stopped: the run took longer than ${formatDuration(runOptions.timeoutMs!)}.`)), runOptions.timeoutMs);
+    const { timeoutMs } = runOptions;
+    const limit = timeoutMs !== undefined && timeoutMs >= 0 && timeoutMs !== Infinity ? new AbortController() : undefined;
+    const limitTimer = limit && setTimeout(() => limit.abort(new Error(`Stopped: the run took longer than ${formatDuration(timeoutMs!)}.`)), Math.min(timeoutMs!, MAX_TIMER_MS));
     const signals = [runOptions.signal, limit?.signal].filter((s): s is AbortSignal => !!s);
     const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     // Its own browser, so that two runs of one Agent at the same time do not close each other's.
@@ -221,6 +223,7 @@ export class Agent {
     try {
       // Policy and model first, so a bad policy path or a missing API key
       // fails at once instead of after the browser has opened.
+      if (timeoutMs !== undefined && !(timeoutMs >= 0)) throw new Error(`timeoutMs must be a number of milliseconds, 0 or more, not ${timeoutMs}.`);
       const policy = this.resolvePolicy();
       secrets = Secrets.fromTask(task);
       deactivate = secrets.activate();
@@ -281,7 +284,10 @@ export class Agent {
       if (runOptions.inspectFinalState) {
         try {
           const page = run?.page && !run.page.isClosed() ? run.page : null;
-          finalState = await within(runOptions.inspectFinalState({ page, context: browser.getContext() }), INSPECT_LIMIT_MS, "The page did not answer in time.");
+          const look = runOptions.inspectFinalState({ page, context: browser.getContext() });
+          const late = "The page did not answer in time.";
+          // A run that is already over its time gets only a moment more.
+          finalState = await (signal?.aborted ? within(look, INSPECT_STOPPED_MS, late) : unlessStopped(within(look, INSPECT_LIMIT_MS, late), signal));
         } catch (err: any) {
           logger.warn(`Final-state inspection failed: ${err.message ?? err}`);
           finalState = { inspectionError: String(err.message ?? err) };
@@ -391,7 +397,7 @@ function timed(llm: LLMClient): LLMClient {
     name: llm.name,
     chat: (messages, options) => withTimeout(
       (limit) => llm.chat(messages, { ...options, signal: options?.signal ? AbortSignal.any([options.signal, limit]) : limit }),
-      setting("LLM_TIMEOUT_MS"), llm.name ?? "the model",
+      setting("LLM_TIMEOUT_MS"), llm.name ?? "the model", options?.signal,
     ),
   };
 }
