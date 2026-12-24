@@ -8,5 +8,6 @@ export default defineConfig({
     testTimeout: 30_000,
     // The agent logger writes to stdout; keep test output readable.
     silent: true,
+    globalSetup: "./tests/support/tempFolder.ts",
   },
 });
