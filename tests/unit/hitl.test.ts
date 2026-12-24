@@ -1,4 +1,4 @@
-import { spawnSync } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import { askYesNo, isNonInteractive } from "../../src/utils/hitl";
@@ -30,6 +30,24 @@ describe("askYesNo", () => {
     expect(isNonInteractive(true)).toBe(true);
     expect(isNonInteractive()).toBe(false);
   });
+
+  it("two questions, then the process ends, although the program that answers keeps the pipe open", async () => {
+    const script = `require("ts-node/register/transpile-only");
+      const hitl = require(${JSON.stringify(path.resolve(__dirname, "../../src/utils/hitl.ts"))});
+      (async () => {
+        const first = await hitl.askYesNo("One?");
+        await new Promise((r) => setTimeout(r, 200));
+        process.stdout.write(first + " " + await hitl.askYesNo("Two?"));
+      })();`;
+    const child = spawn(process.execPath, ["-e", script]);
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { if (String(d).includes("One?")) child.stdin.write("y\n"); if (String(d).includes("Two?")) child.stdin.write("n\n"); });
+    const ended = await Promise.race([new Promise((r) => child.on("close", () => r(true))), new Promise((r) => setTimeout(() => r(false), 15_000))]);
+    child.kill();
+    expect(ended).toBe(true);
+    expect(out).toBe("true false");
+  }, 20_000);
 
   it("answers no instead of hanging when stdin is closed, and asks on stderr", () => {
     const script = `require("ts-node/register/transpile-only");

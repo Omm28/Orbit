@@ -27,6 +27,12 @@ type Waiter = ((line: string, answered: boolean) => void) & { askedAt?: number }
 const waiting: Waiter[] = [];
 let stdinEnded = false;
 
+/** Pausing is not enough on Windows: a pipe that another program keeps open would still keep this one alive. */
+function rest(rl: readline.Interface): void {
+  rl.pause();
+  process.stdin.unref?.();
+}
+
 function startReader(): readline.Interface {
   if (reader) return reader;
   const rl = readline.createInterface({ input: process.stdin });
@@ -35,7 +41,7 @@ function startReader(): readline.Interface {
     const next = waiting.shift();
     if (next) next(line, true);
     else pendingLines.push(line);
-    if (waiting.length === 0) rl.pause();
+    if (waiting.length === 0) rest(rl);
   });
   rl.on("close", () => {
     stdinEnded = true;
@@ -64,7 +70,7 @@ function readAnswer(question: string, signal?: AbortSignal): Promise<{ line: str
     // Nobody waits for this answer any more; the next line belongs to the next question.
     const stop = () => {
       waiting.splice(waiting.indexOf(answer), 1);
-      if (waiting.length === 0) rl.pause();
+      if (waiting.length === 0) rest(rl);
       process.stderr.write("\n");
       answer("", false);
     };
@@ -72,6 +78,7 @@ function readAnswer(question: string, signal?: AbortSignal): Promise<{ line: str
     waiting.push(answer);
     if (signal?.aborted) return stop();
     signal?.addEventListener("abort", stop, { once: true });
+    process.stdin.ref?.();
     rl.resume();
   });
 }
