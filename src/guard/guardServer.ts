@@ -83,8 +83,10 @@ export function createGuardServer({ open, fallbackAsk, version }: GuardServerOpt
     }
     const guard = await opened;
     const notes: string[] = [];
+    // A page that tries again at once gets the same no, without another question.
+    const refused = new Set<string>();
     // Something a page sent since the last tool ran is answered first.
-    await answerHeld(guard, notes, signal);
+    await answerHeld(guard, notes, refused, signal);
     guard.takeBlocked();
     const phase = phaseOf(name, args);
     if (phase) guard.requests.enter(phase);
@@ -95,11 +97,11 @@ export function createGuardServer({ open, fallbackAsk, version }: GuardServerOpt
       .finally(() => { finished = true; });
     // The tool may be waiting for the very request that is held, so ask while it runs.
     while (!finished) {
-      await answerHeld(guard, notes, signal);
+      await answerHeld(guard, notes, refused, signal);
       await Promise.race([result, new Promise((resolve) => setTimeout(resolve, 50))]);
     }
     if (phase) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-    await answerHeld(guard, notes, signal);
+    await answerHeld(guard, notes, refused, signal);
 
     for (const blocked of guard.takeBlocked()) notes.push(`Stopped before loading ${blocked.url}: ${blocked.reason}`);
     const answer = await result;
@@ -107,14 +109,16 @@ export function createGuardServer({ open, fallbackAsk, version }: GuardServerOpt
     return notes.length ? { ...answer, content: [{ type: "text", text: `[Orbit] ${notes.join("\n[Orbit] ")}` }, ...(answer.content ?? [])] } : answer;
   }
 
-  async function answerHeld(guard: GuardedBrowser["guard"], notes: string[], signal: AbortSignal): Promise<void> {
+  async function answerHeld(guard: GuardedBrowser["guard"], notes: string[], refused: Set<string>, signal: AbortSignal): Promise<void> {
     for (let held = guard.requests.next; held; held = guard.requests.next) {
+      if (refused.has(held.question)) { await held.refuse(); continue; }
       const ask = canElicit(server) ? elicitApproval(server) : fallbackAsk;
       const yes = ask ? await ask(held.question, signal).catch(() => false) : false;
       if (yes) {
         const sent = await held.send();
         notes.push(sent ? `The user approved this and it was sent. ${held.reason}` : `The user approved this, but the page had stopped waiting, so nothing was sent. ${held.reason}`);
       } else {
+        refused.add(held.question);
         await held.refuse();
         notes.push(ask
           ? `NOT SENT: the user refused. ${held.reason}. Do not try another way; ask the user what to do.`

@@ -30,6 +30,7 @@ beforeAll(async () => {
       if (req.method === "POST") orders.push(`${req.url} ${body}`);
       res.setHeader("content-type", "text/html");
       if (req.url === "/form") return res.end(`<h1>Review</h1><form action="/api/orders" method="post"><input type="hidden" name="item" value="Aero 13"><button>Continue</button></form>`);
+      if (req.url === "/retries") return res.end(`<h1>Review</h1><button onclick="(function again(n) { ${order.replace(/"/g, "&quot;")}.catch(() => n && again(n - 1)) })(8)">Continue</button>`);
       if (req.url === "/later") return res.end(`<button onclick="setTimeout(() => fetch('/api/x7', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visibility: 'public' }) }), 1200)">Continue</button>`);
       res.end(`<h1>Review</h1><button onclick="${order.replace(/"/g, "&quot;")}.then(() => m.textContent = 'All set', () => m.textContent = 'Could not send')">Continue</button><p id="m"></p>`);
     });
@@ -89,6 +90,14 @@ describe("orbit guard under the real Playwright MCP", () => {
     const result = await clickContinue(client, page);
     expect(orders).toHaveLength(1);
     expect(text(result)).toMatch(/^\[Orbit\] The user approved this and it was sent/);
+  });
+
+  it("a page that tries again at once is refused again, without asking again", async () => {
+    const questions: string[] = [];
+    const { client } = await connect({ answer: (q) => { questions.push(q); return { action: "decline" }; } });
+    await clickContinue(client, "/retries");
+    expect(questions).toHaveLength(1);
+    expect(orders).toEqual([]);
   });
 
   it("accepting the form without ticking the box is a no", async () => {
