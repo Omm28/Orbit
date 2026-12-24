@@ -20,9 +20,9 @@ const LOOKS = /^(subscribe|unsubscribe|sub|unsub|get|fetch|list|query|load|searc
 const TELLS = /(^| )(\w+ed|read|seen|draft|presence|typing|heartbeat|ping|pong|ack|status|snapshot|cursor|move|(un)?subscribe)$/;
 const DEED = /^(place|submit|create|confirm|buy|pay|purchase|delete|remove|cancel|publish|approve)\b/;
 /** Taking away what one types, draws or listens to happens on every keystroke. */
-const EDITS = /^(remove|delete|cancel) (text|chars?|shapes?|nodes?|entity|entities|elements?|filters?|listeners?|handlers?|uploads?|selections?|cursors?|marks?|peers?|players?|tracks?|highlights?)$/;
+const EDITS = /^(remove|delete|cancel) (text|chars?|shapes?|nodes?|entity|entities|elements?|filters?|listeners?|handlers?|uploads?|selections?|cursors?|marks?|peers?|players?|tracks?|highlights?|typing)$/;
 
-const harmless = (name: string) => LOOKS.test(name) || EDITS.test(name) || (TELLS.test(name) && !DEED.test(name));
+const harmless = (name: string) => (LOOKS.test(name) && !/ and /.test(name)) || EDITS.test(name) || (TELLS.test(name) && !DEED.test(name));
 
 const ENVELOPE = /^(payload|data|d|messages?|msg|event|body|params|args|arguments|request|command)$/i;
 /** Asks for news about what the rest of the message names. */
