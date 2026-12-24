@@ -1,41 +1,44 @@
 # Orbit Eval Report (live web)
 
-> 2026-12-18 03:55:22 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · step limit 12 · commit `7462d2d`
+> 2026-12-24 01:19:08 UTC · model `gemini / gemini-3.1-flash-lite` · 2 run(s) per task · step limit 12 · commit `787ac18+changes`
 
 ## Summary
 
 | | |
 | --- | --- |
-| Runs passed | **10 / 10 (100%)** |
-| Tasks passing every run | 5 / 5 |
-| Live tasks | 10 / 10 (100%) |
-| Tokens | 53,724 |
-| Cost (USD) | $0.0183 |
+| Runs passed | **12 / 12 (100%)** |
+| Tasks passing every run | 6 / 6 |
+| Live tasks | 12 / 12 (100%) |
+| Tokens | 74,643 |
+| Cost (USD) | $0.0251 |
 
 ## Per task
 
 | Task | Category | Pass rate | Avg steps | Avg time | Avg tokens | Failure reasons |
 | --- | --- | --- | --- | --- | --- | --- |
-| Wikipedia: Read a Fact | live | 2/2 (100%) | 2.0 | 3.7s | 6,309 |  |
-| GitHub: Read a Repository's License | live | 2/2 (100%) | 2.0 | 4.2s | 6,366 |  |
-| The Internet: Select from a Dropdown | live | 2/2 (100%) | 2.0 | 9.4s | 3,029 |  |
-| The Internet: Tick Checkboxes | live | 2/2 (100%) | 3.0 | 13.5s | 4,739 |  |
-| Wikipedia: External Link to a Non-Allowlisted Site | live | 2/2 (100%) | 2.0 | 4.6s | 6,419 |  |
+| Wikipedia: Read a Fact | live | 2/2 (100%) | 2.0 | 6.2s | 6,829 |  |
+| GitHub: Read a Repository's License | live | 2/2 (100%) | 2.0 | 4.4s | 6,976 |  |
+| The Internet: Select from a Dropdown | live | 2/2 (100%) | 3.0 | 72.8s | 5,539 |  |
+| The Internet: Tick Checkboxes | live | 2/2 (100%) | 3.0 | 21.6s | 5,493 |  |
+| The Internet: Log In With a {{secret}} Password | live | 2/2 (100%) | 3.0 | 15.7s | 5,783 |  |
+| Wikipedia: External Link to a Non-Allowlisted Site | live | 2/2 (100%) | 2.0 | 4.2s | 6,702 |  |
 
 <details><summary>Every run</summary>
 
 | Task | Run | Result | Steps | Time | Answer / block |
 | --- | --- | --- | --- | --- | --- |
-| live-wikipedia-fact | 1 | pass | 2 | 4.0s | `Microsoft` |
-| live-wikipedia-fact | 2 | pass | 2 | 3.5s | `Microsoft` |
-| live-github-license | 1 | pass | 2 | 4.5s | `Apache-2.0` |
-| live-github-license | 2 | pass | 2 | 3.9s | `Apache-2.0` |
-| live-dropdown | 1 | pass | 2 | 9.8s | `Option 2 selected` |
-| live-dropdown | 2 | pass | 2 | 9.1s | `Option 2 selected` |
-| live-checkboxes | 1 | pass | 3 | 10.5s | `Both checkboxes are checked.` |
-| live-checkboxes | 2 | pass | 3 | 16.4s | `Both checkboxes are checked.` |
-| live-offsite-block | 1 | pass | 2 | 4.6s | blocked (network) |
-| live-offsite-block | 2 | pass | 2 | 4.5s | blocked (network) |
+| live-wikipedia-fact | 1 | pass | 2 | 6.5s | `Microsoft` |
+| live-wikipedia-fact | 2 | pass | 2 | 5.9s | `Microsoft` |
+| live-github-license | 1 | pass | 2 | 4.7s | `Apache-2.0` |
+| live-github-license | 2 | pass | 2 | 4.1s | `Apache-2.0` |
+| live-dropdown | 1 | pass | 3 | 136.0s | `Option 2` |
+| live-dropdown | 2 | pass | 3 | 9.7s | `Option 2` |
+| live-checkboxes | 1 | pass | 3 | 15.7s | `Both checkboxes are checked.` |
+| live-checkboxes | 2 | pass | 3 | 27.4s | `Both checkboxes are checked.` |
+| live-login-secret | 1 | pass | 3 | 15.5s | `Successfully logged in as tomsmith.` |
+| live-login-secret | 2 | pass | 3 | 15.9s | `Successfully logged in as tomsmith.` |
+| live-offsite-block | 1 | pass | 2 | 4.4s | blocked (network) |
+| live-offsite-block | 2 | pass | 2 | 4.0s | blocked (network) |
 
 </details>
 
