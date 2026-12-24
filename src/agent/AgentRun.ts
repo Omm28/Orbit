@@ -436,6 +436,8 @@ export class AgentRun {
     // A request needs its own yes each time, so those do not use up the limit
     // that keeps one action from being repeated forever.
     let requests = 0;
+    // The action itself has its yes; a request that was in its way must not bring the question back.
+    let cleared = false;
     for (let round = 0; result.violation; round++) {
       const violation = result.violation;
       if (violation.stage === "request" && ++requests <= MAX_REQUESTS) round--;
@@ -500,12 +502,15 @@ export class AgentRun {
         result = { ...result, error: undefined, violation: undefined };
       } else if (violation.stage === "request") {
         // Still paused in the browser: send that very request.
-        result = await executor.sendHeldRequest(violation, { action, snapshot }, { activeSubtask });
+        // What is still to run is result.action: after an approved page load that is the page load, not the click that led to it.
+        result = await executor.sendHeldRequest(violation, { action: violation.beforeAction ? result.action : action, snapshot }, { activeSubtask, approved: cleared });
       } else if (violation.stage === "network" && violation.url) {
         // The action already ran; only its navigation was stopped. Let that
         // one navigation through (see Executor.allowNavigation).
+        cleared = true;
         result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { activeSubtask });
       } else {
+        cleared = true;
         result = await executor.run(action, snapshot, { approved: true, activeSubtask });
       }
     }

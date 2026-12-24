@@ -171,7 +171,8 @@ export class Executor {
     // NETWORK GUARD: navigations this action triggered that were blocked
     // before loading. Takes precedence over other errors (a blocked page.goto
     // also throws net::ERR_BLOCKED_BY_CLIENT).
-    const blocked = this.navigationGuard?.takeBlocked() ?? [];
+    // When a request is held as well, that comes first: what the page then does may depend on it.
+    const blocked = requests?.next ? [] : this.navigationGuard?.takeBlocked() ?? [];
     if (blocked.length > 0) {
       const violation = new SafetyViolation("network", `Stopped before loading: ${blocked[0].reason}`, blocked[0].url, blocked[0].method);
       result.violation = violation;
@@ -241,7 +242,7 @@ export class Executor {
   async sendHeldRequest(
     violation: SafetyViolation,
     original: { action: AgentAction; snapshot: PageSnapshot },
-    opts: { activeSubtask?: string } = {},
+    opts: { activeSubtask?: string; approved?: boolean } = {},
   ): Promise<StepResult> {
     const { action, snapshot: before } = original;
     const requests = this.navigationGuard?.requests;

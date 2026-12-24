@@ -100,7 +100,10 @@ export class NavigationGuard {
       return this.requests.holdNavigation(route, request, reason);
     }
     this.block(request.url(), reason, request.method());
-    return route.abort("blockedbyclient");
+    // An abort puts an error page in the page's place, and with it goes whatever is
+    // still waiting for an answer. "204 No Content" leaves the page as it is, but
+    // one that was still loading then never finishes, so only when it matters.
+    return this.requests?.next ? route.fulfill({ status: 204 }) : route.abort("blockedbyclient");
   }
 
   private block(url: string, reason = "Blocked by safety policy.", method = "GET"): void {
