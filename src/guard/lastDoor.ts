@@ -37,6 +37,11 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
   const approvedIds = new Set<string>();
   session.on("Fetch.requestPaused", (event) => {
     const { requestId, request } = event;
+    // An answer, not a request (see the patterns below).
+    if (event.responseStatusCode !== undefined || event.responseErrorReason !== undefined) {
+      const rules = event.responseHeaders?.some((h) => h.name.toLowerCase() === "content-type" && /speculationrules/i.test(h.value));
+      return void (rules ? session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }) : session.send("Fetch.continueRequest", { requestId })).catch(() => undefined);
+    }
     const afterYes = !!event.redirectedRequestId && approvedIds.delete(event.redirectedRequestId);
     const proceed = () => session.send("Fetch.continueRequest", { requestId }).then(() => true, () => false);
     const navigation = event.resourceType === "Document";
@@ -70,7 +75,11 @@ export async function watchLastDoor(browser: Browser, { decide, mayRedirectTo }:
       void drop();
     }
   });
-  await session.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  await session.send("Fetch.enable", { patterns: [
+    { urlPattern: "*" },
+    // Rules for fetching pages ahead of time that a server names in a header. Only their answer says what they are.
+    { urlPattern: "*", resourceType: "Other", requestStage: "Response" },
+  ] });
 }
 
 export function header(headers: Record<string, string>, name: string): string | undefined {

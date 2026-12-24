@@ -49,8 +49,16 @@ export class NavigationGuard {
       context.pages().forEach(listen);
       context.on("page", listen);
       await context.routeWebSocket(/.*/, (ws) => requests.socket(ws));
-      // Chromium's newer kind of socket, which nothing can stand in front of. Pages fall back to the usual one.
-      await context.addInitScript(() => { delete (globalThis as { WebSocketStream?: unknown }).WebSocketStream; });
+      // Chromium's newer connections, which nothing can stand in front of. Pages fall back to the usual ones.
+      await context.addInitScript(() => {
+        const page = globalThis as { WebSocketStream?: unknown; WebTransport?: unknown };
+        delete page.WebSocketStream;
+        delete page.WebTransport;
+        // Speculation rules fetch a page ahead of time, past every check there is, and a click
+        // then opens it from memory. Without them it loads as usual. (Rules sent as a file: lastDoor.ts.)
+        const clear = () => document.querySelectorAll('script[type="speculationrules" i]').forEach((script) => script.remove());
+        new MutationObserver(clear).observe(document, { childList: true, subtree: true });
+      });
     }
     await context.route("**/*", (route, request) => this.handle(route, request).catch(async (err) => {
       // A request that cannot be judged is not sent.

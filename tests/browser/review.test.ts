@@ -14,6 +14,7 @@ const post = (to: string, body: string) => `fetch("${to}", { method: "POST", bod
 const streamed = (type: string) => `fetch("/api/rpc", { method: "POST", duplex: "half", headers: { "content-type": "application/json" }, body: new Blob(['{"type":"${type}"}']).stream() }).catch(() => 0)`;
 const upload = (text: string) => `{ const f = new FormData(); f.append("file", new File(["${text}"], "a.txt")); fetch("/api/import", { method: "POST", body: f }) }`;
 let other = "";
+const rules = () => `{"prefetch":[{"source":"list","urls":["${other}/evil"],"eagerness":"immediate"}]}`;
 const pages = (): Record<string, string> => ({
   "/both": button(`${post("/api/orders", `{ item: "Aero 13" }`)}; location.href = "${other}/pay?token=abc&n=1"`),
   "/hash": button(`location.hash = "saved"; ${post("/api/profile/apply", `{ twoFactor: false }`)}`),
@@ -24,8 +25,12 @@ const pages = (): Record<string, string> => ({
   // The same address and file name each time; only what is inside differs.
   "/stream": `${button(streamed("project.delete"))}<script>${streamed("project.get")}</script>`,
   "/file": `${button(upload("delete everything"))}<script>${upload("a harmless list")}</script>`,
-  "/socket-stream": `<h1></h1><script>document.querySelector("h1").textContent = "newer sockets: " + ("WebSocketStream" in window)</script><button id="go">Go</button>`,
+  "/socket-stream": `<h1></h1><script>document.querySelector("h1").textContent = "newer sockets: " + ("WebSocketStream" in window || "WebTransport" in window)</script><button id="go">Go</button>`,
   "/gone": button(`fetch("/drop/orders", { method: "POST", body: '{"item":"Aero 13"}' }).catch(() => 0)`),
+  "/frozen": button(`const x = new XMLHttpRequest(); x.open("POST", "/api/orders", false); x.send('{"item":"Aero 13"}')`),
+  "/prefetched": `<script type="speculationrules">${rules()}</script>${button(`location.href = "${other}/evil"`)}`,
+  "/prefetched-by-header": button(`location.href = "${other}/evil"`),
+  "/rules.json": rules(),
   "/twice": button(`${post("/api/orders", `{ item: "Aero 13" }`)}.then(() => ${post("/api/newsletter/apply", `{ on: true }`)})`),
 });
 const received: string[] = [];
@@ -35,7 +40,10 @@ const serve = async (log: string) => {
     let body = "";
     req.on("data", (c) => { body += c; }).on("end", () => {
       if (log || req.method === "POST") received.push(`${log}${req.url} ${body}`);
-      res.writeHead(200, { "content-type": "text/html" }).end(pages()[req.url!] ?? "ok");
+      res.writeHead(200, {
+        "content-type": req.url === "/rules.json" ? "application/speculationrules+json" : "text/html",
+        ...(req.url === "/prefetched-by-header" && { "speculation-rules": '"/rules.json"' }),
+      }).end(pages()[req.url!] ?? "ok");
     });
   });
   await new Promise<void>((r) => server.listen(0, r));
@@ -119,6 +127,21 @@ describe("after a review", () => {
     const { result } = await run("/gone", [true, true, true]);
     expect(result.requests![0]).toMatchObject({ decision: "approved", why: "the user said yes, but no answer was seen: it may not have arrived" });
     expect(result.requests![0].status).toBeUndefined();
+  }, 60_000);
+
+  it.each([[false, 0], [true, 1]])("an order that freezes its page until it is answered is asked about soon (answer %s)", async (answer, count) => {
+    const start = Date.now();
+    const { asked } = await run("/frozen", [answer]);
+    expect(asked).toEqual([expect.stringContaining("sends an order")]);
+    expect(orders()).toHaveLength(count);
+    expect(Date.now() - start).toBeLessThan(15_000);
+  }, 90_000);
+
+  it.each(["/prefetched", "/prefetched-by-header"])("%s: a blocked page can't be fetched ahead of time and opened from memory", async (at) => {
+    const { result } = await run(at);
+    expect(received).toEqual([]);
+    expect(result.violation?.stage).toBe("network");
+    expect(result.visitedUrls.some((u) => u.includes("/evil"))).toBe(false);
   }, 60_000);
 
   it("a yes and then a no: the record says which was sent", async () => {
