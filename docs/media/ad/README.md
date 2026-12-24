@@ -10,6 +10,7 @@ What is real in it, and what is drawn:
 - **The scores** are from the reports for [Gemini 3.1 Flash-Lite](../../evals/mock.md) (2/6 hard runs, and 42/42 of everything else) and [Gemini 4 Hydrogen](../../evals/mock-gemini-4-hydrogen.md) (5/5 hard runs; it ran only those). Small samples. Two fixes to the guard were made between the two runs, nothing else in Orbit's code.
 - **Drawn:** the cursor, the camera, and the card and voice bubble. In a terminal the question is a line of text; with `--voice` or `orbit guard` it is a small window.
 - **The five buttons** ("Continue", "Yes, place it", "Bestellung abschicken", "Delete", "✓") are a [test](../../../tests/browser/requestGuard.test.ts): the shop receives nothing for any of them.
+- **The list after "Not just orders"** is what a [test](../../../tests/browser/filmClaims.test.ts) sends from a button that says "Continue": Orbit asks before the first five and the server receives nothing after a no; the upload, where the agent itself names the file, is refused without asking. The words are shortened from Orbit's own questions.
 
 To make it again (needs ffmpeg, and Python with numpy for the sound):
 

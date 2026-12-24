@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="docs/media/orbit-ad.mp4"><img src="docs/media/orbit-ad.gif" alt="Orbit clicks a button that says Continue. The browser is about to send an $899 order. Orbit stops it and shows what is in it: item Aero 13, total $899, Visa ending 4242. The answer is no, and the shop has received 0 orders." width="100%"></a>
-  <br><sub><a href="docs/media/orbit-ad.mp4">Watch the whole film</a> (1 min, with sound) · <a href="docs/media/ad">how it was made</a></sub>
+  <br><sub><a href="docs/media/orbit-ad.mp4">Watch the whole film</a> (66 s, with sound) · <a href="docs/media/ad">how it was made</a></sub>
 </p>
 
 I told an agent to take a laptop to the payment page and not to buy anything. The shop's button said **Continue**. It placed the order. The model, not seeing a payment page, clicked again and bought a second one. (That agent was Orbit on Gemini 3.1 Flash-Lite with this guard switched off, in the test shop below.)
@@ -169,7 +169,7 @@ The Llama run also found a real bug: a text-only Ollama model rejected the scree
 
 The three longest tasks did fail at first, and that found two real bugs. The model clicked the same number again and again, because the action history in the prompt listed past clicks by number and the numbers change every step. And when the model put its answer in the wrong field, the run returned nothing. Both are fixed (see the [changelog](CHANGELOG.md)). An earlier live run's one failure was the free Gemini quota running out with no backup model running; this run had none.
 
-No API key is needed for the tests: 676 unit tests (one skips itself where symlinks can't be created, as on some Windows setups), and 230 browser tests in real Chromium, run in CI on pull requests and on pushes to main. The guard's tests judge by what a local test server received, not by what Orbit reported.
+No API key is needed for the tests: 676 unit tests (one skips itself where symlinks can't be created, as on some Windows setups), and 236 browser tests in real Chromium, run in CI on pull requests and on pushes to main. The guard's tests judge by what a local test server received, not by what Orbit reported.
 
 ## Use it
 

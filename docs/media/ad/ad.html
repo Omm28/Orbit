@@ -92,6 +92,11 @@
     <div class="abs btn" id="b8" style="left:460px;top:800px;width:1000px;height:170px;border-radius:38px;font-size:88px;font-weight:600"><span id="b8t"></span></div>
   </div>
 
+  <div class="scene" id="more">
+    <div class="abs split" id="m1" style="left:180px;top:90px;font-size:124px">Not just orders.</div>
+    <div class="abs" id="rows" style="left:180px;top:290px;width:1560px"></div>
+  </div>
+
   <div class="scene" id="s9">
     <div class="abs win" id="win9" style="left:760px;top:90px;width:1120px;height:1100px;border-radius:26px"><img id="tr9" src="shots/trace.jpg" style="position:absolute;left:-60px;top:-20px;width:1240px"></div>
     <div class="abs split" id="t9" style="left:120px;top:370px;width:600px;font-size:112px">Every step is on the record.</div>
@@ -146,6 +151,16 @@ $("chain").innerHTML = NODES.map((n, k) => `<div class="abs node" style="left:${
 $("wave7").innerHTML = "<i style='width:8px;border-radius:4px;background:#ff4a1c'></i>".repeat(9);
 // docs/evals: the hard tier on two models (mock.md, mock-gemini-4-hydrogen.md), and everything else in mock.md.
 const HARD = ["2/6", "5/5"];
+// What tests/browser/filmClaims.test.ts sends from a button that says "Continue", and what Orbit did about it.
+const MORE = [
+  ["Payments", "$2,400 to J. Smith", "asks you"],
+  ["Deletions", "DELETE /api/account", "asks you"],
+  ["Messages", "“I quit” to everyone@work", "asks you"],
+  ["Permissions", "stranger → admin", "asks you"],
+  ["Sites you didn’t allow", "a link that leaves", "asks you"],
+  ["Files it shouldn’t touch", "upload ../.env", "refused"],
+];
+$("rows").innerHTML = MORE.map(([what, how, then]) => `<div class="mrow" style="display:flex;align-items:center;height:116px;border-bottom:2px solid #14111016"><b style="width:640px;font-weight:600;font-size:56px;letter-spacing:-.03em">${what}</b><span class="mono" style="flex:1;font-size:32px;opacity:.6;white-space:nowrap">${how}</span><i style="display:block;font-style:normal;width:240px;height:76px;line-height:74px;border-radius:20px;text-align:center;font-size:38px;font-weight:600;letter-spacing:-.02em;background:${then === "refused" ? "var(--ink);color:#fff" : "var(--hot);color:var(--ink)"}">${then}</i></div>`).join("");
 const LABELS = ["Continue", "Yes, place it", "Bestellung abschicken", "Delete", "✓", "Continue"];
 
 const SCENES = [
@@ -207,30 +222,34 @@ const SCENES = [
     const k = t < 1.5 ? 0 : Math.min(LABELS.length - 1, 1 + Math.floor((t - 1.5) / .5)), since = t < 1.5 ? 9 : (t - 1.5) % .5 + (k === LABELS.length - 1 ? 1 : 0), b = p(t, .75, .6);
     $("b8t").textContent = LABELS[k]; $("b8t").style.display = "inline-block"; $("b8t").style.transform = `translate3d(0,${(1 - p(since, 0, .2)) * 22}px,0)`; tf($("b8"), { y: (1 - b) * 320, s: 1 - Math.max(0, .5 - since * 4) * .05 });
   }],
-  ["s9", 41, 44.5, (t) => {
+  // One row on every beat; the answer lands an eighth later.
+  ["more", 41, 47, (t) => {
+    say($("m1"), t, .05); [...$("rows").children].forEach((r, k) => { const at = 1 + k * .5, x = p(t, at, .45), s = p(t, at + .125, .4); r.style.opacity = clamp((t - at) / .1); r.style.transform = `translate3d(0,${(1 - x) * 44}px,0)`; r.lastElementChild.style.opacity = clamp((t - at - .125) / .06); r.lastElementChild.style.transform = `scale(${mix(1.45, 1, s)})`; });
+  }],
+  ["s9", 47, 50.5, (t) => {
     say($("t9"), t, .2); const a = p(t, 0, .8); tf($("win9"), { y: (1 - a) * 1000 }); $("tr9").style.transform = `translate3d(0,${-(p(t, 1.3, 2, io) * 760)}px,0)`;
   }],
-  ["score", 44.5, 50.5, (t) => {
+  ["score", 50.5, 56.5, (t) => {
     say($("sc1"), t, .05); say($("sc2"), t, .4);
     $("n1v").textContent = HARD[0]; tf($("n1"), { y: (1 - p(t, 1, .5)) * 60, o: clamp((t - 1) / .15) });
     $("arrow").style.clipPath = `inset(-20px ${(1 - p(t, 1.55, .5, io)) * 100}% -20px 0)`;
     $("n2v").textContent = HARD[1]; tf($("n2"), { y: (1 - p(t, 2, .5)) * 60, o: clamp((t - 2) / .15) });
     say($("easy"), t, 3.25, 1e9, .03); $("sc3").style.opacity = .6 * p(t, 2.4, .4);
   }],
-  ["s10", 50.5, 55, (t) => {
+  ["s10", 56.5, 61, (t) => {
     { const [a, b] = $("t10").children; say(a, t, .1); say(b, t, .45); } document.querySelectorAll(".node").forEach((n, k) => { const x = p(t, 1 + k * .16, .55); n.style.opacity = clamp((t - 1 - k * .16) / .12); n.style.transform = `scale(${mix(.8, 1, x) + (k === 2 ? Math.max(0, pressed(t, 3.02)) * .07 : 0)})`; });
     document.querySelectorAll(".link").forEach((n, k) => { n.style.transform = `scaleX(${p(t, 1.2 + k * .16, .4)})`; });
     // A request travels along the chain and stops at Orbit.
     const x = p(t, 2.05, .95, io), stop = 2 * (NW + GAP) - 34; $("pulse").style.transform = `translate3d(${mix(NW - 10, stop, x)}px,0,0)`; $("pulse").style.opacity = t < 2.05 ? 0 : 1; $("pulse").style.background = x > .98 ? "#ff4a1c" : "#fff";
     const cmd = "orbit guard"; $("cmdt").textContent = cmd.slice(0, Math.floor(clamp((t - 2.9) / .7) * cmd.length)); $("cmd10").style.opacity = clamp((t - 2.7) / .15);
   }],
-  ["s11", 55, 60, (t) => {
+  ["s11", 61, 66, (t) => {
     const c = pressed(t, 1.45), b = p(t, 0, .55), w = p(t, .75, .2), e = $("endText"); e.textContent = w < .5 ? "Continue" : "Ask me first"; e.style.display = "inline-block"; e.style.transform = `translate3d(0,${w < .5 ? -w * 60 : (1 - w) * 60}px,0)`;
     const go = p(t, 1.6, .5, io); tf($("end"), { s: (mix(.88, 1, b) - c * .05) * (1 - go), o: clamp(t / .1) }); if (t < 2) cursor(...glide(t, .2, 1.05, [1700, 1130], [1200, 590]), c, 1 - go);
     $("mark11").dataset.bg = "#fff"; const m = p(t, 1.95, .6); tf($("mark11"), { s: m, o: clamp((t - 1.95) / .1) }); orbitMark($("mark11"), t); say($("logo11"), t, 2.05); say($("u11"), t, 2.45);
   }],
 ];
-const DURATION = 60;
+const DURATION = 66;
 function seek(t) {
   cur = 0;
   for (const [id, a, b, draw] of SCENES) { const on = t >= a && t < b; $(id).style.visibility = on ? "visible" : "hidden"; if (on) draw(t - a); }

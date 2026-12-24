@@ -2,8 +2,8 @@
 import sys, wave
 import numpy as np
 
-SR, DUR, BEAT = 48000, 60.0, 0.5
-SHIFT = 2.0  # times below count from the end of the opening line; from the last-but-one scene on, 2 s more
+SR, DUR, BEAT = 48000, 66.0, 0.5
+SHIFT = 2.0  # added to every time below; it grows where a scene was put in or made longer
 N = int(SR * (DUR + 1)); rng = np.random.default_rng(7)
 dry, wet = np.zeros((N, 2)), np.zeros((N, 2))
 hz = lambda m: 440 * 2 ** ((m - 69) / 12)
@@ -80,14 +80,19 @@ for b in np.arange(30, 33.1, 1.0): put(kick(), b, .26); put(kick(), b + .22, .15
 for k in range(3): put(pluck(65 + k * 4), 29.95 + k * .16, .13, send=.6)
 put(bell(72), 32.15, .06, send=.7)
 put(click(), 33.2, 1.0, send=.2); put(boom(.9), 33.22, .35); put(whoosh(1), 33.5, .26)
-put(boom(), 34.5, .7); groove(34.5, 53)
+put(boom(), 34.5, .7); groove(34.5, 59)
 for k in range(5):
     for m in CH[k % 4][0]: put(pluck(m + 12, .4), 36 + k * .5, .12, send=.3)
     put(click(), 36 + k * .5, .3)
+put(whoosh(.5), 38.6, .12)
+# Six more things it stops, one on each beat, going up; the last is a flat no.
+for k, m in enumerate((65, 69, 72, 76, 79)): put(pluck(m, .6), 40 + k * .5, .2, (-.3, .3)[k % 2], .4); put(click(), 40.125 + k * .5, .4)
+put(boom(.8), 42.5, .4); put(click(), 42.625, .7, send=.2); put(pluck(53, .8), 42.5, .24, send=.4)
+SHIFT = 8.0
 put(whoosh(.5), 38.6, .12); put(whoosh(.5), 42.1, .12)
 put(bell(72), 43.5, .09, send=.5); put(bell(84), 44.5, .13, send=.5); put(boom(.8), 44.5, .35)
 for k in range(4): put(pluck(72 + (0, 4, 7, 12)[k]), 45.75 + k * .08, .12, send=.5)
-SHIFT = 4.0
+SHIFT = 10.0
 put(whoosh(.5), 46.1, .12)
 put(bell(84), 49.45, .10, send=.5); put(boom(.8), 49.45, .3)
 for k in range(11): put(click(), 49.4 + k * .7 / 11, .10)
