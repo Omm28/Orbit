@@ -67,8 +67,10 @@
   "devDependencies": {
     "@playwright/mcp": "0.0.88",
     "@types/node": "^26.1.0",
+    "@types/ws": "^8.18.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "ws": "^8.23.4"
   }
 }

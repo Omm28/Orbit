@@ -16,8 +16,9 @@
 // ──────────────────────────────────────────────────
 
 import { createHash } from "crypto";
-import { Browser, Dialog, Page, Request, Route } from "playwright";
+import { Browser, Dialog, Page, Request, Route, WebSocketRoute } from "playwright";
 import { logger } from "../utils/logger";
+import { socketEffect } from "./socketMessage";
 import { EffectKind, EffectRules, OutgoingRequest, Phase, classify, describeRequest, dialogEffect, quote, effectPhrase, hostOf, signature } from "./effects";
 import { Leaving, isForeign, namedAction, overriddenMethod, watchLastDoor } from "./lastDoor";
 
@@ -56,6 +57,9 @@ interface Exit { proceed(entry: SentRequest): Promise<boolean>; drop(): Promise<
 interface Waiting extends HeldRequest { key: string; body?: string; exit: Exit }
 interface Ticket { body?: string; approved: boolean }
 
+/** Some sites send plain text as binary. Undefined for what really is binary. */
+const asText = (bytes: Buffer): string | undefined => { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return undefined; } };
+
 const MAX_RECORDED = 200;
 /** How long to wait for the answer to an approved request before looking at the page. */
 const RESPONSE_WAIT_MS = 10_000;
@@ -75,6 +79,8 @@ export class RequestGuard {
   /** The last page load each tab asked for. It counts once it has replaced the page, which a download never does. */
   private opening = new WeakMap<Page, Request>();
   private closed = false;
+  /** Sockets that go through socket() and are about to be opened. */
+  private checkedSockets: string[] = [];
   private watching = false;
   private navigationWaiters: (() => void)[] = [];
   /** Called as soon as a request is held, for callers that ask straight away. */
@@ -212,6 +218,45 @@ export class RequestGuard {
       refuse: async () => { if (this.leave(held)) await held.exit.drop(); },
     };
     this.enqueue(held);
+  }
+
+  // ── WebSockets ──────────────────────────────────
+
+  /** Stands between a page and its socket. Messages keep flowing while one of them waits for an answer. */
+  socket(ws: WebSocketRoute): void {
+    const url = ws.url();
+    this.checkedSockets.push(new URL(url).href);
+    const server = ws.connectToServer();
+    let open = true;
+    let noted = false;
+    ws.onClose((code, reason) => { open = false; void server.close({ code, reason }).catch(() => undefined); });
+    server.onClose((code, reason) => { open = false; void ws.close({ code, reason }).catch(() => undefined); });
+    ws.onMessage((message) => {
+      const text = typeof message === "string" ? message : asText(message);
+      const effect = text === undefined ? undefined : socketEffect(text, url, this.rules);
+      if (effect) {
+        const outgoing: OutgoingRequest = { method: "WEBSOCKET", url, body: effect.body, contentType: "application/json" };
+        this.hold(outgoing, effect.kind, "of the operation it names", false, {
+          proceed: async () => { if (open) server.send(message); return open; },
+          drop: async () => undefined,
+        });
+        return;
+      }
+      if (!noted && this.rules.mode !== "off") {
+        noted = true;
+        this.record({ method: "WEBSOCKET", url, body: null }, "passed", "an open connection: only a message that names an order, payment, deletion or the like is held");
+      }
+      server.send(message);
+    });
+  }
+
+  /** Every socket a page opens, also those a Web Worker of its opens, which cannot be stood in front of. */
+  opened(url: string): void {
+    const checked = this.checkedSockets.indexOf(new URL(url).href);
+    if (checked >= 0) return void this.checkedSockets.splice(checked, 1);
+    if (this.rules.mode === "off") return;
+    logger.info(`[RequestGuard] A Web Worker opened ${this.mask(url)}: its messages cannot be checked.`);
+    this.record({ method: "WEBSOCKET", url, body: null }, "passed", "an open connection inside a Web Worker: its messages cannot be checked");
   }
 
   // ── Second look: something leaves the browser ───

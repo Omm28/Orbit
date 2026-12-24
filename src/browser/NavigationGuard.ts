@@ -9,7 +9,7 @@
 //  waits there too: approving it sends that form, not a second try at it.
 // ──────────────────────────────────────────────────
 
-import { Browser, BrowserContext, Request, Route } from "playwright";
+import { Browser, BrowserContext, Page, Request, Route } from "playwright";
 import { Guardrails } from "../agent/Guardrails";
 import { RequestGuard } from "../guard/RequestGuard";
 import { logger } from "../utils/logger";
@@ -42,6 +42,13 @@ export class NavigationGuard {
     // With no listener at all, Playwright cancels every dialog at once, also for other clients of this browser.
     if (this.options.leaveDialogs) context.on("dialog", () => undefined);
     else if (this.requests) context.on("dialog", (dialog) => this.requests!.dialog(dialog));
+    const { requests } = this;
+    if (requests) {
+      const listen = (page: Page) => { page.on("websocket", (ws) => requests.opened(ws.url())); };
+      context.pages().forEach(listen);
+      context.on("page", listen);
+      await context.routeWebSocket(/.*/, (ws) => requests.socket(ws));
+    }
     await context.route("**/*", (route, request) => this.handle(route, request).catch(async (err) => {
       // A request that cannot be judged is not sent.
       logger.warn(`[NavigationGuard] Stopped a request that could not be checked: ${err instanceof Error ? err.message : err}`);

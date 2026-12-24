@@ -293,7 +293,7 @@ const isLastPart = (url: URL, words: string) => normalizeWords(decode(url.pathna
 const pass = (why: string): Verdict => ({ hold: false, why });
 const hold = (kind: EffectKind, why: string): Verdict => ({ hold: true, kind, why });
 
-function kindOf(words: string, rules: EffectRules): EffectKind | undefined {
+export function kindOf(words: string, rules: EffectRules): EffectKind | undefined {
   const known = KINDS.find(([, pattern]) => pattern.test(words))?.[0];
   if (known) return known;
   const padded = ` ${words} `;
@@ -369,7 +369,7 @@ function flatten(value: unknown, prefix = "", depth = 0): Field[] {
 
 const lastKey = (key: string) => key.split(".").filter((k) => !/^\d+$/.test(k)).pop() ?? key;
 
-function hasPaymentFields(fields: Field[]): boolean {
+export function hasPaymentFields(fields: Field[]): boolean {
   return fields.some((f) => /\b(card ?number|cardnumber|cc ?number|cvv|cvc|iban|payment ?method|account ?number|routing ?number)\b/.test(normalizeWords(f.key)));
 }
 
