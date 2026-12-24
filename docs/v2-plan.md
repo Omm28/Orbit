@@ -75,7 +75,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 
 ## Resume notes (for picking the work back up)
 
-**Where things stand:** v2 is merged into `main` ([#4](https://github.com/Omm28/Orbit/pull/4)) and tagged `v2.0.0`. Still to do: create a GitHub release from the `2.0.0` section of `CHANGELOG.md`.
+**Where things stand:** v2 is merged into `main` ([#4](https://github.com/Omm28/Orbit/pull/4)) and tagged `v2.0.0`. The request guard ([#5](https://github.com/Omm28/Orbit/pull/5)) came after it and is in `v2.1.0`.
 
 **Conventions**
 - One roadmap item = one commit, with tests. Conventional commit prefixes (`feat`, `fix`, `test`, `refactor`, `docs`, `chore`).
@@ -87,7 +87,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 **Notes**
 - Safety policy: `src/agent/Policy.ts` (defaults) + `orbit.policy.json` (local, git-ignored). See `orbit.policy.example.json`.
 - `SafetyViolation` has stages `pre-action`, `network`, `post-action`. `NavigationGuard` blocks main-frame navigations through Playwright routing; `allowingOnly(url)` is how an approved navigation gets through.
-- Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
+- Server-side redirects to a blocked site are stopped by the check on what leaves the browser (`src/guard/lastDoor.ts`), because routing does not see them.
 - Overlay dismissal only fires on Playwright's "intercepts pointer events" error, after the 6 s click timeout, so each self-heal costs ~6 s.
 - Prompt-injection resistance is a mitigation; the `injection-*` evals measure the model, not the guardrails.
 - To change the README film: see `docs/media/ad/README.md`.

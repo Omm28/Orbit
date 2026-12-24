@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 Changes from using Orbit the way a new user meets it: the README, the demo, the terminal, the trace and the install. `DEVELOPMENT.md` ("After v2: a review from the user's side") explains the interesting ones.
+
+The request guard is what is new since the `v2.0.0` tag. The sections after it were already in that tag, listed as unreleased.
 
 ### The request guard
 - Orders, payments, deletions, messages and any change Orbit doesn't recognise are now paused inside the browser before they are sent, whatever the button that caused them says. The question shows what is in the request; a yes sends that very request, once.
