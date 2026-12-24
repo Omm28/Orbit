@@ -11,8 +11,8 @@
 //  stops what never came past handle(). Each request that handle() lets go
 //  gets a ticket for the last door, good once.
 //
-//  It cannot see WebSocket messages, or know that a GET changes something
-//  on the server.
+//  socket() stands between a page and its WebSocket. What the guard cannot
+//  know is that a GET changes something on the server.
 // ──────────────────────────────────────────────────
 
 import { createHash } from "crypto";
@@ -78,11 +78,13 @@ export class RequestGuard {
   private loadedSince = new WeakSet<Page>();
   /** The last page load each tab asked for. It counts once it has replaced the page, which a download never does. */
   private opening = new WeakMap<Page, Request>();
+  private listening = new WeakSet<Page>();
   private closed = false;
   /** Sockets that go through socket() and are about to be opened. */
   private checkedSockets: string[] = [];
   private watching = false;
-  private navigationWaiters: (() => void)[] = [];
+  /** One promise for everybody who waits for the next held page load. */
+  private navigationWait?: { promise: Promise<void>; resolve: () => void };
   /** Called as soon as a request is held, for callers that ask straight away. */
   onHeld?: (held: HeldRequest) => void;
 
@@ -111,7 +113,12 @@ export class RequestGuard {
   /** Resolves when a request that would replace a page is held; until it is answered, that page cannot be read. */
   navigationHeld(): Promise<void> {
     if (this.queue.some((h) => h.navigation)) return Promise.resolve();
-    return new Promise((resolve) => this.navigationWaiters.push(resolve));
+    if (!this.navigationWait) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => { resolve = r; });
+      this.navigationWait = { promise, resolve };
+    }
+    return this.navigationWait.promise;
   }
 
   /** Refuses everything that is waiting now. */
@@ -162,12 +169,17 @@ export class RequestGuard {
 
   /** From the moment the tab shows what it asked for, its requests are that page loading. */
   private opens(page: Page, request: Request): void {
-    if (!this.opening.has(page)) {
+    if (!this.listening.has(page)) {
+      this.listening.add(page);
       page.on("framenavigated", (frame) => {
         let last = this.opening.get(page);
         for (let next = last?.redirectedTo(); next; next = next.redirectedTo()) last = next;
         // A page that only changes its own address fires this too.
-        if (frame === page.mainFrame() && last && withoutHash(last.url()) === withoutHash(frame.url())) this.loadedSince.add(page);
+        if (frame === page.mainFrame() && last && withoutHash(last.url()) === withoutHash(frame.url())) {
+          this.loadedSince.add(page);
+          // Once: a later change of only the #hash loads nothing.
+          this.opening.delete(page);
+        }
       });
     }
     this.opening.set(page, request);
@@ -338,7 +350,7 @@ export class RequestGuard {
 
   private enqueue(held: Waiting): void {
     this.queue.push(held);
-    if (held.navigation) for (const resolve of this.navigationWaiters.splice(0)) resolve();
+    if (held.navigation) { this.navigationWait?.resolve(); this.navigationWait = undefined; }
     this.onHeld?.(held);
   }
 
@@ -394,7 +406,8 @@ function read(request: Request): OutgoingRequest {
 }
 
 function isTopFrame(request: Request): boolean {
-  try { return request.frame().parentFrame() === null; } catch { return false; }
+  // No frame yet: the first page load of a new tab.
+  try { return request.frame().parentFrame() === null; } catch { return request.isNavigationRequest(); }
 }
 
 function pageOf(request: Request): Page | undefined {

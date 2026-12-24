@@ -191,7 +191,7 @@ describe("what a page does by itself", () => {
       requests.enter("input");
       await sleep(700);
       await page.click("#go", { noWaitAfter: true });
-      expect(await held(requests)).toMatchObject({ kind: "change" });
+      expect(await held(requests)).toMatchObject({ kind: "permission" });
     });
   });
 });
