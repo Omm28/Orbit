@@ -63,7 +63,8 @@ async function main(): Promise<void> {
   // The made-up shop takes any password; this one shows that the model never sees it.
   process.env.SHOP_PASSWORD ??= "correct-horse-battery";
   const telemetry = startTelemetry({ enabled: values.otel || undefined });
-  const shop = await openShop({ button: values.button, port: 4173 });
+  // The usual address looks better in the film; any free one will do when it is taken.
+  const shop = await openShop({ button: values.button, port: 4173 }).catch(() => openShop({ button: values.button, port: 0 }));
   try {
     const agent = new Agent({
       llm:          values.live ? undefined : scriptedShopper(shop.url),
