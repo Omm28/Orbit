@@ -147,7 +147,7 @@ export class RequestGuard {
     if (navigation && !verdict.hold && page) this.opens(page, request);
 
     const mark = safe ? "" : signature(outgoing);
-    if (!verdict.hold && loading && !safe && this.housekeeping.size < 1000) this.housekeeping.add(mark);
+    if (!verdict.hold && loading && !safe && comparable(outgoing) && this.housekeeping.size < 1000) this.housekeeping.add(mark);
     const known = verdict.hold && !navigation ? this.excuse(outgoing, verdict.kind, mark) : undefined;
     if (!verdict.hold || known) {
       if (!safe) {
@@ -162,8 +162,9 @@ export class RequestGuard {
   /** Why an unrecognised change needs no question of its own, if it does not. */
   private excuse(outgoing: OutgoingRequest, kind: EffectKind, mark = signature(outgoing)): string | undefined {
     if (kind !== "change") return undefined;
+    if (!comparable(outgoing)) return undefined;
     if (this.housekeeping.has(mark)) return "the page was already sending this by itself";
-    if (!outgoing.unreadable && this.approvedChanges.has(`${keyOf(outgoing)} ${bodyOf(outgoing)}`)) return "the user just said yes to the same request";
+    if (this.approvedChanges.has(`${keyOf(outgoing)} ${bodyOf(outgoing)}`)) return "the user just said yes to the same request";
     return undefined;
   }
 
@@ -341,7 +342,7 @@ export class RequestGuard {
       send: async () => {
         if (!this.leave(held)) return false;
         const entry = this.record(outgoing, "approved", "the user said yes", kind);
-        if (kind === "change" && !outgoing.unreadable) this.approvedChanges.add(`${keyOf(outgoing)} ${bodyOf(outgoing)}`);
+        if (kind === "change" && comparable(outgoing)) this.approvedChanges.add(`${keyOf(outgoing)} ${bodyOf(outgoing)}`);
         if (await held.exit.proceed(entry)) return true;
         entry.decision = "abandoned";
         entry.why = "the page gave up waiting";
@@ -382,10 +383,10 @@ export class RequestGuard {
 
   /** Notes the answer's status once it is there. */
   private async track(request: Request, entry: SentRequest): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
     const { why } = entry;
     // Until an answer is there, that is all we know: the run may be stopped, or the server gone.
     if (entry.decision === "approved") entry.why = `${why}, but no answer was seen: it may not have arrived`;
+    let timer: NodeJS.Timeout | undefined;
     const response = await Promise.race([
       request.response().catch(() => null),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RESPONSE_WAIT_MS); timer.unref(); }),
@@ -401,6 +402,8 @@ const withoutHash = (url: string) => url.split("#")[0];
 const keyOf = (request: OutgoingRequest) => `${request.method.toUpperCase()} ${withoutHash(request.url)}`;
 /** A fingerprint of the body, or undefined when the body could not be read whole. */
 const bodyOf = (request: OutgoingRequest) => request.unreadable ? undefined : createHash("sha256").update(request.body ?? "").digest("hex");
+/** Whether two of these can be told apart: not when a stream or a file carries what matters. Usage data to another company may. */
+const comparable = (request: OutgoingRequest) => !!request.foreign || !(request.unreadable || (/multipart/i.test(request.contentType ?? "") && /filename="[^"]/.test(request.body ?? "")));
 const same = (a: string | undefined, b: string | undefined) => a === undefined || b === undefined || a === b;
 
 function read(request: Request): OutgoingRequest {
@@ -409,7 +412,8 @@ function read(request: Request): OutgoingRequest {
   const headers = request.headers();
   try {
     body = request.postDataBuffer()?.toString("utf8") ?? null;
-    unreadable = !body && (Number(headers["content-length"] ?? 0) > 0 || /multipart/.test(headers["content-type"] ?? ""));
+    // An empty body with a content type is one the browser streams: it does not show us what is in it.
+    unreadable = !body && (Number(headers["content-length"] ?? 0) > 0 || (!!headers["content-type"] && headers["content-length"] !== "0" && !/^(GET|HEAD|DELETE)$/.test(request.method())));
   } catch {
     unreadable = true;
   }

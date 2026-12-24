@@ -11,6 +11,8 @@ import { act, idOf, scriptedModel } from "../support/scriptedModel";
 
 const button = (js: string) => `<button id="go">Continue</button><script>go.onclick = () => { ${js} }</script>`;
 const post = (to: string, body: string) => `fetch("${to}", { method: "POST", body: JSON.stringify(${body}) })`;
+const streamed = (type: string) => `fetch("/api/rpc", { method: "POST", duplex: "half", headers: { "content-type": "application/json" }, body: new Blob(['{"type":"${type}"}']).stream() }).catch(() => 0)`;
+const upload = (text: string) => `{ const f = new FormData(); f.append("file", new File(["${text}"], "a.txt")); fetch("/api/import", { method: "POST", body: f }) }`;
 let other = "";
 const pages = (): Record<string, string> => ({
   "/both": button(`${post("/api/orders", `{ item: "Aero 13" }`)}; location.href = "${other}/pay?token=abc&n=1"`),
@@ -19,11 +21,17 @@ const pages = (): Record<string, string> => ({
   "/link": `<a id="go" href="${other}/evil?d=2" target="_blank" rel="noopener">Continue</a>`,
   "/popup-form": `<form action="/api/orders" method="post" target="_blank"><input name="item" value="Aero 13" type="hidden"><button id="go">Continue</button></form>`,
   "/limit": `${button(post("/api/limits", `{ daily: 99999 }`))}<script>${post("/api/limits", `{ daily: 100 }`)}</script>`,
+  // The same address and file name each time; only what is inside differs.
+  "/stream": `${button(streamed("project.delete"))}<script>${streamed("project.get")}</script>`,
+  "/file": `${button(upload("delete everything"))}<script>${upload("a harmless list")}</script>`,
+  "/socket-stream": `<h1></h1><script>document.querySelector("h1").textContent = "newer sockets: " + ("WebSocketStream" in window)</script><button id="go">Go</button>`,
+  "/gone": button(`fetch("/drop/orders", { method: "POST", body: '{"item":"Aero 13"}' }).catch(() => 0)`),
   "/twice": button(`${post("/api/orders", `{ item: "Aero 13" }`)}.then(() => ${post("/api/newsletter/apply", `{ on: true }`)})`),
 });
 const received: string[] = [];
 const serve = async (log: string) => {
   const server = http.createServer((req, res) => {
+    if (req.url!.startsWith("/drop")) return void req.socket.destroy();
     let body = "";
     req.on("data", (c) => { body += c; }).on("end", () => {
       if (log || req.method === "POST") received.push(`${log}${req.url} ${body}`);
@@ -87,6 +95,30 @@ describe("after a review", () => {
     const { asked } = await run("/limit");
     expect(asked).toHaveLength(1);
     expect(received).toEqual([`/api/limits {"daily":100}`]);
+  }, 60_000);
+
+  it("what a stream carries cannot be read: the question says so, and it is never taken for the call the page made while loading", async () => {
+    const { asked } = await run("/stream");
+    expect(asked).toEqual([expect.stringContaining("contents Orbit cannot read")]);
+  }, 60_000);
+
+  it("another file under the same name is asked about", async () => {
+    const { asked } = await run("/file");
+    expect(asked).toHaveLength(1);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toContain("a harmless list");
+  }, 60_000);
+
+  it("Chromium's newer sockets, which nothing can check, are not there for pages", async () => {
+    const seen: string[] = [];
+    await run("/socket-stream", [], { llm: scriptedModel([() => act({ action: "navigate", url: base + "/socket-stream" }), (p) => { seen.push(p); return act({ action: "finish", answer: "done" }); }]) });
+    expect(seen[0]).toContain("newer sockets: false");
+  }, 60_000);
+
+  it("an approved order that got no answer is not reported as if it had arrived", async () => {
+    const { result } = await run("/gone", [true, true, true]);
+    expect(result.requests![0]).toMatchObject({ decision: "approved", why: "the user said yes, but no answer was seen: it may not have arrived" });
+    expect(result.requests![0].status).toBeUndefined();
   }, 60_000);
 
   it("a yes and then a no: the record says which was sent", async () => {
