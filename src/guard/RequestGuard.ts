@@ -245,7 +245,15 @@ export class RequestGuard {
     server.onClose((code, reason) => { open = false; void ws.close({ code, reason }).catch(() => undefined); });
     ws.onMessage((message) => {
       const text = typeof message === "string" ? message : asText(message);
-      const effect = text === undefined ? undefined : socketEffect(text, url, this.rules);
+      let effect: ReturnType<typeof socketEffect>;
+      try {
+        effect = text === undefined ? undefined : socketEffect(text, url, this.rules);
+      } catch (err) {
+        // Nested thousands deep, say. What cannot be read is not sent, and must not end the process.
+        logger.warn(`[RequestGuard] Stopped a WebSocket message that could not be checked: ${err instanceof Error ? err.message : err}`);
+        this.record({ method: "WEBSOCKET", url, body: null }, "refused", "a message could not be checked");
+        return;
+      }
       if (effect) {
         const outgoing: OutgoingRequest = { method: "WEBSOCKET", url, body: effect.body, contentType: "application/json" };
         this.hold(outgoing, effect.kind, "of the operation it names", false, {

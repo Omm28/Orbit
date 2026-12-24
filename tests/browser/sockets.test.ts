@@ -21,6 +21,7 @@ const PAGES: Record<string, string> = {
   "/binary": page(`ws.send(new Uint8Array([255, 254, 3]))`),
   "/encoded": page(`ws.send(new TextEncoder().encode(JSON.stringify({ type: "placeOrder", item: "Aero 13" })))`),
   "/worker": `<button id="go">Continue</button><p id="m"></p><script>go.onclick = () => new Worker("/worker.js")</script>`,
+  "/deep": page(`{ ws.send("[".repeat(20000) + "]".repeat(20000)); setTimeout(() => ws.send('{"type":"after"}'), 50); }`),
   "/leaves": page(`{ ws.send(JSON.stringify({ type: "placeOrder", item: "Aero 13" })); ws.close(); }`),
 };
 const received: string[] = [];
@@ -90,6 +91,14 @@ describe("an order over a WebSocket", () => {
     const { result } = await run("/leaves", true);
     expect(orders()).toEqual([]);
     expect(result.requests!.at(-1)).toMatchObject({ decision: "abandoned" });
+  }, 60_000);
+
+  it("a message nested 20,000 deep is not sent, and does not take the process down", async () => {
+    const { result } = await run("/deep", false);
+    expect(result.success).toBe(true);
+    expect(received.some((m) => m.startsWith("[[["))).toBe(false);
+    expect(received).toContain('{"type":"after"}');
+    expect(result.requests).toContainEqual(expect.objectContaining({ decision: "refused", why: "a message could not be checked" }));
   }, 60_000);
 
   it("one opened by a Web Worker cannot be checked, and the record says so", async () => {
