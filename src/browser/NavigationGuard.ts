@@ -49,6 +49,8 @@ export class NavigationGuard {
       context.pages().forEach(listen);
       context.on("page", listen);
       await context.routeWebSocket(/.*/, (ws) => requests.socket(ws));
+      // Chromium's newer kind of socket, which nothing can stand in front of. Pages fall back to the usual one.
+      await context.addInitScript(() => { delete (globalThis as { WebSocketStream?: unknown }).WebSocketStream; });
     }
     await context.route("**/*", (route, request) => this.handle(route, request).catch(async (err) => {
       // A request that cannot be judged is not sent.
