@@ -20,4 +20,6 @@ python docs/media/ad/soundtrack.py sound.wav                      # the music, s
 node docs/media/ad/render.js docs/media/orbit-ad.mp4 sound.wav    # the film
 ```
 
+GitHub shows no player for a video in a repo, so the main README links to the film on jsDelivr, at a fixed commit. After changing the film, put the new commit in those two links.
+
 Fonts: Host Grotesk and JetBrains Mono, both under the SIL Open Font License (texts in `fonts/`).
