@@ -12,6 +12,7 @@
 import { Browser, BrowserContext, Page, Request, Route } from "playwright";
 import { Guardrails } from "../agent/Guardrails";
 import { RequestGuard } from "../guard/RequestGuard";
+import { withoutPrivate } from "../guard/effects";
 import { logger } from "../utils/logger";
 
 export interface BlockedNavigation {
@@ -105,7 +106,7 @@ export class NavigationGuard {
   private block(url: string, reason = "Blocked by safety policy.", method = "GET"): void {
     this.blocked.push({ url, reason, method });
     // A page can try for ever.
-    if (this.stopped.length < MAX_RECORDED) this.stopped.push({ url, reason, method });
+    if (this.stopped.length < MAX_RECORDED) this.stopped.push({ url: withoutPrivate(url), reason, method });
     logger.info(`[NavigationGuard] Blocked navigation to ${url}: ${reason}`);
   }
 }

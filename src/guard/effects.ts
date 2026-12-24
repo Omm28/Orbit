@@ -484,6 +484,9 @@ export function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return "an unreadable address"; }
 }
 
+/** An address for the record, without the tokens and passwords in its query. */
+export const withoutPrivate = (url: string) => url.replace(/([?&#])([^=&#]+)=([^&#]*)/g, (all, sep, key) => PRIVATE.test(normalizeWords(decode(key))) ? `${sep}${key}=••••••` : all);
+
 /** One line, no control or direction-changing characters, cut to max. */
 function tidy(text: string, max: number): string {
   const line = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").replace(/·/g, ".").trim();

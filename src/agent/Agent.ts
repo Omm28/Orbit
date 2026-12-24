@@ -36,7 +36,7 @@ import { Secrets } from "./secrets";
 const STOPPED: Record<SafetyStage, string> = {
   "pre-action":  "Stopped before a risky action",
   "network":     "Stopped before loading a page that is not allowed",
-  "request":     "Stopped before anything was sent",
+  "request":     "Stopped before it was sent",
   "post-action": "Stopped on a page that looks risky",
 };
 
@@ -294,7 +294,8 @@ export class Agent {
 
     // Finally: a throw while finishing up must not leave the secrets masking later runs' output.
     try {
-      const success = run?.success ?? false;
+      // A run that was stopped may still have been finishing up behind it.
+      const success = error === undefined && (run?.success ?? false);
       const stepCount = run?.session.stepCount ?? 0;
       // Read at the end: overlay dismissals in the last step count too.
       const metricsSummary = await this.finalizeRun(run?.page ?? null, metrics, stepCount, pageManager?.selfHealingCount ?? 0, id);
@@ -319,7 +320,7 @@ export class Agent {
       }
 
       const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
-        : violation ? STOPPED[violation.stage]
+        : violation ? (violation.stage === "request" && !requests?.sent.some((r) => r.decision === "approved") ? "Stopped before anything was sent" : STOPPED[violation.stage])
         : `Failed: ${error}`;
       progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
       if (tracePath) progress.print(`Trace  ${tracePath}`);

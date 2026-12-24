@@ -370,6 +370,7 @@ export class AgentRun {
             throw err;
           }
         }
+        this.checkStopped();
         return this.finish(action, stepLabel, span);
       }
 
@@ -445,7 +446,7 @@ export class AgentRun {
       const question =
         violation.stage === "post-action" ? "The page this led to looks risky. Continue the task anyway?"
         : violation.stage === "request" && violation.question ? violation.question
-        : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
+        : violation.stage === "network" && violation.url ? `Allow opening ${this.maskUrl(violation.url)} once?`
         : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
       const tooMany = violation.stage === "request" ? requests > MAX_REQUESTS : round >= MAX_APPROVALS;
