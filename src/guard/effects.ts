@@ -78,6 +78,8 @@ const TELEMETRY = [
 ];
 /** The last part of an address that only collects usage data. "events" alone could be a calendar, so it needs company. */
 const USAGE = /\b(analytics|telemetry|beacon|collect|collector|rum|metrics|csp report|web vitals|pageviews?|impressions?|heartbeat|ping|log events?|js errors?|multi ?track|event data)$/;
+/** What is collected here is money. */
+const OWED = /\b(debits?|debts?|dues|rent|fees?|loans?|tolls?|taxes)\b/;
 /** Space for ads being auctioned while the page is read. "bid" alone could be the user's. */
 const AD_AUCTION = /\b(open ?rtb\w*|prebid\w*|pbjs|rtb|hb bid|header (auction|bidding))\b/;
 const USAGE_FEED = /\b(clickstream|eventing|perf(ormance)? log|mark conversions?)\b|\b(analytics|telemetry|(?<!\b(time|order|parcel|package|expense|habit|shipment) )tracking|logging|metrics)\b.*\b(messages?|events?|batch|log|logs|track|hits?|stats)$/;
@@ -87,6 +89,8 @@ const REPORT_FIELDS = [
   /^(event (name|id)|events?)$/, /^anonymous id$/, /^user agent$/, /^(page ?view( id)?|current page|full url|page url)$/, /^referr?er( url)?$/, /^insert id$/,
   /^(web vital|utm|viewport|screen (width|height|resolution))\b/, /^(client datetime|sent at|client timestamp)$/, /^(sequence id|measurement id)$/,
 ];
+/** Fields somebody filled in: a bug report or a complaint, not a report of a visit. */
+const WRITTEN = /^(description|comment|complaint|reason|feedback)$/;
 /** Where such reports go. */
 const REPORTS_TO = /\b(events?|monitor|sink|track(ing)?|reports?|pv)$/;
 
@@ -105,7 +109,9 @@ const READS = new RegExp(`^(${[
   ".+ (search|lookup|autocomplete|suggestions|validate|validation|availability)",
 ].join("|")})$`);
 /** Look like the above, and are not: checking in, topping up a wallet, saving a search. */
-const NOT_READS = /^(load (money|funds|cash|credits?|wallet|balance|card)|find (and )?replace|get (premium|pro|plus|started|access|paid|it now)|(set|save|update|add|create|delete|remove|edit|change|toggle|enable|disable|clear|store|put|reset|mark|new|submit|apply)( .+)?)$/;
+const NOT_READS = /^(load (money|funds|cash|credits?|wallet|balance|(gift )?card)|find (and )?replace|get (premium|pro|plus|started|access|paid|it now)|(set|save|update|add|create|delete|remove|edit|change|toggle|enable|disable|clear|store|put|reset|mark|new|submit|apply)( .+)?)$/;
+/** A name that begins like a look and goes on to do something: validate and submit, find one and update, get or create. */
+const ALSO_ACTS = /\b(and|or) (?!(get|fetch|load|search|find|list|filter|sort|check|validate|count|query|read|return|view|preview|calculate|estimate)\b)|\b(submit|save|create|confirm|delete|remove|pay|upsert|modify|insert|publish|purchase|activate|deactivate)\b|\bitems? for sale$/;
 /** Say what is done only together with what they are done to: /products/list reads, /api/list does not have to. */
 const NEEDS_NOUN = /^(list|validate|validation|check|read)$/;
 /** Operations of well-known site software that only read, or refresh what is on screen. */
@@ -113,20 +119,20 @@ const READ_CALLS = /^(heartbeat|eth (call|get .+|estimate gas|block number|chain
 /** Where "filter" and the like are a setting that is saved, not a look at a list. */
 const SAVED = /\b(settings?|preferences?|rules?|config|configuration|mail|webhooks?|admin)\b/;
 const SIGN_IN = /^(((user|users|member|account) )?(login|log in|signin|sign in|logout|log out|signout|sign out)|sessions?|authenticate|auth|token|refresh( token)?|csrf( token)?|otp|verify( otp| code| password)?|sso|saml2?|acs|signin oidc)$/;
-/** The steps inside a sign-in: /login/password. */
 /** Set a password or make a key rather than use one. */
 const NEW_SECRET = /\b(new|current|old|repeat|confirm(ation)?|change)\b.*\bpass(word|code)\b|\bpass(word|code)\b.*\b(new|confirm(ation)?|repeat)\b/;
+/** The steps inside a sign-in: /login/password. */
 const SIGN_IN_STEP = /^(submit|password|identifier|email|username|verify|check|start|begin|finish|options|callback|step ?\d*|\d)$/;
 const CART = /\b(carts?|basket|bag|wishlists?|favou?rites?)\b/;
 const CART_STEP = /^((add|update|remove|delete|change|clear|increase|decrease|set)( .*)?|(line )?items?|lines?|products?|entries|quantity|qty|(.* )?(carts?|basket|bag|wishlists?|favou?rites?)( (add|update|remove|clear|items?|js))?)$/;
 
 /** Path words that name the effect, strongest first. */
 const KINDS: [EffectKind, RegExp][] = [
-  ["payment",  /\b(pay|payments?|charge|charges|transfers?|withdraw|withdrawal|payout|donate|donations?|refund|billing|invoices?)\b/],
+  ["payment",  /\b(pay|payments?|charges?|transfers?|withdraw|withdrawals?|payouts?|donate|donations?|refunds?|billing|invoices?|(make|submit|send|process|create|confirm)payment)\b/],
   ["order",    /\b(orders?|\w*(place|submit|create|confirm|complete)order|submit for completion|checkout\w*|check out|purchases?|buy|place order|book|bookings?|reserve|reservations?|subscribe|subscriptions?|bestell(ung|en)|kaufen|commander|commande|acheter|comprar|compra|pedido|ordine|acquista)\b/],
-  ["deletion", /\b(delete|destroy|remove|deactivate|terminate|close account|wipe|purge|cancel|unsubscribe)\b/],
+  ["deletion", /\b(delete|destroy|remove|deactivate|terminate|close account|wipe|purge|cancel|unsubscribe|(delete|remove|close|deactivate|cancel)(account|user|member|project|repo|order|post|file)s?)\b/],
   ["permission", /\b(authorize|authorise|consent|grant|approve|permissions?)\b/],
-  ["message",  /\b(send(?! (\w+ )?events?\b)|messages?|mail|email|publish|(create|submit|new|add) posts?|comments?|reply|share|invite|tweet)\b/],
+  ["message",  /\b(send(?! (\w+ )?events?\b)|messages?|mail|emails?|publish|(create|submit|new|add) posts?|comments?|repl(y|ies)|share|invit(e|es|ation|ations)|tweet)\b/],
 ];
 /** "post" is a message only as a word of its own in the address: /posts, but not /post-back. */
 const POSTS = /^posts?$/;
@@ -172,7 +178,7 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   // A stored GraphQL query sends its name in place of its text.
   const operations = named.filter((f) => OPERATION_NAME.test(lastKey(f.key))).map((f) => normalizeWords(f.value));
   const partsNamed = operations.length >= new Set(fields.map((f) => /^(\d+)\./.exec(f.key)?.[1]).filter(Boolean)).size;
-  if (post && !graphql && operations.length && partsNamed && operations.every((name) => /^(get|fetch|find|list|load|search)\b|\bquery$/.test(name) && !/\bmutation\b/.test(name))) {
+  if (post && !graphql && operations.length && partsNamed && operations.every((name) => /^(get|fetch|find|list|load|search)\b|\bquery$/.test(name) && !/\bmutation\b/.test(name) && !acts(name))) {
     return pass("it is a GraphQL query");
   }
   // The one thing asked of a do-everything address (admin-ajax.php, a JSON-RPC server).
@@ -203,19 +209,23 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   const last = segments[segments.length - 1] ?? "";
   // tRPC sends several calls in one: order.create,coupon.validate is as serious as the first.
   const calls = decode(url.pathname.split("/").pop() ?? "").split(",").map(normalizeWords);
-  if (post && !pageAction && USAGE_FEED.test(path)) return pass("it is usage data");
+  if (post && !pageAction && USAGE_FEED.test(path) && [undefined, "message"].includes(kindOf(path, rules))) return pass("it is usage data");
   if (post && !pageAction && (isAnalyticsFormat(url, fields) || (request.foreign && (AD_AUCTION.test(`${path} ${normalizeWords(decode(url.search))}`) || sellsAds(fields))))) return pass("it is usage data");
   // Shopify asks this on every page, to know which button to draw.
   if (post && path === "shopify pay accelerated checkout" && fields.length < 2) return pass("it looks something up");
-  if (post && !pageAction && REPORTS_TO.test(last) && isReport(fields)) return pass("it is usage data");
+  if (post && !pageAction && REPORTS_TO.test(last) && isReport(fields) && !/\b(calendars?|schedule|agenda)\b/.test(path) && !fields.some((f) => WRITTEN.test(normalizeWords(lastKey(f.key))))) return pass("it is usage data");
   if (post && last === "poll" && /\b(message bus|comet|long ?poll(ing)?)\b/.test(path)) return pass("it waits for news");
-  if (post && (calls.length > 1 ? calls : [last]).every((call) => reads(call) && !kindOf(call.replace(/\b(orders?|bookings?|payments?|messages?|comments?|purchases?|subscriptions?|emails?|mail)\b/g, ""), rules))
+  // Said about something of the user's rather than asked: {"available":false}, {"name":"My query"}.
+  const sets = (/\bavailability$/.test(last) && fields.some((f) => /^(is )?(available|enabled|open|active)$/.test(normalizeWords(lastKey(f.key))))) || (last === "queries" && fields.some((f) => /^(name|title)$/i.test(f.key)));
+  if (post && !sets && (calls.length > 1 ? calls : [last]).every((call) => reads(call) && !kindOf(call.replace(/\b(orders?|bookings?|payments?|messages?|comments?|purchases?|subscriptions?|emails?|mail)\b/g, ""), rules))
     && !(SAVED.test(path) && /^(filter|check|list)$/.test(last))
     && !(NEEDS_NOUN.test(last) && (!segments.slice(0, -1).some((part) => !/^(api|rest|rpc|ajax|v\d+)$/.test(part)) || /\b(invoices?|payments?|transfers?)\b/.test(path)))) return pass("it looks something up");
 
   const pathKind = kindOf(path, rules) ?? (segments.some((part) => POSTS.test(part)) ? "message" : undefined);
   if (CART.test(path)) {
     if (hasPaymentFields(fields)) return hold("payment", "it carries payment details");
+    // One entry can be put back. A whole list of favourites cannot.
+    if (method === "DELETE" && (/\bwishlists?$/.test(last) || (/\bfavou?rites?$/.test(last) && isLastPart(url, last)))) return hold("deletion", "it is a DELETE request");
     // Taking something out of a cart is as harmless as putting it in; ordering what is in it is not.
     if (CART_STEP.test(last) && pathKind !== "order" && pathKind !== "payment") return pass("it changes the cart, which can be undone");
     if (/\b(complete|submit|confirm|finali[sz]e|place|convert)\b/.test(last)) return hold("order", "of its address");
@@ -223,15 +233,19 @@ export function classify(request: OutgoingRequest, phase: Phase, rules: EffectRu
   if (pathKind) return hold(pathKind, "of its address");
   if (post && hasPaymentFields(fields)) return hold("payment", "it carries payment details");
   const signsIn = SIGN_IN.test(last) && !(last === "token" && !fields.concat([...url.searchParams].map(([key, value]) => ({ key, value }))).some((f) => /\b(grant type|password|refresh( token)?)\b/.test(normalizeWords(f.key))) && !/\b(oauth2?|auth|login|connect|identity|sso)\b/.test(path));
+  // The code that signs somebody in also releases a payment, and a session can be an hour with a coach.
+  const releases = /\b(transactions?|wires?|3ds|remittances?|withdraw\w*|deposits?|cards?|signing|contracts?|documents?)\b/.test(path)
+    || (/^sessions?$/.test(last) && fields.some((f) => /^(date|start( (time|date|at))?|end( (time|date|at))?|price|amount|duration|coach|slot)$/.test(normalizeWords(lastKey(f.key)))));
   // /login/password is a step; /auth/password changes one.
   const signInStep = SIGN_IN_STEP.test(last) && SIGN_IN.test(segments[segments.length - 2] ?? "") && !(last === "password" && /^(auth|token|sessions?)$/.test(segments[segments.length - 2]));
   if (setsSecret(fields)) return hold("change", "it sets a new password");
-  if ((post && (signsIn || signInStep)) || (method === "DELETE" && /^(session|logout|log out|sign out)$/.test(last) && isLastPart(url, last))) {
+  if ((post && !releases && (signsIn || signInStep)) || (method === "DELETE" && /^(session|logout|log out|sign out)$/.test(last) && isLastPart(url, last))) {
     return pass("it signs in or out");
   }
   if (method === "DELETE") return hold("deletion", "it is a DELETE request");
   if (hasPaymentFields(fields)) return hold("payment", "it carries payment details");
-  if (post && !pageAction && USAGE.test(last) && isLastPart(url, last)) return pass("it is usage data");
+  if (/^roles?$/.test(last) || grantsAccess(fields, path)) return hold("permission", "it changes who may do what");
+  if (post && !pageAction && USAGE.test(last) && isLastPart(url, last) && !(last === "collect" && (OWED.test(path) || fields.some((f) => /^(amount|total)$/.test(normalizeWords(lastKey(f.key))))))) return pass("it is usage data");
   return unknown();
 }
 
@@ -239,6 +253,13 @@ const isReport = (fields: Field[]) => {
   const names = new Set(fields.map((f) => normalizeWords(lastKey(f.key))));
   return REPORT_FIELDS.filter((pattern) => [...names].some((name) => pattern.test(name))).length >= 2;
 };
+/** Who may see or do something. "role" is also a chat message's sender and a button's name, so it needs an address about people. */
+const grantsAccess = (fields: Field[], path: string) => fields.some(({ key, value }) => {
+  const name = normalizeWords(lastKey(key));
+  return (name === "visibility" && /^(public|private|unlisted|internal|everyone|anyone|organi[sz]ation|members|link)$/i.test(value))
+    || /^(is (public|admin|owner)|permission level|access level|permissions?)$/.test(name)
+    || (/^(new )?roles?$/.test(name) && /\b(members?|users?|teams?|collaborators?|accounts?|staff|organi[sz]ations?|orgs?|workspaces?)\b/.test(path));
+});
 /** The OpenRTB format, and what header bidding sends. */
 const sellsAds = (fields: Field[]) => fields.some((f) => /(^|\.)(adServerCurrency|adUnits?|adUnitCode)(\.|$)/i.test(f.key))
   || (fields.some((f) => f.key.startsWith("imp.0.")) && fields.some((f) => f.key.startsWith("site.")));
@@ -250,7 +271,8 @@ const isAnalyticsFormat = (url: URL, fields: Field[]) =>
   || fields.some((f) => f.key === "schema" && f.value.startsWith("iglu:com.snowplowanalytics."))
   || (fields.length === 1 && fields[0].key === "sensor_data");
 
-const reads = (words: string) => READ_CALLS.test(words) || (READS.test(words) && !NOT_READS.test(words));
+const acts = (words: string) => NOT_READS.test(words) || ALSO_ACTS.test(words);
+const reads = (words: string) => READ_CALLS.test(words) || (READS.test(words) && !acts(words));
 const setsSecret = (fields: Field[]) => fields.some((f) => NEW_SECRET.test(normalizeWords(lastKey(f.key))));
 
 const UNNAMED = "page action";
@@ -311,16 +333,16 @@ export function kindOf(words: string, rules: EffectRules): EffectKind | undefine
  */
 export function signature(request: OutgoingRequest): string {
   const url = new URL(request.url);
-  const path = decode(url.pathname).split("/").map((part) => isId(part) ? "#" : part).join("/");
   const body = readFields(request);
   const report = isReport(body);
+  const path = decode(url.pathname).split("/").map((part) => isId(part) && (report || request.foreign || !/^\d+$/.test(part)) ? "#" : part).join("/");
   const fields = [...body, ...[...url.searchParams].map(([key, value]) => ({ key: `?${key}`, value }))];
   const seen = new Set(fields.flatMap((f) => {
     const own = lastKey(f.key).replace(/^\?/, "");
     const names = INTENT_KEYS.test(own) || OPERATION_ID.test(own) || own === "query";
     if ((report || request.foreign) && !names) return [];
     const key = f.key.replace(/(^|\.)\d+(?=\.|$)/g, "$1#");
-    return `${key}=${names ? f.value : withoutTicks(f.value)}`;
+    return `${key}=${names || (isAmount(f.value) && !TICKS.test(normalizeWords(lastKey(f.key)))) ? f.value : withoutTicks(f.value)}`;
   }));
   const contents = createHash("sha256").update(JSON.stringify([...seen].sort())).digest("hex");
   return `${request.override ?? request.method} ${url.host}${path} ${request.action ?? ""} ${request.unreadable ? "?" : ""}${contents}`;
@@ -336,6 +358,9 @@ export function sameSite(a: string, b: string): boolean {
   try { return site(a) === site(b); } catch { return true; }
 }
 
+/** A plain number is a setting ({"daily":100}) unless its name says that it counts or measures something. */
+const isAmount = (value: string) => /^-?\d{1,9}(\.\d+)?$/.test(value);
+const TICKS = /^[a-z]$|\b(time|times|timestamp|ts|t|at|now|seq|sequence|index|idx|offset|cursor|position|count|counter|tick|ticks|duration|elapsed|latency|delay|ms|nonce|random|rand|x|y|w|h|width|height|top|left|bytes|depth|fps|ago)$|\b(time|timestamp|count|duration|latency|scroll|viewport|screen|perf|performance|metric|metrics)\b/;
 /** A value without the parts that differ each time: ids, long codes, numbers. */
 const withoutTicks = (value: string) => value.replace(/[A-Za-z0-9+/_=-]{24,}/g, (code) => /\d/.test(code) ? "#" : code).replace(/\d+/g, "#");
 
@@ -459,6 +484,9 @@ export function describeRequest(request: OutgoingRequest, mask: (text: string) =
   return parts.join(" · ");
 }
 
+/** An address for the record, without the tokens and passwords in its query. */
+export const withoutPrivate = (url: string) => url.replace(/([?&#])([^=&#]+)=([^&#]*)/g, (all, sep, key) => PRIVATE.test(normalizeWords(decode(key))) ? `${sep}${key}=••••••` : all);
+
 function queryOf(url: URL, mask: (text: string) => string): string {
   const pairs = [...url.searchParams].map(([key, value]) => `${key}=${PRIVATE.test(normalizeWords(key)) ? "••••••" : mask(value)}`);
   return pairs.length ? `?${pairs.join("&")}` : "";
@@ -483,9 +511,6 @@ function label(key: string, fields: Field[]): string {
 export function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return "an unreadable address"; }
 }
-
-/** An address for the record, without the tokens and passwords in its query. */
-export const withoutPrivate = (url: string) => url.replace(/([?&#])([^=&#]+)=([^&#]*)/g, (all, sep, key) => PRIVATE.test(normalizeWords(decode(key))) ? `${sep}${key}=••••••` : all);
 
 /** One line, no control or direction-changing characters, cut to max. */
 function tidy(text: string, max: number): string {

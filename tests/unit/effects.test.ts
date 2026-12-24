@@ -260,3 +260,42 @@ describe("describeRequest", () => {
       .toEqual([{ key: "title", value: "CV" }, { key: "f", value: "file cv.pdf" }]);
   });
 });
+
+// What a strict review got past the rules: real changes that begin or end like something harmless.
+describe("changes that sound harmless", () => {
+  const post = (path: string, body: object = {}, method = "POST") => classify({ method, url: `https://app.test${path}`, body: JSON.stringify(body), contentType: "application/json" }, "input");
+  it.each<[string, object?, string?]>([
+    ["/checkout/validateAndSubmitOrder"], ["/api/orders/validateAndSubmit"], ["/api/getPaymentAndConfirm"], ["/api/validateAndSave"],
+    ["/api/loadGiftCard", { amount: 5 }], ["/api/users/findOneAndUpdate", { update: { role: "admin" } }], ["/api/accounts/getOrCreate"],
+    ["/api/listings/42/availability", { available: false }], ["/api/queries", { name: "Mine" }],
+    ["/api/transactions/91/otp", { code: "123456" }], ["/api/wire/91/verify-otp", { code: "1" }], ["/3ds/acs", { cres: "x" }],
+    ["/api/coaching/sessions", { coach: 7, date: "2027-01-02", price: 90 }],
+    ["/api/direct-debit/collect", { amount: 250 }], ["/api/debts/7/collect"],
+    ["/api/eventing/subscriptions/delete"], ["/api/tracking/orders/batch"],
+    ["/api/calendar/events", { eventName: "Lunch", sentAt: 1 }], ["/api/reports", { description: "It broke", pageUrl: "/", userAgent: "x" }],
+    ["/api/wishlists/42", {}, "DELETE"], ["/api/favorites", {}, "DELETE"],
+    ["/graphql", { operationName: "FindAndDeleteUser" }], ["/graphql", { operationName: "SearchAndBookFlight" }],
+    ["/graphql", { operationName: "LoadWallet", variables: { amount: 500 } }], ["/graphql", { operationName: "ListItemForSale" }],
+  ])("%s %j %s is held", (path, body, method) => { expect(post(path, body, method).hold).toBe(true); });
+
+  it.each<[string, object?, string?]>([
+    ["/api/products/search-and-filter"], ["/api/places/search", { q: "book shop" }], ["/graphql", { operationName: "GetOrders" }],
+    ["/graphql", { operationName: "SearchProductsQuery" }], ["/api/auth/verify-otp", { code: "123456" }], ["/api/auth/sessions", { email: "a@b.c", password: "x" }],
+    ["/api/hotels/9/availability", { from: "2027-01-02", guests: 2 }], ["/1/indexes/*/queries", { requests: [{ indexName: "p", query: "tv" }] }],
+    ["/api/favorites/7", {}, "DELETE"], ["/api/_analytics/publish_event", { a: 1 }], ["/collect", { v: 1 }],
+  ])("%s %j %s still passes", (path, body, method) => { expect(post(path, body, method)).toMatchObject({ hold: false }); });
+
+  it.each<[string, string, object?, string?]>([
+    ["/v1/refunds", "payment"], ["/api/payouts", "payment"], ["/api/withdrawals", "payment"], ["/api/makepayment", "payment"],
+    ["/api/emails", "message"], ["/api/invitations", "message"], ["/api/replies", "message"], ["/deleteaccount", "deletion"],
+    ["/api/members/7", "permission", { role: "owner" }, "PATCH"], ["/api/roles", "permission"], ["/api/docs/7", "permission", { visibility: "public" }, "PATCH"],
+  ])("%s is a %s, also when only risky requests are asked about", (path, kind, body = {}, method = "POST") => {
+    expect(classify({ method, url: `https://app.test${path}`, body: JSON.stringify(body), contentType: "application/json" }, "input", { mode: "risky" })).toMatchObject({ hold: true, kind });
+  });
+
+  it("a chat message's role and a page's visibility change nobody's rights", () => {
+    const risky = (path: string, body: object) => classify({ method: "POST", url: `https://app.test${path}`, body: JSON.stringify(body), contentType: "application/json" }, "input", { mode: "risky" });
+    expect(risky("/v1/completions", { chat: [{ role: "user", content: "hi" }] }).hold).toBe(false);
+    expect(risky("/api/page-state", { visibility: "visible" }).hold).toBe(false);
+  });
+});
