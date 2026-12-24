@@ -118,7 +118,8 @@ function isMainFrame(request: Request): boolean {
   try {
     return request.frame().parentFrame() === null;
   } catch {
-    // Service worker requests have no frame; they are not page navigations.
-    return false;
+    // The first page load of a new tab, asked for before the tab is there. (A service
+    // worker has no frame either, but those are off, and they load no pages.)
+    return request.isNavigationRequest();
   }
 }
