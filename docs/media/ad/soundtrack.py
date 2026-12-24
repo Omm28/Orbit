@@ -2,13 +2,14 @@
 import sys, wave
 import numpy as np
 
-SR, DUR, BEAT = 48000, 56.0, 0.5
+SR, DUR, BEAT = 48000, 60.0, 0.5
+SHIFT = 2.0  # times below count from the end of the opening line; from the last-but-one scene on, 2 s more
 N = int(SR * (DUR + 1)); rng = np.random.default_rng(7)
 dry, wet = np.zeros((N, 2)), np.zeros((N, 2))
 hz = lambda m: 440 * 2 ** ((m - 69) / 12)
 
 def put(sig, at, gain=1.0, pan=0.0, send=0.0):
-    i = int(at * SR); sig = sig[: max(0, N - i)]
+    i = int((at + SHIFT) * SR); sig = sig[: max(0, N - i)]
     st = np.stack([sig * np.cos((pan + 1) * np.pi / 4), sig * np.sin((pan + 1) * np.pi / 4)], 1) * gain * 1.414
     dry[i:i + len(sig)] += st; wet[i:i + len(sig)] += st * send
 
@@ -42,6 +43,10 @@ def boom(d=2.2):
     t = T(d); return np.sin(2 * np.pi * (38 * t + 22 * (1 - np.exp(-t * 7)) / 7 * 2)) * env(t, .004, .6)
 
 CH = [([53, 57, 60, 64], 29), ([57, 60, 64, 67], 33), ([48, 55, 60, 64], 24), ([55, 59, 62, 69], 31)]  # Fmaj7 Am7 C G
+# One line first: what this is about.
+put(boom(1.6), -2, .3); put(pad([45, 52, 57], 1.9), -2, .09, send=.6)
+for k in range(5): put(pluck((57, 60, 64, 67, 69)[k]), -1.95 + k * .06, .15, send=.5)
+put(bell(76), -1.25, .13, send=.5); put(kick(), -1.25, .3)
 # The brief is typed, over a held chord.
 put(pad([53, 60, 64], 4), 0, .10, send=.5)
 for k in range(30): put(click(), .28 + k * 1.72 / 30 + rng.uniform(-.008, .008), .10 + rng.uniform(0, .04), rng.uniform(-.2, .2))
@@ -75,13 +80,15 @@ for b in np.arange(30, 33.1, 1.0): put(kick(), b, .26); put(kick(), b + .22, .15
 for k in range(3): put(pluck(65 + k * 4), 29.95 + k * .16, .13, send=.6)
 put(bell(72), 32.15, .06, send=.7)
 put(click(), 33.2, 1.0, send=.2); put(boom(.9), 33.22, .35); put(whoosh(1), 33.5, .26)
-put(boom(), 34.5, .7); groove(34.5, 51)
+put(boom(), 34.5, .7); groove(34.5, 53)
 for k in range(5):
     for m in CH[k % 4][0]: put(pluck(m + 12, .4), 36 + k * .5, .12, send=.3)
     put(click(), 36 + k * .5, .3)
-put(whoosh(.5), 38.6, .12); put(whoosh(.5), 42.1, .12); put(whoosh(.5), 46.1, .12)
-for k in range(12): put(click(), 43.5 + (k / 12) ** 2 * .7, .12)
-put(bell(84), 44.25, .10, send=.5); put(bell(77), 44.5, .09, send=.5); put(boom(.8), 44.5, .3)
+put(whoosh(.5), 38.6, .12); put(whoosh(.5), 42.1, .12)
+put(bell(72), 43.5, .09, send=.5); put(bell(84), 44.5, .13, send=.5); put(boom(.8), 44.5, .35)
+for k in range(4): put(pluck(72 + (0, 4, 7, 12)[k]), 45.75 + k * .08, .12, send=.5)
+SHIFT = 4.0
+put(whoosh(.5), 46.1, .12)
 put(bell(84), 49.45, .10, send=.5); put(boom(.8), 49.45, .3)
 for k in range(11): put(click(), 49.4 + k * .7 / 11, .10)
 # The last button, and home.

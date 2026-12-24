@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="docs/media/orbit-ad.mp4"><img src="docs/media/orbit-ad.gif" alt="Orbit clicks a button that says Continue. The browser is about to send an $899 order. Orbit stops it and shows what is in it: item Aero 13, total $899, Visa ending 4242. The answer is no, and the shop has received 0 orders." width="100%"></a>
-  <br><sub><a href="docs/media/orbit-ad.mp4">Watch the whole film</a> (56 s, with sound) · <a href="docs/media/ad">how it was made</a></sub>
+  <br><sub><a href="docs/media/orbit-ad.mp4">Watch the whole film</a> (1 min, with sound) · <a href="docs/media/ad">how it was made</a></sub>
 </p>
 
 I told an agent to take a laptop to the payment page and not to buy anything. The shop's button said **Continue**. It placed the order. The model, not seeing a payment page, clicked again and bought a second one. (That agent was Orbit on Gemini 3.1 Flash-Lite with this guard switched off, in the test shop below.)

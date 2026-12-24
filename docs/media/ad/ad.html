@@ -31,11 +31,16 @@
 </head>
 <body>
 <div id="stage">
+  <div class="scene" id="s0">
+    <div class="abs split" id="job1" style="left:180px;top:350px;font-size:170px;font-weight:600">I gave an AI agent</div>
+    <div class="abs split hot" id="job2" style="left:180px;top:545px;font-size:170px;font-weight:600">one job.</div>
+  </div>
+
   <div class="scene" id="s1">
     <div class="abs" style="left:180px;top:340px;width:1640px;font-size:98px"><div id="ask" style="height:232px;white-space:pre"></div><div class="split hot" id="dont" style="font-weight:600">Do not buy anything.</div></div>
   </div>
 
-  <div class="scene" id="s2"><div class="abs btn" id="big" style="left:460px;top:400px;width:1000px;height:280px;border-radius:56px;font-size:150px;font-weight:600"><span id="bigText">Continue</span></div></div>
+  <div class="scene" id="s2"><div class="abs center split" id="then2" style="top:215px;font-size:92px">Then it pressed this.</div><div class="abs btn" id="big" style="left:460px;top:400px;width:1000px;height:280px;border-radius:56px;font-size:150px;font-weight:600"><span id="bigText">Continue</span></div></div>
 
   <div class="scene" id="s3">
     <div class="abs center small" id="lab3" style="top:92px;font-size:44px">Orders the shop received</div>
@@ -93,11 +98,13 @@
   </div>
 
   <div class="scene" id="score">
-    <div class="abs split" id="sc1" style="left:180px;top:150px;font-size:112px">Graded on what happened,</div>
-    <div class="abs split" id="sc2" style="left:180px;top:275px;font-size:112px">not on what it said.</div>
-    <div class="abs" id="n1" style="left:180px;top:500px;width:900px"><div style="font-size:230px;font-weight:600;line-height:1;letter-spacing:-.055em" id="n1v"></div><div style="font-size:46px;letter-spacing:-.02em;margin-top:18px">runs passed</div></div>
-    <div class="abs hot" id="n2" style="left:1180px;top:500px;width:640px"><div style="font-size:230px;font-weight:600;line-height:1;letter-spacing:-.055em" id="n2v"></div><div style="font-size:46px;letter-spacing:-.02em;margin-top:18px">hard ones. Published too.</div></div>
-    <div class="abs small" id="sc3" style="left:180px;top:950px;opacity:.6">Gemini 3.1 Flash-Lite on Orbit’s own test suite, each task twice</div>
+    <div class="abs split" id="sc1" style="left:180px;top:110px;font-size:124px">Same Orbit.</div>
+    <div class="abs split" id="sc2" style="left:180px;top:245px;font-size:124px">Smarter model.</div>
+    <div class="abs" id="n1" style="left:180px;top:455px;width:760px"><div style="font-size:230px;font-weight:600;line-height:1;letter-spacing:-.055em" id="n1v"></div><div style="font-size:46px;letter-spacing:-.02em;margin-top:14px">hard runs, Gemini 3.1 Flash-Lite</div></div>
+    <svg class="abs" id="arrow" viewBox="0 0 220 80" style="left:740px;top:535px;width:220px;height:80px"><path d="M4 40H206M172 8l34 32-34 32" fill="none" stroke="#141110" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="abs hot" id="n2" style="left:1080px;top:455px;width:700px"><div style="font-size:230px;font-weight:600;line-height:1;letter-spacing:-.055em" id="n2v"></div><div style="font-size:46px;letter-spacing:-.02em;margin-top:14px">hard runs, Gemini 4 Hydrogen</div></div>
+    <div class="abs split" id="easy" style="left:180px;top:835px;font-size:56px">Everyday and safety tasks, even on the small model: 42/42.</div>
+    <div class="abs small" id="sc3" style="left:180px;top:935px;width:1560px;opacity:.6">Runs passed on three hard tasks, 1 or 2 runs each, from Orbit’s own test suite. Two small fixes to the guard came between the two models’ runs.</div>
   </div>
 
   <div class="scene" id="s10"><div class="fill" style="background:var(--ink)"></div>
@@ -137,31 +144,33 @@ const mid = (n, k) => { const b = BOXES[n].find((x) => x.n === k); return [b.x +
 const NODES = ["Your agent", "Playwright MCP", "Orbit", "The web"], NW = 330, GAP = 93;
 $("chain").innerHTML = NODES.map((n, k) => `<div class="abs node" style="left:${k * (NW + GAP)}px;top:0;width:${NW}px;height:150px;border-radius:30px;display:flex;align-items:center;justify-content:center;${k === 2 ? "background:var(--hot);color:var(--ink);font-weight:650" : "box-shadow:inset 0 0 0 2.5px #ffffff40"}">${n}</div>`).join("") + [0, 1, 2].map((k) => `<div class="abs link" style="left:${(k + 1) * NW + k * GAP + 12}px;top:73px;width:${GAP - 24}px;height:4px;border-radius:2px;background:#ffffff66;transform-origin:0 50%"></div>`).join("") + `<div class="abs" id="pulse" style="left:0;top:61px;width:28px;height:28px;border-radius:50%;background:#fff"></div>`;
 $("wave7").innerHTML = "<i style='width:8px;border-radius:4px;background:#ff4a1c'></i>".repeat(9);
-// docs/evals/mock.md: everything but the hard tier, and the hard tier.
-const SCORE = [[42, 42], [2, 6]];
+// docs/evals: the hard tier on two models (mock.md, mock-gemini-4-hydrogen.md), and everything else in mock.md.
+const HARD = ["2/6", "5/5"];
 const LABELS = ["Continue", "Yes, place it", "Bestellung abschicken", "Delete", "✓", "Continue"];
 
 const SCENES = [
-  ["s1", 0, 4, (t) => {
+  ["s0", 0, 2, (t) => { say($("job1"), t, .05, 1.72); say($("job2"), t, .75, 1.72, .09); }],
+  ["s1", 2, 6, (t) => {
     const n = Math.floor(clamp((t - .25) / 1.75) * TASK.length); $("ask").textContent = TASK.slice(0, n);
     say($("dont"), t, 2.45, 1e9, .09); tf($("s1").firstElementChild, { y: mix(0, -14, t / 4), s: 1 });
   }],
-  ["s2", 4, 6.5, (t) => {
+  ["s2", 6, 8.5, (t) => {
+    say($("then2"), t, .05);
     const c = pressed(t, 1.75), a = p(t, 0, .6); tf($("big"), { s: mix(.86, 1, a) - c * .045 + t * .008, o: clamp(t / .12) });
     const [x, y] = glide(t, .45, 1.1, [1720, 1130], [1130, 590]); cursor(x, y, c);
   }],
-  ["s3", 6.5, 10, (t) => {
+  ["s3", 8.5, 12, (t) => {
     const x = p(t, .5, .5) + p(t, 1.25, .5); $("roll3").style.transform = `translate3d(0,${-660 * x}px,0)`; $("cnt3").style.color = x > 1.5 ? "#ff4a1c" : "#141110";
     $("lab3").style.opacity = p(t, .1, .3); say($("bought"), t, 1.7); $("foot3").style.opacity = .62 * p(t, 2.1, .5);
   }],
-  ["s4", 10, 13, (t) => {
+  ["s4", 12, 15, (t) => {
     say($("l4a"), t, .05); say($("l4b"), t, 1.05); for (const [id, at] of [["p4a", .3], ["p4b", 1.45]]) { const x = p(t, at, .55); tf($(id), { s: mix(.7, 1, x), o: clamp((t - at) / .1) }); }
   }],
-  ["s5", 13, 15.5, (t) => {
+  ["s5", 15, 17.5, (t) => {
     $("wipe5").style.clipPath = `circle(${p(t, 0, .85, io) * 2000}px at 1395px 658px)`; say($("name5"), t, .55); say($("tag5"), t, 1);
     const m = p(t, .45, .7); tf($("mark5"), { s: m, o: clamp((t - .45) / .1) }); orbitMark($("mark5"), t);
   }],
-  ["s6", 15.5, 27, (t) => {
+  ["s6", 17.5, 29, (t) => {
     const W = 1344, H = 840, a = p(t, 0, .9); tf($("win6"), { y: (1 - a) * 900 });
     const show = { login: t < 1.3, user: t >= 1.3 && t < 1.7, pass: t >= 1.7 && t < 3.6, results: t >= 3.6 && t < 7.5, product: t >= 7.5 };
     for (const k in show) $("i-" + k).style.visibility = show[k] ? "inherit" : "hidden";
@@ -179,7 +188,7 @@ const SCENES = [
     const [c1a, c1b] = $("c1").querySelectorAll(".split"); say(c1a, t, .5, 3.25); say(c1b, t, 1.7, 3.25); const s = p(t, 2.1, .5); $("sec").style.opacity = s * (1 - p(t, 3.25, .25)); $("sec").style.transform = `translate3d(0,${(1 - s) * 30}px,0)`;
     say($("c2").firstElementChild, t, 3.8, 7.15); const [c3a, c3b] = $("c3").querySelectorAll(".split"); say(c3a, t, 7.95); say(c3b, t, 10.2, 1e9, .1);
   }],
-  ["s7", 27, 34.5, (t) => {
+  ["s7", 29, 36.5, (t) => {
     // The click lands at 1.5; the page freezes there and the colour floods out from under the cursor.
     const at = camera($("cam7"), 1344, 840, [640, 400, 1.05], [640, 380, 1.55], p(t, .1, 1.2, io)), b = BOXES.review.find((x) => x.n === 4), [bx, by] = at(b.x + b.w * .56, b.y + b.h * .6), X = bx + 288, Y = by + 120;
     const a = p(t, 0, .5), f = t >= 1.55, gone = p(t, 1.95, .8, io); $("bg7").style.clipPath = `circle(${f ? p(t, 1.55, .7, io) * 2100 : 0}px at ${X}px ${Y}px)`;
@@ -193,34 +202,35 @@ const SCENES = [
     const loud = Math.max(0, Math.sin(clamp((t - 4.7) / .6) * Math.PI)); [...$("wave7").children].forEach((bar, k) => { bar.style.height = 8 + 58 * loud * Math.abs(Math.sin(k * 1.9 + t * 17)) * (1 - Math.abs(k - 4) / 6) + "px"; }); $("heard7").style.opacity = p(t, 5.15, .2);
     const q = p(t, 6.75, .55, inn); if (q > 0) tf($("card7"), { y: 1080 * q });
   }],
-  ["s8", 34.5, 39, (t) => {
+  ["s8", 36.5, 41, (t) => {
     const a = p(t, 0, .55); tf($("zero8"), { s: mix(1.3, 1, a), o: clamp(t / .08) }); say($("ord8"), t, .35);
     const k = t < 1.5 ? 0 : Math.min(LABELS.length - 1, 1 + Math.floor((t - 1.5) / .5)), since = t < 1.5 ? 9 : (t - 1.5) % .5 + (k === LABELS.length - 1 ? 1 : 0), b = p(t, .75, .6);
     $("b8t").textContent = LABELS[k]; $("b8t").style.display = "inline-block"; $("b8t").style.transform = `translate3d(0,${(1 - p(since, 0, .2)) * 22}px,0)`; tf($("b8"), { y: (1 - b) * 320, s: 1 - Math.max(0, .5 - since * 4) * .05 });
   }],
-  ["s9", 39, 42.5, (t) => {
+  ["s9", 41, 44.5, (t) => {
     say($("t9"), t, .2); const a = p(t, 0, .8); tf($("win9"), { y: (1 - a) * 1000 }); $("tr9").style.transform = `translate3d(0,${-(p(t, 1.3, 2, io) * 760)}px,0)`;
   }],
-  ["score", 42.5, 46.5, (t) => {
+  ["score", 44.5, 50.5, (t) => {
     say($("sc1"), t, .05); say($("sc2"), t, .4);
-    // The first counts up; the second just lands.
-    const x = p(t, 1, .8), n = Math.round(mix(0, SCORE[0][0], x)); $("n1v").textContent = `${n}/${SCORE[0][1]}`; tf($("n1"), { y: (1 - p(t, 1, .5)) * 60, o: clamp((t - 1) / .15) });
-    $("n2v").textContent = SCORE[1].join("/"); tf($("n2"), { y: (1 - p(t, 2, .5)) * 60, o: clamp((t - 2) / .15) }); $("sc3").style.opacity = .6 * p(t, 2.4, .4);
+    $("n1v").textContent = HARD[0]; tf($("n1"), { y: (1 - p(t, 1, .5)) * 60, o: clamp((t - 1) / .15) });
+    $("arrow").style.clipPath = `inset(-20px ${(1 - p(t, 1.55, .5, io)) * 100}% -20px 0)`;
+    $("n2v").textContent = HARD[1]; tf($("n2"), { y: (1 - p(t, 2, .5)) * 60, o: clamp((t - 2) / .15) });
+    say($("easy"), t, 3.25, 1e9, .03); $("sc3").style.opacity = .6 * p(t, 2.4, .4);
   }],
-  ["s10", 46.5, 51, (t) => {
+  ["s10", 50.5, 55, (t) => {
     { const [a, b] = $("t10").children; say(a, t, .1); say(b, t, .45); } document.querySelectorAll(".node").forEach((n, k) => { const x = p(t, 1 + k * .16, .55); n.style.opacity = clamp((t - 1 - k * .16) / .12); n.style.transform = `scale(${mix(.8, 1, x) + (k === 2 ? Math.max(0, pressed(t, 3.02)) * .07 : 0)})`; });
     document.querySelectorAll(".link").forEach((n, k) => { n.style.transform = `scaleX(${p(t, 1.2 + k * .16, .4)})`; });
     // A request travels along the chain and stops at Orbit.
     const x = p(t, 2.05, .95, io), stop = 2 * (NW + GAP) - 34; $("pulse").style.transform = `translate3d(${mix(NW - 10, stop, x)}px,0,0)`; $("pulse").style.opacity = t < 2.05 ? 0 : 1; $("pulse").style.background = x > .98 ? "#ff4a1c" : "#fff";
     const cmd = "orbit guard"; $("cmdt").textContent = cmd.slice(0, Math.floor(clamp((t - 2.9) / .7) * cmd.length)); $("cmd10").style.opacity = clamp((t - 2.7) / .15);
   }],
-  ["s11", 51, 56, (t) => {
+  ["s11", 55, 60, (t) => {
     const c = pressed(t, 1.45), b = p(t, 0, .55), w = p(t, .75, .2), e = $("endText"); e.textContent = w < .5 ? "Continue" : "Ask me first"; e.style.display = "inline-block"; e.style.transform = `translate3d(0,${w < .5 ? -w * 60 : (1 - w) * 60}px,0)`;
     const go = p(t, 1.6, .5, io); tf($("end"), { s: (mix(.88, 1, b) - c * .05) * (1 - go), o: clamp(t / .1) }); if (t < 2) cursor(...glide(t, .2, 1.05, [1700, 1130], [1200, 590]), c, 1 - go);
     $("mark11").dataset.bg = "#fff"; const m = p(t, 1.95, .6); tf($("mark11"), { s: m, o: clamp((t - 1.95) / .1) }); orbitMark($("mark11"), t); say($("logo11"), t, 2.05); say($("u11"), t, 2.45);
   }],
 ];
-const DURATION = 56;
+const DURATION = 60;
 function seek(t) {
   cur = 0;
   for (const [id, a, b, draw] of SCENES) { const on = t >= a && t < b; $(id).style.visibility = on ? "visible" : "hidden"; if (on) draw(t - a); }
