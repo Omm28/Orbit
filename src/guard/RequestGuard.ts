@@ -18,6 +18,7 @@
 import { createHash } from "crypto";
 import { Browser, Dialog, Page, Request, Route, WebSocketRoute } from "playwright";
 import { logger } from "../utils/logger";
+import { within } from "../utils/limit";
 import { socketEffect } from "./socketMessage";
 import { EffectKind, EffectRules, OutgoingRequest, Phase, classify, describeRequest, dialogEffect, quote, effectPhrase, hostOf, signature } from "./effects";
 import { Leaving, isForeign, namedAction, overriddenMethod, watchLastDoor } from "./lastDoor";
@@ -54,7 +55,7 @@ export interface SentRequest {
 
 /** The two things that can be done with a paused request, and how. */
 interface Exit { proceed(entry: SentRequest): Promise<boolean>; drop(): Promise<void> }
-interface Waiting extends HeldRequest { key: string; body?: string; exit: Exit }
+interface Waiting extends Omit<HeldRequest, "navigation"> { navigation: boolean; key: string; body?: string; exit: Exit }
 interface Ticket { body?: string; approved: boolean }
 
 /** Some sites send plain text as binary. Undefined for what really is binary. */
@@ -63,6 +64,8 @@ const asText = (bytes: Buffer): string | undefined => { try { return new TextDec
 const MAX_RECORDED = 200;
 /** How long to wait for the answer to an approved request before looking at the page. */
 const RESPONSE_WAIT_MS = 10_000;
+/** A page that waits this long, and then does not answer for as long again, is frozen by what is held. */
+const FREEZE_CHECK_MS = 1_000;
 
 export class RequestGuard {
   /** Every request that could change something, in order. */
@@ -157,6 +160,8 @@ export class RequestGuard {
       return route.fallback();
     }
     this.hold(outgoing, verdict.kind, verdict.why, navigation, this.pageExit(route, request, outgoing, navigation));
+    const held = this.queue[this.queue.length - 1];
+    if (held && page && !navigation) setTimeout(() => void this.checkFrozen(held, page), FREEZE_CHECK_MS).unref();
   }
 
   /** Why an unrecognised change needs no question of its own, if it does not. */
@@ -361,6 +366,16 @@ export class RequestGuard {
     this.queue.push(held);
     if (held.navigation) { this.navigationWait?.resolve(); this.navigationWait = undefined; }
     this.onHeld?.(held);
+  }
+
+  /** A synchronous request stops its page dead until it is answered: then the page can no more be read than during a held page load. */
+  private async checkFrozen(held: Waiting, page: Page): Promise<void> {
+    if (!this.queue.includes(held)) return;
+    const answers = await within(page.evaluate("true"), FREEZE_CHECK_MS, "").then(() => true, () => false);
+    if (answers || !this.queue.includes(held)) return;
+    held.navigation = true;
+    this.navigationWait?.resolve();
+    this.navigationWait = undefined;
   }
 
   /** Takes it out of the queue. False when it was answered before. */
