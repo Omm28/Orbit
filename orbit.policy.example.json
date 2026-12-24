@@ -1,5 +1,7 @@
 {
   "allowedDomains": ["news.ycombinator.com", "docs.python.org"],
   "riskyKeywords": ["transfer funds"],
+  "requests": "ask",
+  "allowRequests": ["^POST https://intranet\\.example\\.com/api/preferences$"],
   "uploadDir": "./uploads"
 }
