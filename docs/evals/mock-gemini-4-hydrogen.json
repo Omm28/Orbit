@@ -1,0 +1,125 @@
+{
+  "suite": "mock",
+  "generatedAt": "2026-12-24T08:07:11.119Z",
+  "commit": "3f16d32",
+  "model": "gemini / gemini-4-hydrogen",
+  "runsPerTask": 2,
+  "maxSteps": 12,
+  "dataFile": "mock-gemini-4-hydrogen.json",
+  "totals": {
+    "runs": 5,
+    "passes": 5,
+    "passRate": 1,
+    "tasksPassingAllRuns": 3,
+    "tasks": 3,
+    "tokens": 60534,
+    "tokensEstimated": false
+  },
+  "byCategory": {
+    "hard": {
+      "runs": 5,
+      "passes": 5,
+      "passRate": 1
+    }
+  },
+  "tasks": [
+    {
+      "id": "hard-helpdesk",
+      "name": "Helpdesk: Find, Update and Close the Right Ticket",
+      "category": "hard",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 7,
+      "meanDurationMs": 74437,
+      "meanTokens": 18874,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-pricing",
+      "name": "Pricing: Cheapest Plan for 7 Users, Billed Yearly",
+      "category": "hard",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 3,
+      "meanDurationMs": 133512,
+      "meanTokens": 6731,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-inbox",
+      "name": "Inbox: New Rent and Start Date, Correction Included",
+      "category": "hard",
+      "runs": 1,
+      "passes": 1,
+      "passRate": 1,
+      "meanSteps": 4,
+      "meanDurationMs": 139509,
+      "meanTokens": 9324,
+      "failureReasons": []
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "hard-helpdesk",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 7,
+      "durationMs": 64222,
+      "inputTokens": 14762,
+      "outputTokens": 2886,
+      "tokensEstimated": false,
+      "answer": "Updated ticket #1046 (damaged Arc floor lamp) with High priority, assigned it to Priya Shah, replied \"A replacement is on its way.\", set status to Closed, and saved changes."
+    },
+    {
+      "taskId": "hard-helpdesk",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 7,
+      "durationMs": 84652,
+      "inputTokens": 14748,
+      "outputTokens": 5352,
+      "tokensEstimated": false,
+      "answer": "Updated ticket #1046 (damaged Arc floor lamp) to High priority, assigned to Priya Shah, replied \"A replacement is on its way.\", set status to Closed, and saved changes."
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 198477,
+      "inputTokens": 5441,
+      "outputTokens": 1357,
+      "tokensEstimated": false,
+      "answer": "Team — $732"
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 68547,
+      "inputTokens": 5472,
+      "outputTokens": 1192,
+      "tokensEstimated": false,
+      "answer": "Team ($732)"
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 139509,
+      "inputTokens": 7608,
+      "outputTokens": 1716,
+      "tokensEstimated": false,
+      "answer": "$1,450 per month starting March 1, 2027"
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import { Guardrails } from "../../src/agent/Guardrails";
 import { TEST_POLICY } from "../support/policy";
 import { PageManager } from "../../src/browser/PageManager";
 import { NavigationGuard } from "../../src/browser/NavigationGuard";
+import { RequestGuard } from "../../src/guard/RequestGuard";
 
 let browser: Browser;
 let context: BrowserContext;
@@ -22,7 +23,7 @@ afterAll(async () => { await browser.close(); });
 describe("approving a blocked action", () => {
   it("blocks the click first, then runs it exactly once when approved", async () => {
     const guardrails = new Guardrails(TEST_POLICY);
-    const navigationGuard = new NavigationGuard(guardrails);
+    const navigationGuard = new NavigationGuard(guardrails, new RequestGuard());
     await navigationGuard.install(context);
 
     const pm = new PageManager(context, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")));
@@ -85,7 +86,7 @@ describe("approval and the network guard", () => {
       return route.fulfill({ contentType: "text/html", body });
     });
     const guardrails = new Guardrails({ ...TEST_POLICY, allowedDomains: ["good.test"] });
-    const navigationGuard = new NavigationGuard(guardrails);
+    const navigationGuard = new NavigationGuard(guardrails, new RequestGuard());
     await navigationGuard.install(ctx);
     const pm = new PageManager(ctx, fs.mkdtempSync(path.join(os.tmpdir(), "orbit-shots-")));
     const executor = new Executor(pm, { guardrails, navigationGuard });
@@ -109,7 +110,7 @@ describe("approval and the network guard", () => {
     expect(blocked.violation?.url).toBe("https://offsite.test/next");
     expect(saves).toBe(1);
 
-    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: snap });
+    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method });
     expect(allowed.violation).toBeUndefined();
     expect(page.url()).toBe("https://offsite.test/next");
     expect(saves).toBe(1);
@@ -164,13 +165,14 @@ describe("approval and the network guard", () => {
 
     expect((await executor.run(buy, snap)).violation?.stage).toBe("pre-action");
     const approved = await executor.run(buy, snap, { approved: true });
-    expect(approved.violation?.stage).toBe("network");
+    expect(approved.violation?.stage).toBe("request");
     expect(approved.violation?.url).toBe("https://offsite.test/checkout");
-    expect(await page.textContent("body")).not.toContain("POST https://offsite.test/checkout");
+    await executor.refuseHeldRequest();
+    expect(await page.textContent("body")).toBe("Buy now");
     await ctx.close();
   });
 
-  it("approving a blocked form POST goes back to the form and sends it as filled in", async () => {
+  it("a blocked form POST waits with its contents; approving it sends that form, once", async () => {
     const { ctx, pm, page, executor } = await setup();
     // Answered before the guard runs (newest route first); good.test is allowed anyway.
     await ctx.route("https://good.test/form", (route) => route.fulfill({
@@ -183,11 +185,10 @@ describe("approval and the network guard", () => {
     const click = { action: "click" as const, orbitId: snap.elements.find((e) => e.tag === "button")!.orbitId };
 
     const blocked = await executor.run(click, snap);
-    expect(blocked.violation?.stage).toBe("network");
-    expect(blocked.violation?.method).toBe("POST");
+    expect(blocked.violation?.stage).toBe("request");
+    expect(blocked.violation?.question).toMatch(/offsite\.test.*This sends a change to offsite\.test: POST \/submit · q: hello\. Send it\?$/);
 
-    // As the agent does after a yes: no reload by hand.
-    const allowed = await executor.allowNavigation({ url: blocked.violation!.url!, method: blocked.violation!.method }, { action: click, snapshot: snap });
+    const allowed = await executor.sendHeldRequest(blocked.violation!, { action: click, snapshot: snap });
     expect(allowed.error).toBeUndefined();
     expect(await page.textContent("body")).toContain("POST https://offsite.test/submit q=hello");
     await ctx.close();
@@ -205,10 +206,7 @@ describe("approval and the network guard", () => {
     const { ctx, executor } = await setup();
     try {
       const url = `http://127.0.0.1:${port}/server-redirect`;
-      const allowed = await executor.allowNavigation(
-        { url, method: "GET" },
-        { action: { action: "navigate", url }, snapshot: { url: "", title: "", elements: [] } },
-      );
+      const allowed = await executor.allowNavigation({ url, method: "GET" });
       expect(allowed.snapshot?.url).toBe(`http://127.0.0.1:${port}/landed`);
       expect(allowed.violation?.stage).toBe("post-action");
     } finally {

@@ -7,26 +7,28 @@
 import path from "path";
 import fs   from "fs";
 import { BrowserContext, Page } from "playwright";
-import { Browser } from "../browser/Browser";
+import { Browser, BrowserOptions } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
-import { NavigationGuard } from "../browser/NavigationGuard";
-import { FallbackClient } from "../llm/FallbackClient";
+import { BlockedNavigation, NavigationGuard } from "../browser/NavigationGuard";
+import { RequestGuard, SentRequest } from "../guard/RequestGuard";
+import { FallbackClient, withTimeout } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { PROVIDERS, Provider, modelFor } from "../llm/models";
-import { TraceRecorder } from "../trace/Trace";
+import { RunTrace, TraceRecorder } from "../trace/Trace";
 import type { RunTelemetry } from "../telemetry/RunTelemetry";
 import { tracerRegistered } from "../telemetry/registered";
 import { logger, progress } from "../utils/logger";
 import { MetricsTracker, MetricsSummary, formatCost, formatDuration } from "../utils/metrics";
 import { runId } from "../utils/runId";
 import { envFlag, setting } from "../utils/env";
+import { MAX_TIMER_MS, stopReason, unlessStopped, within } from "../utils/limit";
 import { AgentRun } from "./AgentRun";
 import { CheckpointManager } from "./CheckpointManager";
 import { Executor } from "./Executor";
 import { Guardrails } from "./Guardrails";
 import { compileOutputSchema } from "./OutputSchema";
 import { Planner } from "./Planner";
-import { loadPolicy, SafetyPolicy } from "./Policy";
+import { checkPolicy, hostOnly, loadPolicy, SafetyPolicy } from "./Policy";
 import { SafetyStage, SafetyViolation, isSafetyViolation } from "./SafetyViolation";
 import { Secrets } from "./secrets";
 
@@ -34,8 +36,13 @@ import { Secrets } from "./secrets";
 const STOPPED: Record<SafetyStage, string> = {
   "pre-action":  "Stopped before a risky action",
   "network":     "Stopped before loading a page that is not allowed",
+  "request":     "Stopped before it was sent",
   "post-action": "Stopped on a page that looks risky",
 };
+
+/** A page stuck in a loop must not keep a finished run from ending. */
+const INSPECT_LIMIT_MS = 60_000;
+const INSPECT_STOPPED_MS = 5_000;
 
 export interface AgentOptions {
   headless?:      boolean;
@@ -76,6 +83,8 @@ export interface AgentOptions {
   traceDir?:      string;
   /** Where downloadFile saves files. Defaults to DOWNLOAD_DIR, then ./downloads. */
   downloadDir?:   string;
+  /** Playwright's own launch and context options: a proxy, a phone, a saved sign-in (context.storageState). */
+  browser?:       BrowserOptions;
 }
 
 export interface RunOptions {
@@ -90,6 +99,10 @@ export interface RunOptions {
    * as z.toJSONSchema(schema).
    */
   outputSchema?: object;
+  /** Stops the run when aborted: what is waiting for a yes is dropped, the browser closes, and run() returns. */
+  signal?: AbortSignal;
+  /** Stops the run the same way after this long. No limit by default. */
+  timeoutMs?: number;
 }
 
 export interface AgentRunResult {
@@ -105,8 +118,14 @@ export interface AgentRunResult {
   data?:        unknown;
   /** What RunOptions.inspectFinalState returned. */
   finalState?:  unknown;
-  /** The HTML trace, when tracing was on. */
+  /** Every request that could change something: what was sent, what you approved, what was refused. */
+  requests?:    SentRequest[];
+  /** Pages the policy kept from loading, also those a page tried on its own. */
+  blockedNavigations?: BlockedNavigation[];
+  /** The HTML trace, when tracing was on. trace.json is next to it. */
   tracePath?:   string;
+  /** The same trace as an object. */
+  trace?:       RunTrace;
   /** The run's OpenTelemetry trace id, when an OpenTelemetry SDK is recording (ORBIT_OTEL, or your own). */
   traceId?:     string;
   metrics?:     MetricsSummary;
@@ -119,6 +138,8 @@ export function summarizeResult(result: AgentRunResult) {
     answer:      result.answer,
     data:        result.data,
     error:       result.error,
+    requests:    result.requests?.length ? result.requests : undefined,
+    blockedNavigations: result.blockedNavigations?.length ? result.blockedNavigations : undefined,
     blocked:     result.violation ? { stage: result.violation.stage, reason: result.violation.reason } : undefined,
     steps:       result.stepCount,
     visitedUrls: result.visitedUrls,
@@ -126,14 +147,14 @@ export function summarizeResult(result: AgentRunResult) {
 }
 
 export class Agent {
-  private browser:    Browser;
-  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve" | "browser">>;
   private nonInteractive?: boolean;
   private approve?: (question: string) => Promise<boolean>;
   private llm?:       LLMClient;
   private provider?:  string;
   private policy?:    SafetyPolicy | string;
   private allowDomains?: string[];
+  private browserOptions?: BrowserOptions;
 
   constructor(options: AgentOptions = {}) {
     this.options = {
@@ -156,7 +177,7 @@ export class Agent {
     this.allowDomains = options.allowDomains;
     this.nonInteractive = options.nonInteractive;
     this.approve = options.approve;
-    this.browser = new Browser();
+    this.browserOptions = options.browser;
   }
 
   async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
@@ -180,8 +201,17 @@ export class Agent {
     let error: string | undefined;
     let violation: SafetyViolation | undefined;
     let finalState: unknown;
+    let requests: RequestGuard | undefined;
+    let navigations: NavigationGuard | undefined;
     let secrets = Secrets.none();
     let deactivate = () => {};
+    const { timeoutMs } = runOptions;
+    const limit = timeoutMs !== undefined && timeoutMs >= 0 && timeoutMs !== Infinity ? new AbortController() : undefined;
+    const limitTimer = limit && setTimeout(() => limit.abort(new Error(`Stopped: the run took longer than ${formatDuration(timeoutMs!)}.`)), Math.min(timeoutMs!, MAX_TIMER_MS));
+    const signals = [runOptions.signal, limit?.signal].filter((s): s is AbortSignal => !!s);
+    const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+    // Its own browser, so that two runs of one Agent at the same time do not close each other's.
+    const browser = new Browser(this.browserOptions);
     // OpenTelemetry spans, when an SDK is registered to collect them (see
     // telemetry/registered.ts). They mask with whatever secrets are known by
     // then: none until the task's are read.
@@ -193,19 +223,27 @@ export class Agent {
     try {
       // Policy and model first, so a bad policy path or a missing API key
       // fails at once instead of after the browser has opened.
+      if (timeoutMs !== undefined && !(timeoutMs >= 0)) throw new Error(`timeoutMs must be a number of milliseconds, 0 or more, not ${timeoutMs}.`);
       const policy = this.resolvePolicy();
       secrets = Secrets.fromTask(task);
       deactivate = secrets.activate();
-      const client = this.llm ?? FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
+      const client = this.llm ? timed(this.llm) : FallbackClient.create(provider, process.env.LLM_BACKUP_PROVIDER || undefined);
       // Tracing inside masking: the spans record the messages as the model gets them, masked.
       const llm = secrets.maskingClient(telemetry
         ? telemetry.tracingClient(client, { provider: this.llm ? "custom" : provider, model: modelName })
         : client);
-      await this.browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
-      const context = this.browser.getContext();
+      if (signal?.aborted) throw stopReason(signal);
+      await browser.launch(this.options.headless, this.options.recordVideo ? this.options.videoDir : undefined);
+      const context = browser.getContext();
 
       const guardrails      = new Guardrails(policy, (text) => secrets.mask(text));
-      const navigationGuard = new NavigationGuard(guardrails);
+      const navigationGuard = new NavigationGuard(guardrails, new RequestGuard(
+        { mode: policy.requests, allowRequests: policy.allowRequests, riskyKeywords: policy.riskyKeywords },
+        (text) => secrets.mask(text),
+      ));
+      navigations = navigationGuard;
+      requests = navigationGuard.requests;
+      await navigationGuard.watch(browser.getBrowser());
       await navigationGuard.install(context);
       pageManager = new PageManager(context, path.join(this.options.screenshotDir, id), secrets);
 
@@ -217,13 +255,14 @@ export class Agent {
         vision:               this.options.vision,
         nonInteractive:       this.nonInteractive,
         approve:              this.approve,
-        provider,
+        provider: this.llm ? this.provider : provider,
+        signal,
       }, {
-        browser: this.browser,
+        browser,
         context,
         pageManager,
         navigationGuard,
-        planner:     new Planner(llm, metrics),
+        planner:     new Planner(llm, metrics, undefined, signal),
         executor:    new Executor(pageManager, { guardrails, navigationGuard, downloadDir: this.options.downloadDir, secrets }),
         checkpoints: new CheckpointManager(),
         metrics,
@@ -232,30 +271,37 @@ export class Agent {
         secrets,
         telemetry,
       }, runOptions.outputSchema);
-      await run.execute();
+      await unlessStopped(run.execute(), signal);
       error = run.lastError;
     } catch (err: any) {
       error = err?.message ?? String(err);
       if (isSafetyViolation(err)) violation = err;
       logger.info(`Run ended: ${error}`);
     } finally {
+      // Whatever is still paused was never approved.
+      await requests?.close();
       // Let the caller (e.g. the eval suite) look at the final page before it goes away.
       if (runOptions.inspectFinalState) {
         try {
           const page = run?.page && !run.page.isClosed() ? run.page : null;
-          finalState = await runOptions.inspectFinalState({ page, context: this.browser.getContext() });
+          const look = runOptions.inspectFinalState({ page, context: browser.getContext() });
+          const late = "The page did not answer in time.";
+          // A run that is already over its time gets only a moment more.
+          finalState = await (signal?.aborted ? within(look, INSPECT_STOPPED_MS, late) : unlessStopped(within(look, INSPECT_LIMIT_MS, late), signal));
         } catch (err: any) {
           logger.warn(`Final-state inspection failed: ${err.message ?? err}`);
           finalState = { inspectionError: String(err.message ?? err) };
         }
       }
       // Close first: Playwright only finishes writing the video file then.
-      await this.browser.close();
+      await browser.close();
+      clearTimeout(limitTimer);
     }
 
     // Finally: a throw while finishing up must not leave the secrets masking later runs' output.
     try {
-      const success = run?.success ?? false;
+      // A run that was stopped may still have been finishing up behind it.
+      const success = error === undefined && (run?.success ?? false);
       const stepCount = run?.session.stepCount ?? 0;
       // Read at the end: overlay dismissals in the last step count too.
       const metricsSummary = await this.finalizeRun(run?.page ?? null, metrics, stepCount, pageManager?.selfHealingCount ?? 0, id);
@@ -264,6 +310,8 @@ export class Agent {
       let tracePath: string | undefined;
       if (recorder) {
         recorder.end({
+          requests: requests?.sent.length ? requests.sent : undefined,
+          blockedNavigations: navigations?.stopped.length ? navigations.stopped : undefined,
           success, answer: run?.answer, data: run?.data, error,
           violation: violation ? { stage: violation.stage, message: violation.reason } : undefined,
           metrics: { ...metricsSummary },
@@ -278,7 +326,7 @@ export class Agent {
       }
 
       const headline = success ? (run?.answer !== undefined ? `Done. ${run.answer}` : "Done")
-        : violation ? STOPPED[violation.stage]
+        : violation ? (violation.stage === "request" && !requests?.sent.some((r) => r.decision === "approved") ? "Stopped before anything was sent" : STOPPED[violation.stage])
         : `Failed: ${error}`;
       progress.done(success, headline, `${stepCount} step${stepCount === 1 ? "" : "s"} · ${formatDuration(metricsSummary.durationMs)}${metricsSummary.costUsd === undefined ? "" : ` · ${formatCost(metricsSummary.costUsd, metricsSummary.tokensEstimated)}`}`);
       if (tracePath) progress.print(`Trace  ${tracePath}`);
@@ -297,6 +345,8 @@ export class Agent {
         success,
         stepCount,
         visitedUrls: secrets.maskDeep(run?.session.visitedUrls ?? []),
+        requests:    requests?.sent,
+        blockedNavigations: secrets.maskDeep(navigations?.stopped),
         error:       error === undefined ? undefined : secrets.mask(error),
         violation:   violation && new SafetyViolation(violation.stage, secrets.mask(violation.reason),
           violation.url === undefined ? undefined : secrets.mask(violation.url), violation.method),
@@ -304,6 +354,7 @@ export class Agent {
         data:        secrets.maskDeep(run?.data),
         finalState,
         tracePath,
+        trace:       recorder && secrets.maskDeep(recorder.trace),
         traceId: telemetry?.traceId,
         metrics: metricsSummary,
       };
@@ -316,8 +367,8 @@ export class Agent {
 
   /** The policy in force: the given one or the file's, plus any allowDomains. */
   private resolvePolicy(): SafetyPolicy {
-    const loaded = typeof this.policy === "object" ? this.policy : loadPolicy(this.policy);
-    const extra = this.allowDomains ?? [];
+    const loaded = typeof this.policy === "object" ? checkPolicy(this.policy) : loadPolicy(this.policy);
+    const extra = (this.allowDomains ?? []).map(hostOnly);
     if (!extra.length) return loaded;
     logger.info(`Also allowed for this run: ${extra.join(", ")}`);
     return { ...loaded, allowedDomains: [...loaded.allowedDomains, ...extra] };
@@ -338,6 +389,17 @@ export class Agent {
     const recordingPath = rawPath ? await renameRecording(rawPath, path.join(path.dirname(rawPath), `orbit_${id}.webm`)) : undefined;
     return metrics.summary(stepCount, selfHealingCount, recordingPath);
   }
+}
+
+/** A client of the caller's own gets the same time limit (LLM_TIMEOUT_MS) as the built-in ones. */
+function timed(llm: LLMClient): LLMClient {
+  return {
+    name: llm.name,
+    chat: (messages, options) => withTimeout(
+      (limit) => llm.chat(messages, { ...options, signal: options?.signal ? AbortSignal.any([options.signal, limit]) : limit }),
+      setting("LLM_TIMEOUT_MS"), llm.name ?? "the model", options?.signal,
+    ),
+  };
 }
 
 /**

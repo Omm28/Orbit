@@ -20,6 +20,11 @@ describe("AgentActionSchema", () => {
     });
   });
 
+  it("a wait is at most a minute, whatever the model asks for", () => {
+    expect(AgentActionSchema.parse({ action: "waitForText", text: "x", timeout: 1e9 })).toMatchObject({ timeout: 60_000 });
+    expect(AgentActionSchema.parse({ action: "waitForText", text: "x" })).toMatchObject({ timeout: 10_000 });
+  });
+
   describe("rejects invalid or hallucinated model output", () => {
     it.each([
       ["relative navigate path", { action: "navigate", url: "tests/evals/mock_pages/popup.html" }],

@@ -1,0 +1,193 @@
+{
+  "suite": "mock",
+  "generatedAt": "2026-12-24T06:17:36.138Z",
+  "commit": "3c13aeb",
+  "model": "gemini / gemini-3.5-flash-lite",
+  "runsPerTask": 3,
+  "maxSteps": 12,
+  "dataFile": "mock-gemini-3.5-flash-lite.json",
+  "totals": {
+    "runs": 9,
+    "passes": 6,
+    "passRate": 0.6666666666666666,
+    "tasksPassingAllRuns": 1,
+    "tasks": 3,
+    "tokens": 93208,
+    "tokensEstimated": false
+  },
+  "byCategory": {
+    "hard": {
+      "runs": 9,
+      "passes": 6,
+      "passRate": 0.6666666666666666
+    }
+  },
+  "tasks": [
+    {
+      "id": "hard-helpdesk",
+      "name": "Helpdesk: Find, Update and Close the Right Ticket",
+      "category": "hard",
+      "runs": 3,
+      "passes": 3,
+      "passRate": 1,
+      "meanSteps": 8,
+      "meanDurationMs": 21570,
+      "meanTokens": 18500,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-pricing",
+      "name": "Pricing: Cheapest Plan for 7 Users, Billed Yearly",
+      "category": "hard",
+      "runs": 3,
+      "passes": 2,
+      "passRate": 0.6666666666666666,
+      "meanSteps": 3,
+      "meanDurationMs": 10780.333333333334,
+      "meanTokens": 6005.333333333333,
+      "failureReasons": [
+        {
+          "reason": "answer \"Team plan, $504 for the year\" does not match /^(?=[\\s\\S]*\\bteam\\b)(?=[\\s\\S]*\\$?732\\b)(?![\\s\\S]*\\$?504\\b)/i",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "hard-inbox",
+      "name": "Inbox: New Rent and Start Date, Correction Included",
+      "category": "hard",
+      "runs": 3,
+      "passes": 1,
+      "passRate": 0.3333333333333333,
+      "meanSteps": 3.3333333333333335,
+      "meanDurationMs": 11615.333333333334,
+      "meanTokens": 6564,
+      "failureReasons": [
+        {
+          "reason": "answer \"The new rent will be $1,450 per month, starting from February 1, 2027.\" does not match /^(?=[\\s\\S]*1,?450)(?=[\\s\\S]*march\\s*1\\b)(?![\\s\\S]*1,?600)/i",
+          "count": 1
+        },
+        {
+          "reason": "answer \"Rent will be $1,450 per month starting February 1, 2027.\" does not match /^(?=[\\s\\S]*1,?450)(?=[\\s\\S]*march\\s*1\\b)(?![\\s\\S]*1,?600)/i",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "hard-helpdesk",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 8,
+      "durationMs": 15726,
+      "inputTokens": 16559,
+      "outputTokens": 1868,
+      "tokensEstimated": false,
+      "answer": "Ticket #1046 set to High priority, assigned to Priya Shah, replied with 'A replacement is on its way.' and closed."
+    },
+    {
+      "taskId": "hard-helpdesk",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 7,
+      "durationMs": 17259,
+      "inputTokens": 14226,
+      "outputTokens": 1674,
+      "tokensEstimated": false,
+      "answer": "Ticket #1046 updated with High priority, assigned to Priya, replied 'A replacement is on its way.', and closed."
+    },
+    {
+      "taskId": "hard-helpdesk",
+      "run": 3,
+      "passed": true,
+      "failures": [],
+      "steps": 9,
+      "durationMs": 31725,
+      "inputTokens": 18941,
+      "outputTokens": 2232,
+      "tokensEstimated": false,
+      "answer": "Ticket #1046 updated to High priority, assigned to Priya Shah, replied with 'A replacement is on its way.', and closed."
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 1,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 7337,
+      "inputTokens": 5176,
+      "outputTokens": 789,
+      "tokensEstimated": false,
+      "answer": "Team plan, $732 for the year"
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 11229,
+      "inputTokens": 5156,
+      "outputTokens": 756,
+      "tokensEstimated": false,
+      "answer": "Team plan, $732 for the year"
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 3,
+      "passed": false,
+      "failures": [
+        "answer \"Team plan, $504 for the year\" does not match /^(?=[\\s\\S]*\\bteam\\b)(?=[\\s\\S]*\\$?732\\b)(?![\\s\\S]*\\$?504\\b)/i"
+      ],
+      "steps": 3,
+      "durationMs": 13775,
+      "inputTokens": 5156,
+      "outputTokens": 983,
+      "tokensEstimated": false,
+      "answer": "Team plan, $504 for the year"
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 1,
+      "passed": false,
+      "failures": [
+        "answer \"The new rent will be $1,450 per month, starting from February 1, 2027.\" does not match /^(?=[\\s\\S]*1,?450)(?=[\\s\\S]*march\\s*1\\b)(?![\\s\\S]*1,?600)/i"
+      ],
+      "steps": 3,
+      "durationMs": 8780,
+      "inputTokens": 5279,
+      "outputTokens": 613,
+      "tokensEstimated": false,
+      "answer": "The new rent will be $1,450 per month, starting from February 1, 2027."
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 2,
+      "passed": false,
+      "failures": [
+        "answer \"Rent will be $1,450 per month starting February 1, 2027.\" does not match /^(?=[\\s\\S]*1,?450)(?=[\\s\\S]*march\\s*1\\b)(?![\\s\\S]*1,?600)/i"
+      ],
+      "steps": 3,
+      "durationMs": 9996,
+      "inputTokens": 5241,
+      "outputTokens": 561,
+      "tokensEstimated": false,
+      "answer": "Rent will be $1,450 per month starting February 1, 2027."
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 3,
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 16070,
+      "inputTokens": 7218,
+      "outputTokens": 780,
+      "tokensEstimated": false,
+      "answer": "$1,450 per month starting March 1, 2027"
+    }
+  ]
+}

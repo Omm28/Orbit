@@ -4,10 +4,29 @@
 
 Changes from using Orbit the way a new user meets it: the README, the demo, the terminal, the trace and the install. `DEVELOPMENT.md` ("After v2: a review from the user's side") explains the interesting ones.
 
+### The request guard
+- Orders, payments, deletions, messages and any change Orbit doesn't recognise are now paused inside the browser before they are sent, whatever the button that caused them says. The question shows what is in the request; a yes sends that very request, once.
+- The check also covers what page routing can't see: shared workers, beacons from closing tabs, requests that outlive their tab, and the second hop of a redirect. A server redirect to a blocked site is stopped before it loads.
+- `orbit guard`: the same guard under Playwright MCP (or another browser MCP server), for the agent you already use. It asks through your client's own form, or a small window. `orbit-mcp` asks through the client too.
+- A page's own `confirm()` is now a question for you. Before, it was cancelled silently and the run could still report success. Under `orbit guard` it is left to the agent that drives the browser.
+- New policy fields: `requests` (`ask`, `risky`, `off`) and `allowRequests`. `result.requests` and the trace list what was sent and what was stopped.
+- **Changed:** a blocked form is now a `request` stop with its contents in the question (it was a `network` stop with only the address), and approving it sends that form instead of clicking again.
+- WebSocket messages that name an order, payment, deletion, message or permission are held too, in the common formats. The record lists the sockets a page opened, and says so when one can't be checked. A message that can't be read at all is not sent.
+- **A run can be stopped and always ends:** `signal` and `timeoutMs` in `RunOptions`. A page stuck in a loop, an endless `alert()`, or a model or `approve` that never answers no longer hangs a run. A cancelled MCP call stops its run instead of blocking the next one.
+- **Changed:** `approve` must return exactly `true`; before, any value that wasn't empty (the text "no", say) was a yes. If it throws, that is a no, and the block is recorded.
+- At a keyboard, an answer typed before the question could be read doesn't count, so a second `y` by accident can't approve the next order.
+- A reply with more than 20 actions goes back to the model, and a wait is at most a minute.
+- `result.blockedNavigations` lists the pages that were kept from loading, also those a page tried by itself. `result.trace` is the trace as an object, and each entry of `result.requests` has its `url` and `kind`.
+- An action you approved is never run again, however many questions one click leads to. The first page of a new tab is held to the allowlist like any other, and so is a page the browser fetched ahead of time.
+- An approved request that got no answer says so in the record, and a time limit covers everything after it too. A program that answers Orbit's questions over a pipe no longer waits for ever on Windows.
+- `AgentOptions.browser` takes Playwright's launch and context options. The guards, `openGuardedBrowser` and both MCP servers are exported. A policy made in code is checked at the start.
+- Playwright is pinned to one exact version, because the guard depends on how it and Chromium work together.
+- `npm run demo` is a new shop whose last button lies, with a film of it in the README.
+
 ### For users
 - `--otel` (or `ORBIT_OTEL=true`) sends each run to Arize Phoenix, or any OpenTelemetry backend, as one trace: run, steps, model calls with their prompts, tokens and cost, actions, and the guardrails that stopped them with who answered. The terminal prints a link to the trace. Secrets are masked in every span; `ORBIT_OTEL_CONTENT=false` leaves prompts out. The library traces into an app's own OpenTelemetry setup, and with `ORBIT_OTEL=true` the MCP server and each eval run trace too. See `docs/observability.md`.
 - `--voice`: say the task in a small window, correct it before it runs, and answer the guardrails' questions out loud. Only a clear yes approves; the window and the terminal show what was heard. Speech to text goes through Gemini; Orbit doesn't talk back. The `Agent` takes an `approve` function for the same purpose.
-- `npm run demo`: a local store run that needs no API key. The README animation is that run.
+- `npm run demo`: a local store run that needs no API key.
 - The terminal shows a step-by-step view: the plan, the model's one-line reason, each action in words (`click [4] "Buy now"`), and a one-line summary. `--verbose` brings back the full log.
 - Approving "open this site" no longer asks a second time when the page loads; where it redirects is still checked.
 - `--allow <domain>` lets one run visit a site outside the allowlist, and a block says how to use it.

@@ -153,7 +153,7 @@ When v2 was "done", I had a separate reviewer go through the code cold, looking 
 
 The first audit read the code. The second one used Orbit the way someone finding it on GitHub would (read the README, clone, run something, read the output) and judged that, strictly. Code and tests held up; the problems were all at the edges:
 
-- **There was nothing to try without an API key**, and with one, the CLI printed a wall of timestamped debug lines. Now `npm run demo` runs a real browser against a local store with a scripted model, and the default output is a short step view with the model's reasons. The README animation is a hand-made drawing of the demo store, with the demo's real terminal output beside it ([how it's made](docs/media/promo)).
+- **There was nothing to try without an API key**, and with one, the CLI printed a wall of timestamped debug lines. Now `npm run demo` runs a real browser against a local store with a scripted model, and the default output is a short step view with the model's reasons.
 - **Two safety bugs hid in approval.** Saying yes to "Buy now" switched the network guard off while the click ran, so the checkout page it opened needed no second yes. And approving a blocked form POST repeated the click on Chrome's error page, where the button no longer existed. The browser test for that case reloaded the form by hand, which is exactly the step the agent didn't do.
 - **Piped answers were lost.** Each question opened its own readline interface, so an answer that arrived early went to the old one and the next question waited forever. I found it by running the demo with `printf 'y\ny\n' |`, not from a test.
 - **Settings depended on where you ran from.** A linked `orbit` read `.env` only from the current folder, and the MCP server loaded `.env` after the modules that read it.
@@ -171,9 +171,31 @@ The three new eval tasks, which had failed under quota pressure, turned out to h
 
 ---
 
+## The request guard
+
+Until here Orbit stopped purchases by reading buttons. Then I renamed the demo shop's last button. With "Continue", "Yes, place it", "Bestellung abschicken" and "Delete", four of five labels let the order through, and Orbit reported success. The word list was never the point; the order was.
+
+So the check moved to where the order happens: the request. A request that would change something is paused in the browser, the user sees its contents, and the answer releases or drops that very request. What I learned on the way:
+
+- **A paused page answers nothing.** While Chromium waits to replace a page, `evaluate` and screenshots on it never return. Any code that "just takes a snapshot" there hangs forever. The run loop now races every look at a page against "is it paused", and asks first.
+- **Replaying an approved action is a bug waiting to happen.** Orbit used to abort a blocked form and, after a yes, go back and click again. In a payment flow that clicked "order" a second time. Now nothing is ever repeated: the paused form itself is what gets sent.
+- **Page routing is not the browser.** Requests from shared workers, from tabs that are closing, and the second hop of a redirect never pass Playwright's routing. Worse, a request that was paused when its tab closed was let go. A second check, for the whole browser, now stops whatever the first did not hand a ticket to ([lastDoor.ts](src/guard/lastDoor.ts)).
+- **One harmless word is not enough.** The first rules looked for words like "auth", "cart" or "filter" anywhere in the address, so `/auth/two-factor/disable` was "signing in" and `/cart/placeorder` was "changing the cart". The end of the address says what is being done; the rest only says where.
+- **What a page does by itself is a good teacher.** A page that was already making a call before anyone touched it is not doing it because of the agent. That one rule removed more needless questions than any list of tracking companies. It was also the biggest hole in the second attack: "the same call" meant the same address and field names, so one `getProject` while loading excused `makePublic` later. Now the contents count too.
+- **A rule tuned on 25 sites is measured on 25 others.** After that fix I tuned the rules on recorded traffic until 90 needless questions became 14. On sites the rules had never seen it was 121. Only rules about what a request looks like carried over; company names didn't. The number in the README comes from a third set, measured once.
+
+- **Blocking is not enough if the run can hang.** Then I tried to build something on Orbit, with a test page that says `for(;;)`. Nothing got past the guard, and nothing ever came back either: `page.evaluate` has no time limit, and neither had my own callback. Every wait for a page, a model or a person now has an end or a stop signal. The same exercise showed that `approve: async () => "no"` bought the laptop, because `"no"` is truthy.
+
+- **Every attack found something the one before had not.** The third one opened a blocked site from a new tab, whose first request comes before the tab exists and so looked like nobody's. It ended the whole process with one WebSocket message, brackets nested 20,000 deep. And it got one click to run twice: the click sent an order and also left for a blocked page, and after both had been approved, Orbit repeated the click instead of the page load. That is the same bug as the second point above, in a place where I had not looked for it.
+- **Some of what a browser does, it tells nobody.** Chromium fetches pages ahead of time when a site asks for it, and neither Playwright nor the DevTools protocol reports that request, or the click that then opens the page from memory. No switch turns it off while a debugger is attached. So the guard removes the page's request for it, which is a list in the page or a file with a content type of its own.
+
+**Lesson:** I wrote the guard, its tests passed, and a first attack still found six holes and three ways to hang. A second attack, on the fixed version, found a dozen more ways to get a change past it or mislead the user, and the third is described above. They were found by attacking it with a fake shop that records what it receives, and by checking that record instead of what Orbit said about itself.
+
+---
+
 ## What I'd Still Improve
 
 - `collectElements` in `PageManager` does a full DOM walk on every snapshot — for pages with very deep shadow hierarchies this could get expensive. A smarter approach would be to cache the element tree and diff it incrementally.
-- Routing doesn't see server-side redirects, so a redirect to a blocked domain is only caught by the post-action URL check, after the page has loaded.
+- A WebSocket inside a Web Worker goes past the request guard: nothing in Playwright or the DevTools protocol can pause its messages. The run only records that it was opened.
 - Prompt-injection resistance depends on the model. The wrapper and the guardrails limit the damage, but the `injection-*` evals measure the model, and a weaker model will do worse.
 - Overlay dismissal only starts after Playwright's 6 s click timeout, so each self-heal costs about 6 s.

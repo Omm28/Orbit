@@ -6,6 +6,7 @@ import { PROVIDERS } from "./llm/models";
 import { parseArgs } from "util";
 
 export const USAGE = `Usage: orbit [run] "<task>" [options]
+       orbit guard [options]     Guard Playwright MCP (see orbit guard --help)
 
 Options:
   --headless              Run the browser without a window
@@ -127,7 +128,7 @@ export function parseCli(argv: string[]): CliCommand {
 }
 
 /** "https://Shop.example.com/x" and "shop.example.com" both give "shop.example.com". */
-function domainOf(value: string): string {
+export function domainOf(value: string): string {
   const raw = value.trim();
   let host: string;
   try {

@@ -21,11 +21,13 @@
 import { AgentAction, PageElement, PageSnapshot } from "../types";
 import fs from "fs";
 import path from "path";
-import { DEFAULT_POLICY, SafetyPolicy } from "./Policy";
+import { DEFAULT_POLICY, SafetyPolicy, hostOnly } from "./Policy";
 
 export interface SafetyCheckResult {
   allowed: boolean;
   reason?: string;
+  /** No approval can allow it. */
+  final?: boolean;
 }
 
 export interface UploadCheckResult extends SafetyCheckResult {
@@ -45,7 +47,7 @@ export class Guardrails {
   constructor(private readonly policy: SafetyPolicy = DEFAULT_POLICY, private readonly mask: (text: string) => string = (t) => t) {
     this.riskyUrlPatterns = policy.riskyUrlPatterns.map((source) => ({ source, pattern: new RegExp(source, "i") }));
     // Hostnames are case-insensitive; "GitHub.com" in a policy file must still match.
-    this.allowedDomains = policy.allowedDomains.map((d) => d.trim().toLowerCase().replace(/^\.+|\.+$/g, ""));
+    this.allowedDomains = policy.allowedDomains.map((d) => hostOnly(d.trim().toLowerCase().replace(/^\.+|\.+$/g, "")));
     // Longest first, so a block names the most specific match ("buy now", not "buy").
     this.keywordPatterns = [...policy.riskyKeywords]
       .sort((a, b) => b.length - a.length)
@@ -59,7 +61,7 @@ export class Guardrails {
    * started by scripts, popups), and after actions to catch anything that
    * got through.
    */
-  checkNavigationUrl(url: string): SafetyCheckResult {
+  checkNavigationUrl(url: string, { anyPath = false }: { /** Only the site counts: the user has approved what led here. */ anyPath?: boolean } = {}): SafetyCheckResult {
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -79,7 +81,7 @@ export class Guardrails {
       case "https:": {
         const host = parsed.hostname.toLowerCase();
         const allowed = this.allowedDomains.some(
-          (domain) => host === domain || host.endsWith("." + domain)
+          (domain) => domain === "*" || host === domain || host.endsWith("." + domain)
         );
         if (!allowed) {
           return {
@@ -92,6 +94,8 @@ export class Guardrails {
       default:
         return { allowed: false, reason: `Navigation to "${parsed.protocol}" URLs is not allowed.` };
     }
+
+    if (anyPath) return { allowed: true };
 
     // Servers decode %63heckout to /checkout, so test the decoded form too.
     const forms = [url, decodeRepeatedly(url)];
@@ -152,7 +156,7 @@ export class Guardrails {
     // 2. Uploads must come from the upload folder
     if (action.action === "uploadFile") {
       const upload = this.checkUpload(action.filePath);
-      if (!upload.allowed) return upload;
+      if (!upload.allowed) return { ...upload, final: true };
     }
 
     // 3. Element action checks (click, type, press, select, hover, etc.)
@@ -224,6 +228,7 @@ export class Guardrails {
       before: beforeSnapshot,
       allowedUrl,
       approved,
+      sent,
     }: {
       /** The page before the action. Phrases it already showed are not the action's doing. */
       before?: PageSnapshot;
@@ -231,6 +236,8 @@ export class Guardrails {
       allowedUrl?: string;
       /** The user approved this action, so a confirmation phrase it causes is expected. */
       approved?: boolean;
+      /** The user approved the order or payment itself: a page like /checkout/thank-you is its outcome. */
+      sent?: boolean;
     } = {},
   ): SafetyCheckResult {
     // Every action that can change what page we are on or what it did.
@@ -248,7 +255,7 @@ export class Guardrails {
     // (often the page's own redirect, not this action): nothing loaded, so
     // there is nothing risky to flag.
     const nothingLoaded = url.startsWith("chrome-error://");
-    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url);
+    const nav = nothingLoaded || url === allowedUrl ? { allowed: true } : this.checkNavigationUrl(url, { anyPath: sent });
     if (!nav.allowed) {
       return { allowed: false, reason: `After this action the browser is on ${clip(this.mask(url), 80)}: ${nav.reason}` };
     }

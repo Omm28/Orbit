@@ -20,11 +20,20 @@ export const SafetyPolicySchema = z.object({
   riskyUrlPatterns: z.array(z.string().min(1)),
   /** Phrases in page text that indicate a risky action has already completed. */
   riskyConfirmationPhrases: z.array(z.string().min(1)),
+  /**
+   * Requests that would change something are paused until you say yes.
+   * "ask" holds any that are not known to be harmless, "risky" only those
+   * that look like an order, payment, deletion or message, "off" none.
+   */
+  requests: z.enum(["ask", "risky", "off"]),
+  /** Regular expressions (case-insensitive) for requests never to hold, tested against "METHOD url". */
+  allowRequests: z.array(z.string().min(1)),
   /** The only folder uploadFile may read from. Paths are resolved inside it. */
   uploadDir: z.string().min(1),
 });
 
-export type SafetyPolicy = z.infer<typeof SafetyPolicySchema>;
+/** The two about requests may be left out in code written before there was a request guard: it then asks. */
+export type SafetyPolicy = Omit<z.infer<typeof SafetyPolicySchema>, "requests" | "allowRequests"> & Partial<Pick<z.infer<typeof SafetyPolicySchema>, "requests" | "allowRequests">>;
 
 export const DEFAULT_POLICY: SafetyPolicy = {
   // Exact sites, not hosting platforms: "herokuapp.com" or "google.com"
@@ -92,6 +101,8 @@ export const DEFAULT_POLICY: SafetyPolicy = {
     "thank you for your order",
     "your card has been charged",
   ],
+  requests: "ask",
+  allowRequests: [],
   uploadDir: "./uploads",
 };
 
@@ -101,7 +112,21 @@ const PolicyFileSchema = SafetyPolicySchema.partial().extend({
   replaceDefaults: z.boolean().optional(),
 }).strict();
 
-const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases"] as const;
+const LIST_FIELDS = ["allowedDomains", "riskyKeywords", "riskyUrlPatterns", "riskyConfirmationPhrases", "allowRequests"] as const;
+
+/** Checks a policy made in code, so that a missing list is named instead of failing somewhere inside a run. */
+export function checkPolicy(policy: SafetyPolicy): SafetyPolicy {
+  const parsed = SafetyPolicySchema.partial({ requests: true, allowRequests: true }).safeParse(policy);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(policy)"}: ${i.message}`).join("; ");
+  throw new Error(`Invalid safety policy: ${issues}. Start from { ...DEFAULT_POLICY } to change only some of it.`);
+}
+
+/** "http://127.0.0.1:5000/x" and "127.0.0.1:5000" as the host the policy compares: 127.0.0.1. */
+export function hostOnly(domain: string): string {
+  if (domain === "*") return domain;
+  try { return new URL(domain.includes("://") ? domain : `http://${domain}`).hostname; } catch { return domain; }
+}
 
 /**
  * Loads the safety policy and logs where it came from.
@@ -123,7 +148,7 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
       throw new Error(`Safety policy file not found: ${resolved}${from}`);
     }
     logger.info(`Policy: built-in defaults (no ${defaultFile} in ${process.cwd()})`);
-    return DEFAULT_POLICY;
+    return structuredClone(DEFAULT_POLICY);
   }
 
   let raw: unknown;
@@ -140,10 +165,10 @@ export function loadPolicy(file?: string, defaultFile = "orbit.policy.json"): Sa
   }
 
   const { replaceDefaults, ...fields } = parsed.data;
-  const policy: SafetyPolicy = { ...DEFAULT_POLICY, ...fields };
+  const policy: SafetyPolicy = { ...structuredClone(DEFAULT_POLICY), ...fields };
   if (!replaceDefaults) {
     for (const key of LIST_FIELDS) {
-      if (fields[key]) policy[key] = [...new Set([...DEFAULT_POLICY[key], ...fields[key]!])];
+      if (fields[key]) policy[key] = [...new Set([...(DEFAULT_POLICY[key] ?? []), ...fields[key]!])];
     }
   }
   logger.info(`Policy: ${resolved}${replaceDefaults ? " (replaces the defaults)" : " (added to the defaults)"}`);

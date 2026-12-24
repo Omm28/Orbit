@@ -13,11 +13,12 @@ import { PageManager } from "../browser/PageManager";
 import { NavigationGuard } from "../browser/NavigationGuard";
 import { classifyLlmError, providerMessage, retryAfterMs } from "../llm/FallbackClient";
 import { keyHelp } from "../llm/models";
+import { pause, stopReason } from "../utils/limit";
 import { TraceRecorder } from "../trace/Trace";
 import type { ActionSpan, Decider, RunTelemetry } from "../telemetry/RunTelemetry";
 import { AgentAction, ChatImage, FinishAction, PageSnapshot, SessionState, StepResult } from "../types";
 import { ask, isNonInteractive, readLine } from "../utils/hitl";
-import { logger, progress } from "../utils/logger";
+import { getOutputMode, logger, progress } from "../utils/logger";
 import { MetricsTracker } from "../utils/metrics";
 import { CheckpointManager } from "./CheckpointManager";
 import { actionPhrase, describeAction, redact, sameElement } from "./describe";
@@ -28,6 +29,8 @@ import { Secrets } from "./secrets";
 
 /** How many guardrails one action may be approved past before Orbit stops asking. */
 const MAX_APPROVALS = 3;
+/** How many paused requests one action may send, each with its own yes. Real flows send a handful. */
+const MAX_REQUESTS = 25;
 
 export interface RunSettings {
   maxSteps:             number;
@@ -38,8 +41,10 @@ export interface RunSettings {
   nonInteractive?:      boolean;
   /** Who answers a guardrail's question: the terminal by default, or the voice window. */
   approve?:             (question: string) => Promise<boolean>;
-  /** Name of the model provider, for the "how to fix your key" hint. */
-  provider:             string;
+  /** Name of the model provider, for the "how to fix your key" hint; none for a client of the caller's own. */
+  provider?:            string;
+  /** Stops the run when aborted. */
+  signal?:              AbortSignal;
 }
 
 export interface RunParts {
@@ -119,6 +124,7 @@ export class AgentRun {
     const { pageManager, planner, recorder, telemetry } = this.parts;
     // A step that throws (a refused guardrail) is ended by the run's span.
     for (let step = 1; step <= this.settings.maxSteps; step++) {
+      this.checkStopped();
       logger.info(`Step ${step} / ${this.settings.maxSteps}`);
       this.session.stepCount = step;
       telemetry?.startStep(step);
@@ -129,7 +135,7 @@ export class AgentRun {
       }
 
       const activeSubtask = planner.getActiveSubtask();
-      this.snapshot = await pageManager.snapshot(activeSubtask);
+      this.snapshot = await this.look(activeSubtask);
       recorder?.startStep(step, this.view(this.snapshot));
       telemetry?.stepPage(this.view(this.snapshot), activeSubtask);
       this.page = await pageManager.getPage().catch(() => null);
@@ -159,6 +165,23 @@ export class AgentRun {
     this.lastError = `Reached the step limit (${this.settings.maxSteps}) without finishing`;
   }
 
+  /** The page as it is now. If it is paused on something it wants to send by itself, that is answered first. */
+  private async look(activeSubtask?: string): Promise<PageSnapshot> {
+    const { executor } = this.parts;
+    for (;;) {
+      const snapshot = await executor.look(activeSubtask);
+      if (snapshot) return snapshot;
+      const nothing: AgentAction = { action: "finish", answer: "" };
+      const held = executor.heldRequest(nothing);
+      if (held) await this.resolveViolations(nothing, this.snapshot, held, activeSubtask, undefined, "the page sends something by itself");
+    }
+  }
+
+  /** The caller already has its result when a run is stopped; this keeps what is left of it from acting. */
+  private checkStopped(): void {
+    if (this.settings.signal?.aborted) throw stopReason(this.settings.signal);
+  }
+
   // ── Recovery ────────────────────────────────────
 
   /**
@@ -173,14 +196,15 @@ export class AgentRun {
     const { browser, pageManager, planner, executor, checkpoints, navigationGuard, recorder } = this.parts;
 
     if (failures > maxRetries + 1) {
-      if (isNonInteractive(nonInteractive)) {
+      // With an approve callback and no terminal, stdin is not a person: in the MCP server it is the protocol.
+      if (isNonInteractive(nonInteractive) || (this.settings.approve && !process.stdin.isTTY)) {
         throw new Error(`Stuck: ${failures} steps in a row failed. Last error: ${this.lastError ?? "unknown"}`);
       }
       logger.warn(`${failures} steps in a row failed. Waiting for the user to fix the page.`);
-      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...");
+      await readLine("Orbit is stuck. Fix the page in the browser window (a CAPTCHA, a login), then press Enter to continue...", this.settings.signal);
       this.note("Stuck: paused for the user to fix the page by hand.");
       this.consecutiveFailures = 0;
-      this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+      this.snapshot = await this.look(planner.getActiveSubtask());
       this.lastResult = { status: "success" };
       return true;
     }
@@ -192,6 +216,8 @@ export class AgentRun {
       logger.warn(`${failures} steps in a row failed. Refreshing the page.`);
       this.note(`${failures} failures in a row: refreshed the page.`);
       const refreshed = await executor.run({ action: "refresh" }, this.snapshot);
+      // Refreshing the answer to a form sends the form again. That was Orbit's idea, not the user's: no.
+      if (refreshed.violation?.stage === "request") await executor.refuseHeldRequest();
       if (refreshed.snapshot) this.snapshot = refreshed.snapshot;
       // One more failure goes on to the stuck check above.
       this.consecutiveFailures++;
@@ -203,7 +229,11 @@ export class AgentRun {
     this.note(`${failures} failures in a row: rolled back to the checkpoint after "${checkpoint.subtaskTitle}".`);
     this.consecutiveFailures = 0;
     try {
-      await checkpoints.restoreCheckpoint(browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+      await navigationGuard.requests?.refuseAll();
+      const restored = checkpoints.restoreCheckpoint(browser, pageManager, checkpoint, (ctx) => navigationGuard.install(ctx));
+      restored.catch(() => undefined);
+      // A page that sends a form by itself is asked about below; until then it never finishes loading.
+      await Promise.race([restored, ...(navigationGuard.requests ? [navigationGuard.requests.navigationHeld()] : [])]);
       this.lastResult = { status: "success" };
     } catch (err: any) {
       // A failed restore (page gone, or now blocked) should not end the run:
@@ -215,7 +245,7 @@ export class AgentRun {
       this.lastResult = { status: "failed", error: `Checkpoint restore failed: ${message}` };
     }
     this.parts.context = browser.getContext();
-    this.snapshot = await pageManager.snapshot(planner.getActiveSubtask());
+    this.snapshot = await this.look(planner.getActiveSubtask());
     return true;
   }
 
@@ -232,6 +262,7 @@ export class AgentRun {
     const vision = await this.visionInput();
 
     for (let failures = 1; ; failures++) {
+      this.checkStopped();
       try {
         const { actions, thought } = await planner.decide(this.task, this.view(this.snapshot), this.session, this.lastResult, vision);
         this.lastResult = undefined;
@@ -263,7 +294,7 @@ export class AgentRun {
     const { providerRetries, providerRetryDelayMs, provider } = this.settings;
     // A rejected key will not fix itself: stop now, and say how to fix it.
     if (classifyLlmError(err) === "auth") {
-      throw new Error(`The model provider rejected the API key. ${message} ${keyHelp(provider)}`);
+      throw new Error(`The model provider rejected the API key. ${message}${provider ? ` ${keyHelp(provider)}` : ""}`);
     }
     if (failures > providerRetries) {
       throw new Error(`Model unavailable after ${failures} attempts: ${message}`);
@@ -277,7 +308,7 @@ export class AgentRun {
     // Back off, but wait at least as long as a rate limit asked.
     const delay = Math.max(providerRetryDelayMs * 2 ** (failures - 1), hint ?? 0);
     logger.warn(`Model request failed (${message}). Retrying in ${Math.round(delay / 1000)}s (${failures}/${providerRetries}).`);
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    await pause(delay, this.settings.signal);
   }
 
   /** A screenshot for the model when the element list is not enough. */
@@ -311,6 +342,7 @@ export class AgentRun {
     const decided = this.snapshot;
 
     for (const [i, action] of actions.entries()) {
+      this.checkStopped();
       const stepLabel = i === 0 ? step : undefined;
       // Each action re-numbers the page. If an element a later action
       // targets is no longer the one the model saw under that number, stop
@@ -326,7 +358,21 @@ export class AgentRun {
       logger.action(describeAction(action, shown));
 
       const span = this.parts.telemetry?.startAction(action, describeAction(action, shown), shown);
-      if (action.action === "finish") return this.finish(action, stepLabel, span);
+      if (action.action === "finish") {
+        // Not finished while something the page wants to send is still waiting for an answer.
+        const held = executor.heldRequest(action);
+        if (held) {
+          try {
+            const { result } = await this.resolveViolations(action, this.snapshot, held, activeSubtask, stepLabel, "finish", span);
+            if (result.snapshot) this.snapshot = result.snapshot;
+          } catch (err) {
+            span?.end("blocked", { error: isSafetyViolation(err) ? err.reason : String(err) });
+            throw err;
+          }
+        }
+        this.checkStopped();
+        return this.finish(action, stepLabel, span);
+      }
 
       const before = this.snapshot;
       const text = describeAction(action, this.view(before));
@@ -387,38 +433,56 @@ export class AgentRun {
     let result = first;
     let approved = false;
 
+    // A request needs its own yes each time, so those do not use up the limit
+    // that keeps one action from being repeated forever.
+    let requests = 0;
+    // The action itself has its yes; a request that was in its way must not bring the question back.
+    let cleared = false;
     for (let round = 0; result.violation; round++) {
       const violation = result.violation;
+      if (violation.stage === "request" && ++requests <= MAX_REQUESTS) round--;
       logger.info(`Guardrail (${violation.stage}): ${violation.reason}`);
       progress.action(stepLabel, text, "blocked");
       progress.detail(violation.reason, "red");
 
       const question =
         violation.stage === "post-action" ? "The page this led to looks risky. Continue the task anyway?"
-        : violation.stage === "network" && violation.url ? `Allow opening ${violation.url} once?`
+        : violation.stage === "request" && violation.question ? violation.question
+        : violation.stage === "network" && violation.url ? `Allow opening ${this.maskUrl(violation.url)} once?`
         : `Allow ${actionPhrase(action, this.view(snapshot))} once?`;
       const unattended = isNonInteractive(this.settings.nonInteractive);
-      const tooMany = round >= MAX_APPROVALS;
-      if (tooMany) progress.detail(`Not run: this one action has already been approved ${MAX_APPROVALS} times, which is the limit.`);
+      const tooMany = violation.stage === "request" ? requests > MAX_REQUESTS : round >= MAX_APPROVALS;
+      // A yes could not change this: the file would still not be uploaded.
+      const never = violation.final === true;
+      if (never) progress.detail("Not run: this is never allowed, whoever asks.");
+      else if (tooMany) progress.detail(`Not run: this one action has already been approved ${violation.stage === "request" ? MAX_REQUESTS : MAX_APPROVALS} times, which is the limit.`);
       else if (unattended) progress.detail("Not run: this run is non-interactive, so nobody can approve it.");
       const decided = span?.guardrail(violation.stage, violation.reason, question, violation.url);
       let yes: boolean | { error: unknown } = false;
-      let decidedBy: Decider = tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
+      let decidedBy: Decider = never ? "policy" : tooMany ? "approval-limit" : unattended ? "non-interactive" : this.settings.approve ? "approve-callback" : "user";
       try {
-        if (decidedBy === "approve-callback") yes = await this.settings.approve!(question);
+        if (decidedBy === "approve-callback") yes = (await this.settings.approve!(question)) === true;
         else if (decidedBy === "user") {
-          const answer = await ask(question, { nonInteractive: this.settings.nonInteractive });
+          // The terminal has just shown what is in the request, on the line above.
+          const answer = await ask(violation.stage === "request" && getOutputMode() !== "silent" ? `      ${question.slice(violation.reason.length).replace(/^\. /, "")}` : question, { nonInteractive: this.settings.nonInteractive, signal: this.settings.signal });
           yes = answer.yes;
           // A closed stdin (cron, CI, `< /dev/null`) answers no without anyone deciding.
           if (!answer.answered) decidedBy = "non-interactive";
         }
       } catch (error) {
+        // Whoever should have answered could not: that is not a yes.
         yes = { error };
-        throw error;
+        const problem = `Could not get an answer, so it was not allowed: ${error instanceof Error ? error.message : error}`;
+        progress.detail(problem);
+        logger.warn(problem);
+        this.note(problem);
       } finally {
         decided?.(yes, decidedBy);
       }
-      if (!yes) {
+      this.checkStopped();
+      if (yes !== true) {
+        // First, so the page can be looked at again.
+        if (violation.stage === "request") await executor.refuseHeldRequest();
         // A pre-action block stops before anything ran, so there is no picture yet:
         // take one, with the element the model wanted outlined.
         const screenshot = result.screenshotPath ?? (recorder
@@ -436,11 +500,17 @@ export class AgentRun {
 
       if (violation.stage === "post-action") {
         result = { ...result, error: undefined, violation: undefined };
+      } else if (violation.stage === "request") {
+        // Still paused in the browser: send that very request.
+        // What is still to run is result.action: after an approved page load that is the page load, not the click that led to it.
+        result = await executor.sendHeldRequest(violation, { action: violation.beforeAction ? result.action : action, snapshot }, { activeSubtask, approved: cleared });
       } else if (violation.stage === "network" && violation.url) {
         // The action already ran; only its navigation was stopped. Let that
         // one navigation through (see Executor.allowNavigation).
-        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { action, snapshot }, { activeSubtask, actionApproved: approved });
+        cleared = true;
+        result = await executor.allowNavigation({ url: violation.url, method: violation.method }, { activeSubtask });
       } else {
+        cleared = true;
         result = await executor.run(action, snapshot, { approved: true, activeSubtask });
       }
     }

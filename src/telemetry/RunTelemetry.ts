@@ -40,7 +40,7 @@ const PROVIDER: Record<string, string> = { gemini: "google", openai: "openai", o
 export type StepOutcome = "ok" | "failed" | "finished" | "recovered";
 export type ActionOutcome = "ok" | "approved" | "failed" | "blocked" | "finish";
 /** Who answered a guardrail's question, or why nobody was asked. */
-export type Decider = "user" | "approve-callback" | "non-interactive" | "approval-limit";
+export type Decider = "user" | "approve-callback" | "non-interactive" | "approval-limit" | "policy";
 
 export interface RunInfo {
   runId:    string;

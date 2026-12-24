@@ -12,6 +12,7 @@ import { Agent, summarizeResult } from "./agent/Agent";
 import { logToStderr, logger, progress, setOutputMode } from "./utils/logger";
 import { PROVIDERS, missingKey } from "./llm/models";
 import { CliOptions, USAGE, UsageError, exitCode, parseCli } from "./cliArgs";
+import { runGuard } from "./guard/command";
 import { readLine } from "./utils/hitl";
 import { checkSettings, envFlag } from "./utils/env";
 import { loadPolicy } from "./agent/Policy";
@@ -148,6 +149,17 @@ function usageError(message: string): string {
 }
 
 async function main(): Promise<void> {
+  // "orbit guard my cart" is a task that happens to start with that word.
+  if (process.argv[2] === "guard" && (process.argv[3] === undefined || process.argv[3].startsWith("-"))) {
+    try {
+      await runGuard(process.argv.slice(3));
+    } catch (err: any) {
+      console.error(err instanceof UsageError ? `orbit: ${err.message}\nRun 'orbit guard --help' for usage.` : `orbit guard: ${err.message ?? err}`);
+      process.exit(err instanceof UsageError ? 2 : 1);
+    }
+    return;
+  }
+
   let command;
   try {
     command = parseCli(process.argv.slice(2));

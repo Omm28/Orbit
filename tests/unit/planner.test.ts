@@ -153,6 +153,12 @@ describe("parseModelResponse", () => {
   });
 });
 
+it("a reply with more than 20 actions is sent back: the later ones were not decided on what the page then shows", () => {
+  const reply = (n: number) => JSON.stringify({ actions: Array(n).fill({ action: "click", orbitId: 4 }) });
+  expect(parseModelResponse(reply(20), page).actions).toHaveLength(20);
+  expect(() => parseModelResponse(reply(21), page)).toThrow(ModelOutputError);
+});
+
 describe("Planner.decide repair loop", () => {
   const decide = (planner: Planner) => planner.decide("Click go", page, session);
 

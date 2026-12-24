@@ -218,7 +218,8 @@ export class Secrets {
     if (!this.forms.length) return llm;
     return {
       name: llm.name,
-      chat: (messages, options) => llm.chat(messages.map((m) => ({ ...m, content: this.mask(m.content) })), options),
+      chat: (messages, options) => llm.chat(
+        messages.map((m) => ({ ...m, content: this.mask(m.content) })), options?.page ? { ...options, page: this.maskDeep(options.page) } : options),
     };
   }
 }

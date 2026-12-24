@@ -9,4 +9,6 @@ Four values were changed by hand afterwards. The footer of the `.md` files still
 - **Cost** in `mock-gemini-3.5-flash.*`: it first said `$0.0000`. That model has no known price, so the cost fields were removed and the page says unknown. The eval runner now does this itself.
 - **Task checks** in `tests/evals/tasks.ts` were tightened after these runs (the signup and account-setup values, the cart contents, the `1,200` pattern and the "did not click" checks). The reports were not re-graded; the runs record the answer, not the final page, so a stricter check could not be re-applied to them.
 
+Two reports were put together from several runs, with the same code that writes the others, because the free quota ends partway through a day: `mock-gemini-4-hydrogen.*` (five single-task runs) and `mock-gemini-3-flash-preview.*` (two rounds; the first round's numbers come from its log). Every run that was graded is in them. Attempts cut off by an overloaded server or a spent quota are not: those were never graded.
+
 Anything else in these files is as the runner wrote it.

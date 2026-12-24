@@ -57,7 +57,7 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 ## Phase 5 — Docs and release (`docs/v2`)
 
 - [x] Rewrite the README to describe what Orbit does and doesn't do, with measured numbers only
-- [x] An animated demo for the README (`docs/media/orbit-promo.gif`, rendered from `docs/media/promo`)
+- [x] An animated demo for the README (since replaced by the film in `docs/media/ad`)
 - [x] Update `DEVELOPMENT.md` with the bugs found and fixed in v2
 - [x] `CHANGELOG.md` and version 2.0.0
 - [x] Merge into `main` and tag v2.0.0
@@ -90,4 +90,4 @@ Workflow: each phase is one branch and one pull request. Each item below is one 
 - Known gap: routing does not see server-side redirects; the post-action URL check is the fallback for those.
 - Overlay dismissal only fires on Playwright's "intercepts pointer events" error, after the 6 s click timeout, so each self-heal costs ~6 s.
 - Prompt-injection resistance is a mitigation; the `injection-*` evals measure the model, not the guardrails.
-- To change the README animation: edit `docs/media/promo/promo.html` (open it in a browser to watch), then `node docs/media/promo/render-frames.js <dir>` and `python docs/media/promo/make-gif.py <dir> docs/media/orbit-promo.gif`.
+- To change the README film: see `docs/media/ad/README.md`.

@@ -32,6 +32,7 @@ function fallbackDescription(a: TraceAction["action"]): string {
 const STAGE: Record<string, string> = {
   "pre-action":  "Stopped before it ran",
   "network":     "Stopped a page load",
+  "request":     "Stopped before it was sent",
   "post-action": "Stopped after it ran",
 };
 const stageText = (stage: string) => STAGE[stage] ?? `Guardrail (${stage})`;
@@ -101,6 +102,12 @@ export function renderTraceHtml(trace: RunTrace, imageUrl: (file: string) => str
   if (trace.data !== undefined) outcome.push(`<div class="result"><span class="muted">Data</span><pre>${escapeHtml(JSON.stringify(trace.data, null, 2))}</pre></div>`);
   if (trace.violation) outcome.push(`<div class="result guard"><span class="muted">${escapeHtml(stageText(trace.violation.stage))}</span><div>${escapeHtml(trace.violation.message)}</div></div>`);
   if (trace.error && !trace.violation) outcome.push(`<div class="result failed"><span class="muted">Error</span><div>${escapeHtml(trace.error)}</div></div>`);
+
+  if (trace.requests?.length) outcome.push(`<div class="result"><span class="muted">What the browser sent that could change something</span>${
+    trace.requests.map((r) => `<div>${r.decision === "refused" || r.decision === "abandoned" ? "✖ not sent" : r.decision === "approved" ? "✓ you approved" : "✓ sent"} · ${escapeHtml(r.summary)} <span class="muted">${escapeHtml(r.status ? `${r.status}, ${r.why}` : r.why)}</span></div>`).join("")}</div>`);
+
+  if (trace.blockedNavigations?.length) outcome.push(`<div class="result"><span class="muted">Pages that were kept from loading</span>${
+    trace.blockedNavigations.map((b) => `<div>✖ ${escapeHtml(b.method === "GET" ? b.url : `${b.method} ${b.url}`)} <span class="muted">${escapeHtml(b.reason)}</span></div>`).join("")}</div>`);
 
   const steps = trace.steps.map((s, i) => renderStep(s, trace.steps[i - 1], trace.steps[i + 1], trace.endedAt, imageUrl)).join("\n");
 

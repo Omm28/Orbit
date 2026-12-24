@@ -16,7 +16,7 @@
   },
   "scripts": {
     "start": "ts-node src/cli.ts",
-    "build": "tsc",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc",
     "eval": "ts-node tests/evals/evalsRunner.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -24,7 +24,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "mcp": "ts-node src/mcp/stdio.ts",
     "demo": "ts-node scripts/demo.ts",
-    "prepare": "tsc"
+    "prepare": "node scripts/prepare.js"
   },
   "keywords": [
     "ai",
@@ -47,7 +47,7 @@
     "url": "https://github.com/Omm28/Orbit/issues"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.6"
   },
   "dependencies": {
     "@arizeai/openinference-semantic-conventions": "^2.18.1",
@@ -61,13 +61,16 @@
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "dotenv": "^17.4.2",
     "openai": "^6.45.0",
-    "playwright": "^1.61.1",
+    "playwright": "1.61.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@playwright/mcp": "0.0.88",
     "@types/node": "^26.1.0",
+    "@types/ws": "^8.18.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "ws": "^8.23.4"
   }
 }
