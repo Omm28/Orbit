@@ -7,14 +7,14 @@
 import path from "path";
 import fs   from "fs";
 import { BrowserContext, Page } from "playwright";
-import { Browser } from "../browser/Browser";
+import { Browser, BrowserOptions } from "../browser/Browser";
 import { PageManager } from "../browser/PageManager";
 import { BlockedNavigation, NavigationGuard } from "../browser/NavigationGuard";
 import { RequestGuard, SentRequest } from "../guard/RequestGuard";
 import { FallbackClient, withTimeout } from "../llm/FallbackClient";
 import { LLMClient } from "../llm/LLMClient";
 import { PROVIDERS, Provider, modelFor } from "../llm/models";
-import { TraceRecorder } from "../trace/Trace";
+import { RunTrace, TraceRecorder } from "../trace/Trace";
 import type { RunTelemetry } from "../telemetry/RunTelemetry";
 import { tracerRegistered } from "../telemetry/registered";
 import { logger, progress } from "../utils/logger";
@@ -82,6 +82,8 @@ export interface AgentOptions {
   traceDir?:      string;
   /** Where downloadFile saves files. Defaults to DOWNLOAD_DIR, then ./downloads. */
   downloadDir?:   string;
+  /** Playwright's own launch and context options: a proxy, a phone, a saved sign-in (context.storageState). */
+  browser?:       BrowserOptions;
 }
 
 export interface RunOptions {
@@ -119,8 +121,10 @@ export interface AgentRunResult {
   requests?:    SentRequest[];
   /** Pages the policy kept from loading, also those a page tried on its own. */
   blockedNavigations?: BlockedNavigation[];
-  /** The HTML trace, when tracing was on. */
+  /** The HTML trace, when tracing was on. trace.json is next to it. */
   tracePath?:   string;
+  /** The same trace as an object. */
+  trace?:       RunTrace;
   /** The run's OpenTelemetry trace id, when an OpenTelemetry SDK is recording (ORBIT_OTEL, or your own). */
   traceId?:     string;
   metrics?:     MetricsSummary;
@@ -142,13 +146,14 @@ export function summarizeResult(result: AgentRunResult) {
 }
 
 export class Agent {
-  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve">>;
+  private options:    Required<Omit<AgentOptions, "llm" | "provider" | "policy" | "nonInteractive" | "allowDomains" | "approve" | "browser">>;
   private nonInteractive?: boolean;
   private approve?: (question: string) => Promise<boolean>;
   private llm?:       LLMClient;
   private provider?:  string;
   private policy?:    SafetyPolicy | string;
   private allowDomains?: string[];
+  private browserOptions?: BrowserOptions;
 
   constructor(options: AgentOptions = {}) {
     this.options = {
@@ -171,6 +176,7 @@ export class Agent {
     this.allowDomains = options.allowDomains;
     this.nonInteractive = options.nonInteractive;
     this.approve = options.approve;
+    this.browserOptions = options.browser;
   }
 
   async run(task: string, runOptions: RunOptions = {}): Promise<AgentRunResult> {
@@ -203,7 +209,7 @@ export class Agent {
     const signals = [runOptions.signal, limit?.signal].filter((s): s is AbortSignal => !!s);
     const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     // Its own browser, so that two runs of one Agent at the same time do not close each other's.
-    const browser = new Browser();
+    const browser = new Browser(this.browserOptions);
     // OpenTelemetry spans, when an SDK is registered to collect them (see
     // telemetry/registered.ts). They mask with whatever secrets are known by
     // then: none until the task's are read.
@@ -246,7 +252,7 @@ export class Agent {
         vision:               this.options.vision,
         nonInteractive:       this.nonInteractive,
         approve:              this.approve,
-        provider: this.llm ? undefined : provider,
+        provider: this.llm ? this.provider : provider,
         signal,
       }, {
         browser,
@@ -341,6 +347,7 @@ export class Agent {
         data:        secrets.maskDeep(run?.data),
         finalState,
         tracePath,
+        trace:       recorder && secrets.maskDeep(recorder.trace),
         traceId: telemetry?.traceId,
         metrics: metricsSummary,
       };

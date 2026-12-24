@@ -130,6 +130,17 @@ describe("who may say yes", () => {
   }, 60_000);
 });
 
+it("the trace is in the result as an object, and Playwright's own options reach the browser", async () => {
+  const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-trace-"));
+  let language = "";
+  const result = await run("/plain", { inspectFinalState: async ({ page }) => { language = await page!.evaluate(() => navigator.language); } }, {
+    trace: true, traceDir, browser: { context: { locale: "de-DE" } },
+  }, [finish]);
+  expect(language).toBe("de-DE");
+  expect(result.trace!.steps).toHaveLength(2);
+  expect(JSON.parse(fs.readFileSync(path.join(path.dirname(result.tracePath!), "trace.json"), "utf8"))).toEqual(JSON.parse(JSON.stringify(result.trace)));
+}, 60_000);
+
 it("two runs of one agent at the same time each have their own browser", async () => {
   const llm: LLMClient = { chat: async () => { await new Promise((r) => setTimeout(r, 500)); return { text: JSON.stringify(act({ action: "finish", answer: "done" })) }; } };
   const one = agent({ llm, nonInteractive: true });

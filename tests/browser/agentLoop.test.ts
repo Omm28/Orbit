@@ -522,14 +522,14 @@ describe("agent loop, end to end", () => {
     expect(allowed.violation).toBeUndefined();
   });
 
-  it("stops at once when the provider rejects the API key, and says how to fix it", async () => {
+  it.each([["gemini", /rejected the API key.*aistudio\.google\.com\/apikey/], [undefined, /rejected the API key\. 400 API key not valid\.$/]])("stops at once when the provider (%s) rejects the API key, and says how to fix it if it knows", async (provider, says) => {
     let calls = 0;
     const badKey: ScriptStep = () => { calls++; throw new Error("400 API key not valid. Please pass a valid API key."); };
-    const { agent } = agentWith([badKey, badKey, badKey]);
+    const { agent } = agentWith([badKey, badKey, badKey], undefined, { provider });
     const result = await agent.run("price");
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/rejected the API key.*aistudio\.google\.com\/apikey/);
+    expect(result.error).toMatch(says);
     expect(calls).toBe(1);
   });
 
