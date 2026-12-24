@@ -383,12 +383,15 @@ export class RequestGuard {
   /** Notes the answer's status once it is there. */
   private async track(request: Request, entry: SentRequest): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
+    const { why } = entry;
+    // Until an answer is there, that is all we know: the run may be stopped, or the server gone.
+    if (entry.decision === "approved") entry.why = `${why}, but no answer was seen: it may not have arrived`;
     const response = await Promise.race([
       request.response().catch(() => null),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RESPONSE_WAIT_MS); timer.unref(); }),
     ]);
     clearTimeout(timer);
-    if (response) entry.status = response.status();
+    if (response) Object.assign(entry, { status: response.status(), why });
   }
 }
 
