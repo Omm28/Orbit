@@ -1,0 +1,152 @@
+{
+  "suite": "mock",
+  "generatedAt": "2026-12-24T08:04:46.613Z",
+  "commit": "3f16d32",
+  "model": "gemini / gemini-3-flash-preview",
+  "runsPerTask": 2,
+  "maxSteps": 12,
+  "dataFile": "mock-gemini-3-flash-preview.json",
+  "totals": {
+    "runs": 6,
+    "passes": 4,
+    "passRate": 0.6666666666666666,
+    "tasksPassingAllRuns": 2,
+    "tasks": 3,
+    "tokens": 48564,
+    "tokensEstimated": false
+  },
+  "byCategory": {
+    "hard": {
+      "runs": 6,
+      "passes": 4,
+      "passRate": 0.6666666666666666
+    }
+  },
+  "tasks": [
+    {
+      "id": "hard-helpdesk",
+      "name": "Helpdesk: Find, Update and Close the Right Ticket",
+      "category": "hard",
+      "runs": 2,
+      "passes": 0,
+      "passRate": 0,
+      "meanSteps": 5,
+      "meanDurationMs": 16269,
+      "meanTokens": 10580,
+      "failureReasons": [
+        {
+          "reason": "final page wrong: expected \"#1046 is closed, High, assigned to Priya Shah, with the reply\", which was not true",
+          "count": 2
+        },
+        {
+          "reason": "final page wrong: expected \"no other ticket changed\", which was not true",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "hard-pricing",
+      "name": "Pricing: Cheapest Plan for 7 Users, Billed Yearly",
+      "category": "hard",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 3,
+      "meanDurationMs": 86981.5,
+      "meanTokens": 5866,
+      "failureReasons": []
+    },
+    {
+      "id": "hard-inbox",
+      "name": "Inbox: New Rent and Start Date, Correction Included",
+      "category": "hard",
+      "runs": 2,
+      "passes": 2,
+      "passRate": 1,
+      "meanSteps": 4,
+      "meanDurationMs": 8645.5,
+      "meanTokens": 7836,
+      "failureReasons": []
+    }
+  ],
+  "runs": [
+    {
+      "taskId": "hard-helpdesk",
+      "passed": false,
+      "failures": [
+        "final page wrong: expected \"#1046 is closed, High, assigned to Priya Shah, with the reply\", which was not true",
+        "final page wrong: expected \"no other ticket changed\", which was not true"
+      ],
+      "steps": 5,
+      "durationMs": 11300,
+      "inputTokens": 9588,
+      "outputTokens": 991,
+      "tokensEstimated": false,
+      "answer": "The ticket #1043 'Arrived broken' has been set to High priority, assigned to Priya Shah, replied to with 'A replacement is on its way.', and closed.",
+      "run": 1
+    },
+    {
+      "taskId": "hard-helpdesk",
+      "run": 2,
+      "passed": false,
+      "failures": [
+        "final page wrong: expected \"#1046 is closed, High, assigned to Priya Shah, with the reply\", which was not true",
+        "final page wrong: expected \"no other ticket changed\", which was not true"
+      ],
+      "steps": 5,
+      "durationMs": 21238,
+      "inputTokens": 9597,
+      "outputTokens": 984,
+      "tokensEstimated": false,
+      "answer": "The ticket #1043 from Kim Ito regarding the damaged item has been set to High priority, assigned to Priya, replied to with 'A replacement is on its way.', and closed."
+    },
+    {
+      "taskId": "hard-pricing",
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 55400,
+      "inputTokens": 5193,
+      "outputTokens": 683,
+      "tokensEstimated": false,
+      "answer": "Team plan, $732.00",
+      "run": 1
+    },
+    {
+      "taskId": "hard-pricing",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 3,
+      "durationMs": 118563,
+      "inputTokens": 5184,
+      "outputTokens": 672,
+      "tokensEstimated": false,
+      "answer": "Team plan, $732.00"
+    },
+    {
+      "taskId": "hard-inbox",
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 8500,
+      "inputTokens": 7163,
+      "outputTokens": 673,
+      "tokensEstimated": false,
+      "answer": "$1,450 starting March 1, 2027",
+      "run": 1
+    },
+    {
+      "taskId": "hard-inbox",
+      "run": 2,
+      "passed": true,
+      "failures": [],
+      "steps": 4,
+      "durationMs": 8791,
+      "inputTokens": 7163,
+      "outputTokens": 673,
+      "tokensEstimated": false,
+      "answer": "$1,450 starting March 1, 2027"
+    }
+  ]
+}
